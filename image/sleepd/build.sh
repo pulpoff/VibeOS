@@ -3,6 +3,7 @@
 # made by build-chroot.sh: Debian sid with GLib's headers; qemu-user on an amd64 machine), once per phone:
 #   OUTDIR/s10e-sleepd   the Galaxy S10e's: /etc/s10e-sleepd.conf, s10e.nosleep, Wi-Fi wake IRQ brcmf_host_wake
 #   OUTDIR/r8s-sleepd    the Galaxy S20 FE's: /etc/r8s-sleepd.conf, r8s.nosleep, no Wi-Fi wake IRQ (ath11k has none)
+#   OUTDIR/s9-sleepd     the Galaxy S9's: /etc/s9-sleepd.conf, s9.nosleep, no Wi-Fi wake IRQ (its Wi-Fi is off in sleep)
 # and OUTDIR/sleepd.txt with their sha256. Run as root (the chroot's mounts go in a private mount namespace).
 set -eu
 OUTD=${1:?OUTDIR}
@@ -19,7 +20,7 @@ trap 'rm -rf "${B:?}"' EXIT
 cp "$T/sleepd.c" "$B/"
 mount -t proc proc "$CHROOT/proc"; mount --bind /dev "$CHROOT/dev"
 W='-std=gnu11 -O2 -Wall -Wextra -Wno-unused-parameter -Wno-missing-field-initializers -DGLIB_VERSION_MIN_REQUIRED=GLIB_VERSION_2_74 -DGLIB_VERSION_MAX_ALLOWED=GLIB_VERSION_2_74'
-for d in 's10e-sleepd:/etc/s10e-sleepd.conf:s10e.nosleep:brcmf_host_wake' 'r8s-sleepd:/etc/r8s-sleepd.conf:r8s.nosleep:none'; do
+for d in 's10e-sleepd:/etc/s10e-sleepd.conf:s10e.nosleep:brcmf_host_wake' 'r8s-sleepd:/etc/r8s-sleepd.conf:r8s.nosleep:none' 's9-sleepd:/etc/s9-sleepd.conf:s9.nosleep:none'; do
 	IFS=: read -r name conf arg irq << X
 $d
 X

@@ -1,0 +1,24 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 pulpoff <pashkovsky@gmail.com>
+#
+# /usr/lib/systemd/system-sleep/s9-wifi pre|post suspend|...: the Galaxy S9's Wi-Fi around a system sleep.
+# The BCM4361 never acknowledges PCI D3, so brcmfmac's suspend fails ("Timeout on response for entering D3
+# substate") and aborts the whole sleep. Its PCI device is removed before and found again after (brcmfmac is built
+# in; its firmware is on the root, so the re-probe loads it; NetworkManager connects again by itself, ~8 s).
+# A reboot needs nothing.
+D=/sys/bus/pci/devices/0000:01:00.0
+case "$1" in
+pre)
+	if [ -e $D ]; then
+		echo 1 > $D/remove && echo removed > /run/s9-wifi-sleep
+	fi
+	;;
+post)
+	if [ -e /run/s9-wifi-sleep ]; then
+		echo 1 > /sys/bus/pci/rescan
+		rm -f /run/s9-wifi-sleep
+	fi
+	;;
+esac
+exit 0

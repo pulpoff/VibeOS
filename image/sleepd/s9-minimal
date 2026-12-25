@@ -1,0 +1,72 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 pulpoff <pashkovsky@gmail.com>
+#
+# s9-minimal off|on: while the screen is off, the Galaxy S9 keeps only what calls, SMS, alarms and the power key need
+# (after the S10e's s10e-minimal). s9-sleepd runs "off" as before_sleep and "on" as after_sleep; either may come twice
+# in a row, so a second "off" adds to what the first turned off and "on" with nothing off does nothing. A reboot needs
+# nothing: the Wi-Fi device is found at boot, and the nft table and /run are gone.
+#
+# Off:
+# - Wi-Fi: its PCI device removed (brcmfmac is built in, and the BCM4361 never acknowledges PCI D3, which aborts any
+#   sleep), found again on "on"; its firmware is on the root, so the re-probe loads it, and NetworkManager connects
+#   again by itself.
+# - Mobile data: the bearer stays up (calls and SMS ride on its attach), but nothing goes out on it while asleep.
+# The sensor hub stays bound for now: its unbind has not been tried on the S9 (main 12-25), so its own suspend
+# callbacks do the work.
+WIFI=/sys/bus/pci/devices/0000:01:00.0
+STATE=/run/s9-minimal
+BAT=/sys/class/power_supply/max170xx_battery
+log() { echo "s9-minimal: $*"; }
+battery() {
+	echo "battery $(cat $BAT/capacity 2>/dev/null)% $(cat $BAT/charge_counter 2>/dev/null) uAh," \
+		"charger $(cat /sys/class/power_supply/max77705-charger/online 2>/dev/null)"
+}
+exec 9>>/run/s9-minimal.lock
+flock 9
+mark() {
+	grep -qx "$1" $STATE || echo "$1" >> $STATE
+}
+
+off() {
+	again=
+	if [ -s $STATE ]; then again=" (off already: $(tr '\n' ' ' < $STATE | sed 's/ $//'))"; else : > $STATE; fi
+	if [ -e $WIFI ]; then
+		echo 1 > $WIFI/remove && mark wifi
+	fi
+	nft -f - <<-EON
+	table inet s9_minimal
+	delete table inet s9_minimal
+	table inet s9_minimal {
+		chain out {
+			type filter hook output priority 0; policy accept;
+			oifname "rmnet*" drop
+			oifname "wwan*" drop
+		}
+	}
+	EON
+	[ $? -ne 0 ] || mark data
+	log "off$again: $(tr '\n' ' ' < $STATE); $(battery)"
+}
+
+on() {
+	[ -s $STATE ] || exit 0
+	if grep -qx wifi $STATE; then
+		echo 1 > /sys/bus/pci/rescan || log "PCI rescan failed"
+	fi
+	if grep -qx data $STATE; then
+		nft delete table inet s9_minimal 2>/dev/null
+	fi
+	log "on: $(tr '\n' ' ' < $STATE); $(battery)"
+	: > $STATE
+}
+
+case "$1" in
+off) off ;;
+on) on ;;
+*)
+	echo "usage: s9-minimal off | on" >&2
+	exit 2
+	;;
+esac
+exit 0
