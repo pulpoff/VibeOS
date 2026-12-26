@@ -23,7 +23,7 @@ memcheck() {
 	kind=$($SUDO grep '^kind=' $3/vibeos.prop 2> /dev/null | tail -n 1 | cut -d= -f2)
 	w=$(grep -m 1 ' write path: ' $F/$1.mem.log | sed 's/^vibeos [0-9:]* write path: //')
 	case "$kind:$w" in
-	part:"$n parts unzipped from /sideload/"*" $dw"|nested:"$n parts unzipped from /sideload/"*" $dw"|image:"$n parts unzipped from /sideload/"*)
+	part:"$n parts unzipped from ${ZDIR:-/sideload}/"*" $dw"|nested:"$n parts unzipped from ${ZDIR:-/sideload}/"*" $dw"|image:"$n parts unzipped from ${ZDIR:-/sideload}/"*)
 		ok "$1: the $n parts streamed by recovery's unzip from the package: $w" ;;
 	*) bad "$1: write path (kind ${kind:-none}): '${w:-none}'" ;;
 	esac

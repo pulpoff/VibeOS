@@ -67,6 +67,17 @@
 #   FAGAIN=1  (environment) then a second session with the same zip over the VibeOS the first one installed, after
 #             a file in /home/user and a NetworkManager connection went into its root: it must install again, without
 #             a question, into the same partition (the table as the first left it), and both files must be gone
+#   starlte (with full, ZT_REC a TWRP 3.7.0 ramdisk: /sbin/sh, no /system/bin): the Galaxy S9's sda instead
+#            (work/test/sda-starlte.img: test/gpt-starlte.py, 4096-byte sectors, its 25 partitions as on a stock S9;
+#            PRE devroot: the 26 of a bring-up S9, a "linux" #26 behind a 33 GiB USERDATA, which no step may name,
+#            use or write), TWRP's UPPERCASE partition names, getprop answering starlte. The root goes into
+#            USERDATA itself (inplace, the table byte for byte as before), labelled starlte_root; BOOT = the zip's
+#            boot.img and the rest zeros; RECOVERY (TWRP), EFS, PARAM, RADIO and every other partition but
+#            USERDATA, UP_PARAM and the harness's metadata (CACHE) untouched; UP_PARAM's logo.jpg the zip's, its
+#            other pictures as they were; BOOT and UP_PARAM as they were before the run in the root's /boot/starlte
+#            (mode 0600). ZT_ZIPDIR: where the zip is read from (/sideload, adb sideload, by default; /external_sd,
+#            the microSD card). EXPECT=internal: from each of /sdcard, /data/media/0 and /data/media (the internal
+#            storage, which the install erases) the zip must stop before anything changes
 #   A one-zip's root is checked further (zip-test-full.sh fullroot): its divert and remove lists, the system's
 #   directories 755 as in the image, Vibe's login entry, and on the S10e the restart fix. For a zip from 2026-12-07
 #   on (the parts streamed by recovery's unzip, read back one by one) its memory log is checked too (memcheck)
@@ -95,14 +106,14 @@ KEYS=
 while [ $# -gt 0 ] && [ "$1" != -- ]; do KEYS="$KEYS $1"; shift; done
 shift; DEVICE=${1:--}
 case $DEVICE in
-s10e|s5e|s20|nabu|-) ;;
+s10e|s5e|s20|nabu|starlte|-) ;;
 poco) echo "the POCO's zips: zip-test-poco.sh (a POCO-shaped disk; its case existing is this table's nested)" >&2; exit 2 ;;
-*) echo "DEVICE: s10e | s5e | s20 | nabu | -" >&2; exit 2 ;;
+*) echo "DEVICE: s10e | s5e | s20 | nabu | starlte | -" >&2; exit 2 ;;
 esac
 FULL=
 if [ "$DEVZIP" = full ]; then
 	FULL=1 DEVZIP=$SYSZIP
-	case $DEVICE in s10e|s20|s5e|nabu) ;; *) echo "full: DEVICE s10e, s20, s5e or nabu" >&2; exit 2 ;; esac
+	case $DEVICE in s10e|s20|s5e|nabu|starlte) ;; *) echo "full: DEVICE s10e, s20, s5e, nabu or starlte" >&2; exit 2 ;; esac
 	[ -z "$KEYS" ] || { echo "full: no keys (it asks nothing)" >&2; exit 2; }
 	[ -z "${AGAIN:-}${NEWDEV:-}${PREDEV:-}" ] || { echo "full: FAGAIN, not AGAIN, NEWDEV or PREDEV" >&2; exit 2; }
 fi
@@ -114,7 +125,7 @@ GPTM=sda-real.img EFSN="3 7 16" PUP=5 PBOOT=14 PREC=15 PMISC=19 PMETA=29 PUD=31 
 GPTM2= NE= EXGIB=40
 # RN, RLBL: the root's partition and label after the install (PNAME and vibeos but on the Tab S5e); S, PDTBO: the
 # Xiaomi Pad 5's slot and the dtbo the zip clears
-RN= RLBL=vibeos S= PDTBO=
+RN= RLBL=vibeos S= PDTBO= UDNAME=userdata
 BYN="3:efs 5:up_param 7:sec_efs 14:boot 15:recovery 16:radio 19:misc 29:omr 31:userdata"
 if [ $DEVICE = s20 ] || [ "${S20:-}" = 1 ]; then
 	GPTM=sda-real-s20.img EFSN="1 2 15" PUP=4 PBOOT=13 PREC=14 PMISC=19 PMETA=25 PUD=32 PNEW=33 PNAME=vibeos HOSTN="--name vibeos" TABLE=s20
@@ -148,10 +159,27 @@ if [ -n "$FULL" ] && [ $DEVICE = nabu ]; then
 	NP=32 NE=$(seq 101 114) EXGIB=53 SSZ=4096 HSS= HOSTN=
 	case $PRE in fresh|existing) ;; *) echo "the Xiaomi Pad 5's table: PRE fresh or existing" >&2; exit 2 ;; esac
 fi
+# RSH, RPATH: the recovery's shell and PATH (TWRP 3.7.0's are in /sbin); ZDIR: where the zips are read from
+RSH=/system/bin/sh RPATH=/system/bin ZDIR=${ZT_ZIPDIR:-/sideload}
+if [ $DEVICE = starlte ]; then
+	[ -n "$FULL" ] || { echo "starlte: a one-zip install only (full)" >&2; exit 2; }
+	# EFS, PARAM, KEYSTORAGE, RADIO, PERSISTENT, STEADY never written (EFSN); the harness's metadata on CACHE (the
+	# S9 has none); PRE devroot: "linux" #26 too
+	GPTM=sda-starlte.img EFSN="3 4 6 12 14 16" PUP=5 PBOOT=10 PREC=11 PMISC=15 PMETA=21 PUD=25 PNEW=26 PNAME=linux TABLE=starlte
+	BYN="1:BOTA0 2:BOTA1 3:EFS 4:PARAM 5:UP_PARAM 6:KEYSTORAGE 7:BOTA2 8:DTB 9:DTBO 10:BOOT 11:RECOVERY 12:RADIO 13:NAD_REFER
+		14:PERSISTENT 15:MISC 16:STEADY 17:DQMDBG 18:SYSTEM 19:VENDOR 20:ODM 21:CACHE 22:HIDDEN 23:OMR 24:CP_DEBUG 25:USERDATA"
+	NP=25 SSZ=4096 HSS= HOSTN=
+	case $PRE in
+	fresh) ;;
+	devroot) GPTM=sda-starlte-dev.img NP=26 EFSN="$EFSN 26" BYN="$BYN 26:linux" ;;
+	*) echo "the Galaxy S9's table: PRE fresh or devroot" >&2; exit 2 ;;
+	esac
+	RN=USERDATA UDNAME=USERDATA RLBL=starlte_root RSH=/sbin/sh RPATH=/sbin
+fi
 # the partition the one-zip keeps the table from before in (its last 512 KiB), its name, and the table's sectors
 # (the protective MBR, the primary header and entries; the backup entries and header)
 GPN= GPP= GT0= GT1= NOTABLE=
-case $TABLE in s5e) GPN=recovery GPP=$PREC GT0=34 GT1=33 ;; nabu) GPN=boot$S GPP=$PBOOT GT0=3 GT1=5 ;; esac
+case $TABLE in s5e) GPN=recovery GPP=$PREC GT0=34 GT1=33 ;; nabu) GPN=boot$S GPP=$PBOOT GT0=3 GT1=5 ;; starlte) GT0=6 GT1=5 ;; esac
 RN=${RN:-$PNAME}
 [ "${EXPECT:-}" != slot ] || { echo "EXPECT=slot: gone with the Xiaomi Pad 5's r6 zip, which installs into the slot its recovery runs in (ZT_SLOT=_b: a case of its own)" >&2; exit 2; }
 PNS="$(seq 1 $NP) $NE"	# every partition looked at, both disks'
@@ -217,6 +245,7 @@ cleanup() {
 	[ -n "$WATCH" ] && kill $WATCH 2>/dev/null
 	for k in $(inchroot); do sudo -n kill -9 $k 2>/dev/null; done
 	sleep 1
+	for m in $ZBM; do mountpoint -q $m && sudo -n umount -R $m; done
 	for m in $R/tmp/vibeos-mnt $R/data $R/metadata; do mountpoint -q $m && sudo -n umount $m; done
 	for m in $VTD $VTM $VTH; do sudo -n dmsetup remove $m 2>/dev/null; done
 	# only this run's: the device zip's dm map over this fake disk, loops over files in this chroot or this disk
@@ -242,7 +271,7 @@ DS=$(($(stat -c %s $D) / SSZ))
 # tbl IMG: the table (the protective MBR, the primary header and entries, the backup entries and header)
 tbl() { dd if=$1 bs=$SSZ count=$GT0 status=none; dd if=$1 bs=$SSZ skip=$((DS - GT1)) count=$GT1 status=none; }
 case $PRE in
-fresh) ;;
+fresh|devroot) ;;
 existing|nested) $HOST $HOSTN apply $D $EXGIB | tail -n1 | sed 's/^/  pre: /' ;;
 wholed) $HOST $HOSTN whole $D | tail -n1 | sed 's/^/  pre: /' ;;
 r3stuck)
@@ -257,6 +286,7 @@ esac
 # the table as it was before session 1: the Tab S5e's and the Xiaomi Pad 5's one-zips keep a copy, the way back
 # puts it back (r3stuck: from before r3); and as the session finds it
 [ -z "$GPN" ] || { [ $PRE = r3stuck ] || tbl $D > $F/gpt-orig.bin; tbl $D > $F/gpt-pre.bin; }
+[ $TABLE != starlte ] || tbl $D > $F/gpt-pre.bin
 L=$(sudo -n losetup -f --show -P --sector-size $SSZ $D) || exit 1
 case $L in /dev/loop[0-9]*) ;; *) echo "losetup gave $L" >&2; exit 1 ;; esac
 if [ -n "$GPTM2" ]; then
@@ -274,6 +304,13 @@ if [ $PRE = nested ]; then
 	ok "pre: #32 carries a GPT (ESP 480 MiB at block 2048, root 10 GiB at block 124928)"
 fi
 for n in $PBOOT $PREC $PDTBO; do sudo -n dd if=/dev/urandom of=$(p $n) bs=1M count=1 status=none; done
+# ZT_BOOT_IMG (the Galaxy S9): that image in BOOT (Android's stock boot.img, or a bring-up VibeOS one) instead
+if [ -n "${ZT_BOOT_IMG:-}" ]; then
+	[ $TABLE = starlte ] || { echo "ZT_BOOT_IMG: the Galaxy S9's table only" >&2; exit 2; }
+	sudo -n dd if=$ZT_BOOT_IMG of=$(p $PBOOT) bs=1M conv=fsync status=none || { echo "harness: cannot write ZT_BOOT_IMG" >&2; exit 1; }
+	echo "  (harness: BOOT holds $(basename $ZT_BOOT_IMG))"
+fi
+[ $TABLE != starlte ] || sudo -n dd if=$(p $PBOOT) of=$F/boot-before.img bs=1M status=none
 if [ -n "${S5E_REC_BEFORE:-}" ]; then
 	[ $TABLE = s5e ] || { echo "S5E_REC_BEFORE: the Tab S5e's table only" >&2; exit 2; }
 	sudo -n dd if=$S5E_REC_BEFORE of=$(p $PREC) bs=1M conv=fsync status=none &&
@@ -341,6 +378,8 @@ WATCH=$!
 # recovery's /tmp is a tmpfs (and VibeDev is nodev: the installers make device nodes in /tmp)
 sudo -n mount -t tmpfs -o size=3g,mode=1777 tmpfs $R/tmp
 sudo -n mkdir -p $R/t/bin $R/t/by-name; sudo -n chown -R $(id -u):$(id -g) $R/t $R/tmp
+# ZT_STOCK_PUSH (the Galaxy S9): a stock boot.img pushed to recovery's /tmp/stock-boot.img before the install
+[ -z "${ZT_STOCK_PUSH:-}" ] || { cp $ZT_STOCK_PUSH $R/tmp/stock-boot.img && echo "  (harness: /tmp/stock-boot.img = $(basename $ZT_STOCK_PUSH))"; }
 sudo -n sh -c "rm -rf $R/t/by-name/*"
 # by-name as ueventd made it at boot: a partition the install makes or renames gets no link in this session
 case $PRE in existing|nested) BYN="$BYN $PNEW:$PNAME" ;; wholed) BYN=$(echo $BYN | sed "s/$PUD:userdata/$PUD:$PNAME/") ;; esac
@@ -398,12 +437,12 @@ new_session() {
 	done
 	echo "  (harness: by-name in the new session: $(ls $R/t/by-name | tr '\n' ' '))"
 }
-cat > $R/t/bin/getevent <<'EOF'
-#!/system/bin/sh
-k=$(head -n1 /t/keys 2>/dev/null)
-[ -n "$k" ] || exec sleep 1000
+cat > $R/t/bin/getevent <<EOF
+#!$RSH
+k=\$(head -n1 /t/keys 2>/dev/null)
+[ -n "\$k" ] || exec sleep 1000
 sed -i 1d /t/keys
-case $k in
+case \$k in
 UP)    echo "/dev/input/event2: EV_KEY       KEY_VOLUMEUP         DOWN" ;;
 DOWN)  echo "/dev/input/event2: EV_KEY       KEY_VOLUMEDOWN       DOWN" ;;
 POWER) echo "/dev/input/event0: EV_KEY       KEY_POWER            DOWN" ;;
@@ -411,11 +450,18 @@ esac
 echo "/dev/input/event2: EV_SYN       SYN_REPORT           00000000"
 EOF
 chmod 755 $R/t/bin/getevent
+# the Galaxy S9's (its zip's busybox first in PATH, /t/sbin before it): sync flushes the fake disk's partitions, not
+# the desk's whole storage, where a sync(2) waits for every other build's writes (2026-12-26: 20 minutes and more)
+if [ $TABLE = starlte ]; then
+	mkdir -p $R/t/sbin
+	printf '#!%s\nfor d in /tmp/vtblk/*; do [ -b "$d" ] && /tmp/vibeos-bin/blockdev --flushbufs "$d" 2>/dev/null; done\nexit 0\n' $RSH > $R/t/sbin/sync
+	chmod 755 $R/t/sbin/sync
+fi
 rm -f $R/t/bin/getprop
 # the device's name, as recovery's getprop gives it on the phone (the chroot has no property service): r8s on the S20's
 # table; beyond0lte on the S10e's for a one-zip install (which refuses any other device). The S10e's table with
 # another zip stays an unknown device, which every kind of install is offered to
-GP=; [ $TABLE = s20 ] && GP=r8s; [ $TABLE = s10e ] && [ -n "$FULL" ] && GP=beyond0lte; [ $TABLE = s5e ] && GP=gts4lvwifi
+GP=; [ $TABLE = s20 ] && GP=r8s; [ $TABLE = starlte ] && GP=starlte; [ $TABLE = s10e ] && [ -n "$FULL" ] && GP=beyond0lte; [ $TABLE = s5e ] && GP=gts4lvwifi
 [ $TABLE = nabu ] && GP=nabu
 # ZT_MODEL=beyond1lte|beyond2lte: the S10e's one-zip as the Galaxy S10 or S10+ gets it (ZT_UBOOT: that phone's boot
 # image in the zip, which BOOT must hold), on the S10e's partition table (the S10's and S10+'s are not known here)
@@ -424,7 +470,7 @@ UBI=${ZT_UBOOT:-uboot.img}
 if [ -n "$GP" ]; then
 	# the Xiaomi Pad 5's recovery runs in slot a (ZT_SLOT: another, which its zip must refuse)
 	SLOT=; [ $TABLE != nabu ] || SLOT=" ro.boot.slot_suffix) echo ${ZT_SLOT:-_a} ;;"
-	printf '#!/system/bin/sh\ncase $1 in ro.product.device|ro.build.product) echo %s ;;%s *) exec /system/bin/getprop "$@" ;; esac\n' $GP "$SLOT" > $R/t/bin/getprop
+	printf '#!%s\ncase $1 in ro.product.device|ro.build.product) echo %s ;;%s *) exec %s/getprop "$@" ;; esac\n' $RSH $GP "$SLOT" $RPATH > $R/t/bin/getprop
 	chmod 755 $R/t/bin/getprop
 fi
 : > $R/t/keys; for k in $KEYS; do echo $k >> $R/t/keys; done
@@ -438,17 +484,20 @@ assert s.count(a)==1; s=s.replace(a,a+'BY=/t/by-name\n')
 a='SEF=/sys/fs/selinux/enforce\n'	# never the host's SELinux switch (zip-test-poco.sh models recovery's)
 assert s.count(a)<=1; s=s.replace(a,'SEF=/t/no-selinux\n')	# none: a zip from before the switch
 a='\techo "$_pl" > /dev/pmsg0 2>/dev/null\n'	# the memory log's copy for after a panic: not into the host's /dev
-assert s.count(a)<=1; s=s.replace(a,'\techo "$_pl" > /t/pmsg0 2>/dev/null\n'); open(p,'w').write(s)	# none: a zip from before it
+assert s.count(a)<=1; s=s.replace(a,'\techo "$_pl" > /t/pmsg0 2>/dev/null\n')	# none: a zip from before it
+a='\tPATH=$T-bin:$PATH; export PATH; BBDD=1\n'	# the Galaxy S9's busybox first: the harness's sync (/t/sbin) before it
+assert s.count(a)<=1; s=s.replace(a,'\tPATH=/t/sbin:$T-bin:$PATH; export PATH; BBDD=1\n'); open(p,'w').write(s)
 EOF
 }
 # a device zip's updater-script (or a one-zip install's): no device check, no restart at the end
 redirect_script() {
-	sed -i -e 's#^assert(.*#assert("x" == "x" ||#' -e 's#^run_program("/system/bin/setprop", "sys.powerctl", "reboot\(,recovery\|,bootloader\)\{0,1\}");$#run_program("/system/bin/echo", "TEST: here recovery would restart");#' $1
+	sed -i -e 's#^assert(.*#assert("x" == "x" ||#' -e 's#^run_program("\(/system/bin\|/sbin\)/setprop", "sys.powerctl", "reboot\(,recovery\|,bootloader\)\{0,1\}");$#run_program("'$RPATH'/echo", "TEST: here recovery would restart");#' $1
 	grep -q '^assert("x" == "x" ||' $1 && ! grep -q setprop $1 || { echo "updater-script not redirected" >&2; exit 1; }
 }
 Z=$F/sys; mkdir -p $Z
 (cd $Z && unzip -q -o $SYSZIP vibeos-lib.sh)
 redirect_lib $Z/vibeos-lib.sh
+[ $TABLE != starlte ] || grep -q 'PATH=/t/sbin:' $Z/vibeos-lib.sh || { echo "harness: the Galaxy S9 lib's PATH line not redirected" >&2; exit 1; }
 cp $HOST $Z/vibeos-part
 ZX=
 if [ -n "$FULL" ]; then
@@ -462,6 +511,24 @@ sudo -n mkdir -p $R/sideload; sudo -n chown $(id -u):$(id -g) $R/sideload
 cp $SYSZIP $R/sideload/sys.zip; chmod 644 $R/sideload/sys.zip
 (cd $Z && zip -q $R/sideload/sys.zip vibeos-lib.sh vibeos-part $ZX)
 unzip -p $SYSZIP META-INF/com/google/android/update-binary > $R/tmp/update-binary; chmod 755 $R/tmp/update-binary
+# ZT_ZIPDIR (the Galaxy S9's TWRP): the zip where TWRP's Install reads it from: a microSD card (/external_sd: the test
+# copies' folder bound there) or the internal storage, Android's data (/sdcard, which TWRP binds to /data/media/0;
+# /data/media/0; /data/media: the test copy bound onto a file in the harness's /data, where TWRP's file list finds it)
+ZBM=
+case $ZDIR in
+/sideload) ;;
+/external_sd)
+	[ $TABLE = starlte ] || { echo "ZT_ZIPDIR: the Galaxy S9's TWRP only" >&2; exit 2; }
+	sudo -n mkdir -p $R/external_sd && sudo -n mount --bind $R/sideload $R/external_sd && ZBM=$R/external_sd || exit 1 ;;
+/sdcard|/data/media/0|/data/media)
+	[ $TABLE = starlte ] && [ "${EXPECT:-}" = internal ] || { echo "ZT_ZIPDIR $ZDIR: the Galaxy S9 with EXPECT=internal" >&2; exit 2; }
+	ZD=$R/data/media/0; [ $ZDIR = /data/media ] && ZD=$R/data/media
+	sudo -n touch $ZD/sys.zip && sudo -n mount --bind $R/sideload/sys.zip $ZD/sys.zip && ZBM=$ZD/sys.zip || exit 1
+	[ $ZDIR != /sdcard ] || { sudo -n mount --rbind $R/data/media/0 $R/sdcard && sudo -n mount --make-rslave $R/sdcard && ZBM="$R/sdcard $ZBM" || exit 1; } ;;
+*) echo "ZT_ZIPDIR: /sideload, /external_sd, /sdcard, /data/media/0 or /data/media" >&2; exit 2 ;;
+esac
+[ -z "$ZBM" ] || echo "  (harness: the zip read from $ZDIR)"
+[ "${EXPECT:-}" != internal ] || case $ZDIR in /sdcard|/data/media/0|/data/media) ;; *) echo "EXPECT=internal: ZT_ZIPDIR /sdcard, /data/media/0 or /data/media" >&2; exit 2 ;; esac
 prep_dev() {	# ZIP NAME: the test copy of a device zip, /sideload/NAME.zip
 	local Y=$F/$2 U X
 	mkdir -p $Y
@@ -477,7 +544,7 @@ prep_dev() {	# ZIP NAME: the test copy of a device zip, /sideload/NAME.zip
 binds
 run() {	# ZIP LABEL
 	T0=$SECONDS
-	sudo -n chroot $R /system/bin/sh -c "cd /tmp && PATH=/t/bin:/system/bin exec /tmp/update-binary 3 1 /sideload/$1" 2>$F/$2.err | cat > $F/$2.screen
+	sudo -n chroot $R $RSH -c "cd /tmp && PATH=/t/bin:$RPATH exec /tmp/update-binary 3 1 ${ZIPAT:-$ZDIR}/$1" 2>$F/$2.err | cat > $F/$2.screen
 	RC=${PIPESTATUS[0]}
 	echo "  $2: update-binary exit $RC after $((SECONDS - T0)) s; screen:"
 	sed -n 's/^ui_print \?//p' $F/$2.screen | grep -v -E '^-+$|Volume Up/Down|No key for 2' | sed 's/^/  | /' | tail -n 30
@@ -558,12 +625,27 @@ if [ "${EXPECT:-}" = old ]; then
 	exit $((FAILS > 0))
 fi
 [ $SRC != 0 ] || vmcheck system $F/system.err
-if [ -n "$FULL" ]; then
+if [ -n "$FULL" ] && [ "${EXPECT:-}" != internal ]; then
 	grep -q -E 'Volume Up/Down|Power: choose' $F/system.screen && bad "a question on the screen" || ok "no question asked"
 	[ "$(grep '^full=' $R/tmp/vibeos.prop | tail -n1)" = full=1 ] && ok "full=1" || bad "no full=1 in the prop"
 	WM=whole; [ $PRE = wholed ] || [ -n "${HELD:-}" ] && WM=existing
 	[ $TABLE != s5e ] || [ $PRE = wholed ] || WM=inplace	# (the Tab S5e: userdata itself, the table not written)
+	[ $TABLE != starlte ] || WM=inplace			# (the Galaxy S9: USERDATA itself)
 	[ "$(grep '^mode=' $R/tmp/vibeos.prop | tail -n1)" = mode=$WM ] && ok "mode $WM" || bad "mode: $(grep '^mode=' $R/tmp/vibeos.prop | tail -n1), want $WM"
+fi
+if [ "${EXPECT:-}" = internal ]; then
+	# the Galaxy S9 (TWRP): a zip on the internal storage, which the install erases, stops before anything changes
+	[ $SRC != 0 ] && grep -q "^error=this zip is read from the internal storage ($ZDIR/sys.zip), which this install erases.*microSD.*adb sideload.*Nothing was changed" $R/tmp/vibeos.prop &&
+		ok "refused from $ZDIR: $(grep '^error=' $R/tmp/vibeos.prop | cut -c7-120)..." || bad "not refused from $ZDIR (exit $SRC): $(grep '^error=' $R/tmp/vibeos.prop)"
+	[ ! -e $R/tmp/vibeos-before-boot.img ] && [ ! -e $R/tmp/vibeos-before-up_param.img ] && ok "nothing copied into /tmp" || bad "BOOT or UP_PARAM copied before the refusal"
+	mountpoint -q $R/data && [ -s $R/data/media/0/sys.zip -o -s $R/data/media/sys.zip ] && ok "Android's data still mounted, the zip on it" || bad "/data unmounted"
+	for k in $(inchroot); do bad "left a process: $(tr '\0' ' ' < /proc/$k/cmdline)"; sudo -n kill -9 $k; done
+	unbinds
+	sudo -n blockdev --flushbufs $L
+	ch=$(changed); [ -z "$ch" ] && [ "$($HOST $HSS show $D)" = "$SHOW0" ] && tbl $D | cmp -s - $F/gpt-pre.bin &&
+		ok "the table and every partition as they were" || bad "changed: table or$ch"
+	echo "== $FAILS failures"
+	exit $((FAILS > 0))
 fi
 if [ "${EXPECT:-}" = refused ]; then
 	[ -z "$(cat $R/t/keys)" ] && ok "every key was read" || bad "keys left over: $(cat $R/t/keys | tr '\n' ' ')"
@@ -588,7 +670,7 @@ elif [ $SRC = 0 ] && [ "$DEVZIP" != - ]; then run dev.zip device; DRC=$?; [ $DRC
 # it mounts. Not STRICT (the first session's older device zip under NEWDEV): said, not failed
 data_free() {
 	local h held=
-	[ "$($HOST $HSS show $D | awk -v n=$PUD '$1==n{print $6}')" = userdata ] || return 0
+	[ "$($HOST $HSS show $D | awk -v n=$PUD '$1==n{print $6}')" = $UDNAME ] || return 0
 	for h in $(ls /sys/class/block/${L##*/}p$PUD/holders 2>/dev/null); do
 		[ "$(cat /sys/class/block/$h/dm/name 2>/dev/null)" = $VTD ] || held="$held $h($(cat /sys/class/block/$h/dm/name 2>/dev/null))"
 	done
@@ -616,7 +698,7 @@ SHOW=$($HOST $HSS show $D)
 echo "  table: $(echo "$SHOW" | grep -E " (userdata|$PNAME) " | awk '{printf "#%s %s %s %s; ", $1, $6, $4, $5}')"
 for n in $EFSN; do [ "$(sumof $(p $n))" = "${BEFORE[$n]}" ] || bad "partition $n (efs/sec_efs/radio) changed"; done
 ok "efs, sec_efs, radio untouched"
-if [ -n "$FULL" ]; then
+if [ -n "$FULL" ] && [ $TABLE != starlte ]; then	# (the Galaxy S9: USERDATA where it was, the table not written)
 	UE=$(echo "$SHOW" | sed -n 's/.*, usable [0-9]*-\([0-9]*\),.*/\1/p'); PE=$(echo "$SHOW" | awk -v n=$RN '$6==n{print $3}')
 	[ -n "$UE" ] && [ "$PE" = "$UE" ] && [ "$(echo "$SHOW" | grep -c " $RN ")" = 1 ] &&
 		ok "one $RN, up to the disk's last usable block ($UE): the whole storage" || bad "$RN ends at '$PE', the disk at '$UE'"
@@ -676,8 +758,8 @@ case $MODE in
 new) echo "$SHOW" | grep -q " $PNEW .* $PNAME " && ok "new $PNAME #$PNEW" || bad "no $PNAME #$PNEW"
      [ "$(sudo -n dd if=$(p $PUD) bs=1 skip=1080 count=2 status=none | od -An -tx1 | tr -d ' ')" = 53ef ] && ok "userdata formatted again (ext4, as it was)" || bad "userdata not formatted" ;;
 whole) [ "$(echo "$SHOW" | awk -v n=$PNAME '$6==n{print $1}')" = $PUD ] && ! echo "$SHOW" | grep -q ' userdata ' && ok "userdata became $PNAME #$PUD" || bad "table" ;;
-inplace) tbl $D | cmp -s - $F/gpt-pre.bin && [ "$SHOW" = "$SHOW0" ] && [ "$(echo "$SHOW" | awk -v n=$PUD '$1==n{print $6}')" = userdata ] &&
-	ok "inplace: the table byte for byte as the session found it (both halves), #$PUD still userdata" || bad "inplace: the table changed" ;;
+inplace) tbl $D | cmp -s - $F/gpt-pre.bin && [ "$SHOW" = "$SHOW0" ] && [ "$(echo "$SHOW" | awk -v n=$PUD '$1==n{print $6}')" = $UDNAME ] &&
+	ok "inplace: the table byte for byte as the session found it (both halves), #$PUD still $UDNAME" || bad "inplace: the table changed" ;;
 existing|image) if [ -n "${HELD:-}" ]; then	# the held session wrote the table (userdata became PNAME), this one kept it
 	[ "$SHOW" = "$SHOWH" ] && [ "$(echo "$SHOW" | awk -v n=$PNAME '$6==n{print $1}')" = $PUD ] && ! echo "$SHOW" | grep -q ' userdata ' &&
 		ok "userdata became $PNAME #$PUD in the held session; the table as it left it" || bad "table: not as the held session left it"
@@ -853,6 +935,57 @@ if [ "$DRC" = 0 ]; then
 			[ "$o" = 0 ] && [ "$(tar -tf $UPB)" = "$(tar -tf $UPA)" ] &&
 				ok "up_param: the other $(($(tar -tf $UPB | wc -l) - 3)) pictures and the order kept" || bad "up_param: $o other pictures changed, or the order"
 			[ "$(tail -c 1024 $UPB | sha256sum)" = "$(tail -c 1024 $UPA | sha256sum)" ] && ok "up_param: its last KiB kept" || bad "up_param: its last KiB changed"
+		fi ;;
+	starlte)
+		# the Galaxy S9: BOOT = the zip's boot.img (the stock header and DT table, U-Boot's shim, the FIT), the rest
+		# zeros; TWRP stays in RECOVERY; nothing else of the table changes but USERDATA, UP_PARAM and the harness's
+		# metadata (CACHE); a bring-up root ("linux" #26, PRE devroot) is among EFSN
+		BB=$(unzip -p $DEVZIP boot.img | wc -c)
+		same $(p $PBOOT) boot.img $BB && [ -z "$(sudo -n tail -c +$((BB + 1)) $(p $PBOOT) | tr -d '\000' | head -c 1)" ] &&
+			ok "boot = the zip's boot.img ($BB bytes), the rest zeros" || bad "boot"
+		[ "$(sumof $(p $PREC))" = "${BEFORE[$PREC]}" ] && ok "recovery (TWRP) untouched" || bad "recovery changed"
+		ch=; for n in $PNS; do
+			[ -n "${BEFORE[$n]:-}" ] || continue
+			case $n in $PBOOT|$PUP|$PMETA|$PUD) continue ;; esac
+			[ "$(sumof $(p $n))" = "${BEFORE[$n]}" ] || ch="$ch $n"
+		done
+		[ -z "$ch" ] && ok "every other partition untouched ($(echo $PNS | wc -w) looked at)" || bad "partitions changed:$ch"
+		# up_param: the zip's logo.jpg in, every other picture, the order and the last KiB as before
+		sudo -n dd if=$(p $PUP) of=$UPA bs=1M status=none
+		if [ "$(tar -xOf $UPB logo.jpg 2>/dev/null | sha256sum)" = "$(unzip -p $DEVZIP boot-logo/logo.jpg | sha256sum)" ]; then
+			cmp -s $UPB $UPA && ok "up_param: VibeOS's logo already, nothing written" || bad "up_param written although it had it"
+		else
+			[ "$(tar -xOf $UPA logo.jpg 2>/dev/null | sha256sum)" = "$(unzip -p $DEVZIP boot-logo/logo.jpg | sha256sum)" ] &&
+				ok "up_param: logo.jpg is the zip's" || bad "up_param: logo.jpg is not the zip's"
+			o=$(tar -tf $UPB | grep -v -x logo.jpg | while read -r m; do
+				[ "$(tar -xOf $UPB "$m" | sha256sum)" = "$(tar -xOf $UPA "$m" | sha256sum)" ] || echo "$m"; done | wc -l)
+			[ "$o" = 0 ] && [ "$(tar -tf $UPB)" = "$(tar -tf $UPA)" ] &&
+				ok "up_param: the other $(($(tar -tf $UPB | wc -l) - 1)) pictures and the order kept" || bad "up_param: $o other pictures changed, or the order"
+			[ "$(tail -c 1024 $UPB | sha256sum)" = "$(tail -c 1024 $UPA | sha256sum)" ] && ok "up_param: its last KiB kept" || bad "up_param: its last KiB changed"
+		fi
+		# BOOT and UP_PARAM as they were, root's only, in the new root's /boot/starlte
+		if [ -n "$RD" ]; then
+			RD=$(p $PUD)
+			BW=previous-boot.img
+			[ "$(head -c 8 $F/boot-before.img)" = 'ANDROID!' ] && [ "$(dd if=$F/boot-before.img bs=1 skip=$((2048 + 4194304)) count=4 status=none | od -An -tx1 | tr -d ' \n')" != d00dfeed ] &&
+				BW=android/boot.img
+			[ "$(rmode /boot/starlte/android)" = 700 ] && ok "/boot/starlte/android: mode 0700" || bad "/boot/starlte/android: mode $(rmode /boot/starlte/android)"
+			cmp -s <(rcat /boot/starlte/$BW) $F/boot-before.img && [ "$(rmode /boot/starlte/$BW)" = 600 ] &&
+				ok "/boot/starlte/$BW: BOOT as it was (0600)" || bad "/boot/starlte/$BW is not BOOT from before, or not 0600"
+			if [ -n "${ZT_STOCK_PUSH:-}" ] && [ $BW = previous-boot.img ]; then
+				cmp -s <(rcat /boot/starlte/android/boot.img) $ZT_STOCK_PUSH && [ "$(rmode /boot/starlte/android/boot.img)" = 600 ] &&
+					ok "/boot/starlte/android/boot.img: the pushed /tmp/stock-boot.img (0600)" || bad "/boot/starlte/android/boot.img is not the pushed stock image"
+			elif [ $BW = previous-boot.img ]; then
+				[ -z "$(rtype /boot/starlte/android/boot.img)" ] && ok "no android/boot.img (BOOT held no Android kernel, none pushed)" || bad "an android/boot.img from nowhere"
+			fi
+			cmp -s <(rcat /boot/starlte/up_param-before.img) $UPB && [ "$(rmode /boot/starlte/up_param-before.img)" = 600 ] &&
+				ok "/boot/starlte/up_param-before.img: UP_PARAM as it was (0600)" || bad "/boot/starlte/up_param-before.img"
+			rcat /boot/starlte/android/before.txt > $F/before.txt
+			grep -q "^boot $BW $(stat -c %s $F/boot-before.img) $(sha256sum < $F/boot-before.img | cut -d' ' -f1)$" $F/before.txt &&
+				[ "$(rmode /boot/starlte/android/before.txt)" = 600 ] && ok "android/before.txt: BOOT's size and sha256 (0600)" || bad "android/before.txt: $(grep -v '^#' $F/before.txt | tr '\n' ';')"
+			ls $R/tmp/vibeos-before-* > /dev/null 2>&1 && bad "copies left in /tmp: $(ls $R/tmp/vibeos-before-* | tr '\n' ' ')" || ok "no copies of BOOT or UP_PARAM left in /tmp"
+			LBL=$(rcat /etc/fstab | grep -c '^LABEL=starlte_root[[:space:]]')
+			[ "$LBL" = 1 ] && ok "fstab: LABEL=starlte_root, as the initramfs mounts it" || bad "fstab: $LBL lines of LABEL=starlte_root"
 		fi ;;
 	s5e)
 		RB=$(unzip -p $DEVZIP recovery.img | wc -c)
