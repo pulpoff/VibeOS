@@ -53,9 +53,10 @@ manifest_dep = declare_dependency(
                             manifest / 'vd-icon-glyphs.c',
                             dependencies: [dependency('glib-2.0'), dependency('gio-2.0'), dependency('yaml-0.1')]),
   include_directories: include_directories(manifest))
-# (and the sound server, asked where a reply would play for private mode)
+# (and the sound server, asked where a reply would play for private mode; and libvibeos for the battery's time left,
+# vibeos-battery.h)
 tools_deps = [dependency('libebook-1.2'), dependency('libecal-2.0'), dependency('sqlite3'), dependency('libpulse'),
-              dependency('gdk-pixbuf-2.0'),
+              dependency('gdk-pixbuf-2.0'), dependency('vibeos-1'),
               dependency('libsoup-3.0'), dependency('json-glib-1.0'), cc.find_library('m'), manifest_dep]
 resources = gnome.compile_resources('vibe-resources', 'src/vibe.gresource.xml',
                                     source_dir: ['src', 'data', dictate / 'src', dictate / 'data'])
