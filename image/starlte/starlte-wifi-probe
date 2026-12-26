@@ -1,0 +1,26 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 pulpoff <pashkovsky@gmail.com>
+#
+# starlte-wifi-probe: the Galaxy S9's Wi-Fi (BCM4361, brcmfmac on PCIe) probed again once its firmware is on the
+# root. brcmfmac is built into the kernel and probes the chip before the root is mounted, where VibeOS's initramfs
+# has no firmware (Samsung's files are copied from the phone's VENDOR at the first boot, starlte-firmware): that
+# probe fails. Its PCI device is removed and found again, as s9-wifi-sleep does after every sleep, and the probe
+# then loads the firmware from the root. Nothing to do when the chip already has a network interface.
+D=/sys/bus/pci/devices/0000:01:00.0
+FW=/usr/lib/firmware/brcm/brcmfmac4361-pcie.bin
+has_net() { ls $D/net 2>/dev/null | grep -q .; }
+[ -s $FW ] || { echo "starlte-wifi-probe: no $FW (starlte-firmware): Wi-Fi stays off"; exit 0; }
+has_net && { echo "starlte-wifi-probe: $(ls $D/net) is there"; exit 0; }
+if [ -e $D ]; then
+	echo 1 > $D/remove || { echo "starlte-wifi-probe: cannot remove $D"; exit 1; }
+	sleep 1
+fi
+echo 1 > /sys/bus/pci/rescan
+i=0
+while [ $i -lt 30 ]; do
+	has_net && { echo "starlte-wifi-probe: $(ls $D/net) after $((i / 2)) s"; exit 0; }
+	sleep 0.5; i=$((i + 1))
+done
+echo "starlte-wifi-probe: no Wi-Fi interface 15 s after the rescan"
+exit 1

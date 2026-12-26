@@ -1,0 +1,86 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 pulpoff <pashkovsky@gmail.com>
+#
+# starlte-firmware: the Galaxy S9's firmware, copied on the phone from the phone's own VENDOR partition (Samsung's
+# and Broadcom's files: never in a package, a repository or an image). VENDOR is only read, without mounting it
+# (debugfs opens it read-only). Each file is copied once: a boot that finds them all does nothing.
+#
+#   Wi-Fi (BCM4361 B2, brcmfmac)  /etc/wifi/bcmdhd_sta.bin_b2 -> brcm/brcmfmac4361-pcie.bin
+#                                 /etc/wifi/bcmdhd_clm.blob   -> brcm/brcmfmac4361-pcie.clm_blob
+#                                 /etc/wifi/nvram.txt_r02a_b2 -> brcm/brcmfmac4361-pcie.txt (CR stripped)
+#   Bluetooth (BCM4361 B2)        /firmware/bcm4361B2_semco.hcd -> brcm/BCM.samsung,starlte.hcd
+#   video decoder (MFC v12)       /firmware/mfc_fw.bin -> s5p-mfc-v12-exynos9810.fw
+#   audio DSP (ABOX Calliope)     /firmware/calliope_sram.bin, calliope_dram.bin, calliope_iva.bin
+#
+# The Wi-Fi's board file and the Bluetooth patch are the SEMCO module's, the set the S9 this was made on runs
+# (Samsung's own driver tells the module's maker from the chip's OTP at every boot; that is not ported). A VENDOR
+# without that exact file gives the first variant of the same chip revision it has (logged). Every variant VENDOR
+# has (Wi-Fi firmware, board files, Bluetooth patches, Murata's too) is also kept as VENDOR names it in
+# brcm/starlte-vendor/, so that a later fix can switch without the install again.
+# The log: the journal, and /var/log/starlte-firmware.log (names, sizes and sha256 only).
+set -u
+F=${STARLTE_FW_ROOT:-}/usr/lib/firmware
+LOG=${STARLTE_FW_ROOT:-}/var/log/starlte-firmware.log
+log() { echo "starlte-firmware: $*"; echo "$(date -Is 2>/dev/null) $*" >> "$LOG" 2>/dev/null; }
+DF=$(command -v debugfs || echo /usr/sbin/debugfs)
+
+# VENDOR: by its GPT name (the initramfs's links, or udev's), else from the partitions' uevents
+vendor() {
+	[ -z "${STARLTE_VENDOR:-}" ] || { echo "$STARLTE_VENDOR"; return 0; }
+	for l in /dev/disk/by-partlabel/VENDOR; do [ -b "$l" ] && { readlink -f "$l"; return 0; }; done
+	for u in /sys/class/block/sd*/uevent; do
+		[ -e "$u" ] || continue
+		grep -qx PARTNAME=VENDOR "$u" && { echo /dev/$(sed -n 's/^DEVNAME=//p' "$u"); return 0; }
+	done
+	return 1
+}
+NEED="brcm/brcmfmac4361-pcie.bin brcm/brcmfmac4361-pcie.clm_blob brcm/brcmfmac4361-pcie.txt brcm/BCM.samsung,starlte.hcd
+	s5p-mfc-v12-exynos9810.fw calliope_sram.bin calliope_dram.bin calliope_iva.bin"
+missing=
+for f in $NEED; do [ -s "$F/$f" ] || missing="$missing $f"; done
+[ -n "$missing" ] || exit 0
+V=$(vendor) || { log "no VENDOR partition: nothing copied (missing:$missing)"; exit 1; }
+[ -b "$V" ] || [ -f "$V" ] || { log "VENDOR ($V) is not a block device"; exit 1; }
+W=$(mktemp -d "${STARLTE_FW_TMP:-/run}/starlte-firmware.XXXXXX") || exit 1
+trap 'rm -rf "$W"' EXIT
+ls_dir() { "$DF" -R "ls -p $1" "$V" 2>/dev/null | awk -F/ 'NF >= 6 && $6 != "" && $6 != "." && $6 != ".." { print $6 }'; }
+# get SRC DST [cr]: VENDOR's SRC as DST (mode 644), unless DST is there; cr: carriage returns out
+get() {
+	[ -s "$F/$2" ] && return 0
+	rm -f "$W/x"
+	"$DF" -R "dump $1 $W/x" "$V" > /dev/null 2>&1
+	[ -s "$W/x" ] || { log "VENDOR has no $1"; return 1; }
+	[ "${3:-}" != cr ] || { tr -d '\r' < "$W/x" > "$W/y" && mv "$W/y" "$W/x"; }
+	mkdir -p "$(dirname "$F/$2")"
+	install -m 644 "$W/x" "$F/$2.new" && mv "$F/$2.new" "$F/$2" || { log "cannot write $F/$2"; return 1; }
+	log "$2 <- VENDOR $1 ($(stat -c %s "$F/$2") bytes, $(sha256sum < "$F/$2" | cut -c1-16))"
+}
+# pick DIR WANT PATTERN: WANT if DIR has it, else the first name in DIR matching PATTERN (a shell pattern)
+pick() {
+	l=$(ls_dir "$1")
+	printf '%s\n' "$l" | grep -qx "$2" && { echo "$2"; return 0; }
+	for n in $l; do case $n in $3) log "VENDOR $1 has no $2: $n instead (another module's maker?)" >&2; echo "$n"; return 0 ;; esac; done
+	log "VENDOR $1 has no $2 and nothing like $3" >&2
+	return 1
+}
+rc=0
+get /etc/wifi/bcmdhd_sta.bin_b2 brcm/brcmfmac4361-pcie.bin || rc=1
+get /etc/wifi/bcmdhd_clm.blob brcm/brcmfmac4361-pcie.clm_blob || rc=1
+if [ ! -s "$F/brcm/brcmfmac4361-pcie.txt" ]; then
+	n=$(pick /etc/wifi nvram.txt_r02a_b2 'nvram.txt_*_b2') && get /etc/wifi/$n brcm/brcmfmac4361-pcie.txt cr || rc=1
+fi
+if [ ! -s "$F/brcm/BCM.samsung,starlte.hcd" ]; then
+	n=$(pick /firmware bcm4361B2_semco.hcd 'bcm4361B2_*.hcd') && get /firmware/$n brcm/BCM.samsung,starlte.hcd || rc=1
+fi
+get /firmware/mfc_fw.bin s5p-mfc-v12-exynos9810.fw || rc=1
+for n in calliope_sram.bin calliope_dram.bin calliope_iva.bin; do get /firmware/$n $n || rc=1; done
+# every variant, as VENDOR names it (the Wi-Fi's nvram files as they are, with their carriage returns)
+for n in $(ls_dir /etc/wifi); do
+	case $n in bcmdhd_sta.bin_*|nvram.txt_*) get /etc/wifi/$n brcm/starlte-vendor/$n > /dev/null || : ;; esac
+done
+for n in $(ls_dir /firmware); do
+	case $n in bcm4361*.hcd) get /firmware/$n brcm/starlte-vendor/$n > /dev/null || : ;; esac
+done
+[ $rc = 0 ] && log "all firmware in place" || log "some firmware is missing (above)"
+exit $rc

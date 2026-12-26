@@ -1,0 +1,14 @@
+# Galaxy S9 (starlte): the sensor hub's (bcm4775_shub) sensors as iio-sensor-proxy takes them.
+#
+# The accelerometer: the hub gives it turned 180 degrees in the screen's plane from the axes iio-sensor-proxy takes
+# (the owner, 2026-12-24, with none set: left and right swapped, bottom up); the face stays as it is.
+SUBSYSTEM=="iio", ACTION=="add|change", ATTR{name}=="bcm4775-accel", ENV{ACCEL_MOUNT_MATRIX}="-1, 0, 0; 0, -1, 0; 0, 0, 1"
+#
+# The proximity: in_proximity_raw is the hub's own near/far decision (0 far, 1 near; the hub calibrates its TMD4906
+# itself), so near is anything above 0.5. Only VibeOS's iio-sensor-proxy (>= 3.9-1+vibeos3) reads a level that is
+# not an integer; Debian's takes "0.5" as 0 and leaves the sensor out, as without this rule.
+SUBSYSTEM=="iio", ACTION=="add|change", ATTR{name}=="bcm4775-prox", ENV{PROXIMITY_NEAR_LEVEL}="0.5"
+# ... read every 50 ms while claimed (only in a call at the ear: extension/proximity.js), not iio-sensor-proxy's 700:
+# the hub reports it every 200 ms. PROXIMITY_POLL_MS needs iio-sensor-proxy 3.9-1+vibeos4; an older one leaves it at
+# 700 ms (as the S10 family's rule, aed98816721776504's 821ce729)
+SUBSYSTEM=="iio", ACTION=="add|change", ATTR{name}=="bcm4775-prox", ENV{PROXIMITY_POLL_MS}="50"

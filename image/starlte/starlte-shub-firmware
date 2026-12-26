@@ -1,0 +1,72 @@
+#!/usr/bin/python3 -I
+# starlte-shub-firmware: the Galaxy S9's sensor hub RAM patch (BCM4775 B0), taken on the phone from the phone's own
+# stock boot image, never shipped. Samsung's kernel serves it to lhd as /dev/bbd_patch from a C string compiled in
+# (drivers/sensorhub/brcm/bbdpl/bbd_patch_file_star.h); this copies that string out of the stock kernel.
+#
+#   starlte-shub-firmware [IMAGE...]     first image that has it -> /lib/firmware/brcm/bcm4775-shub-starlte.patch
+#   starlte-shub-firmware --check IMAGE  say what IMAGE holds, write nothing
+#
+# IMAGE: an Android boot image (header v0, as BOOT and RECOVERY are on the S9) or a raw arm64 kernel Image, plain or
+# gzip. Default: the stock boot image the installer kept, then RECOVERY (TWRP's downstream kernel carries an older
+# copy of the same patch). Images and block devices are only read.
+import gzip, os, struct, sys
+
+OUT = '/lib/firmware/brcm/bcm4775-shub-starlte.patch'
+DEFAULT = ['/boot/starlte/android/boot.img', '/dev/disk/by-partlabel/RECOVERY']
+MAGIC = b'<FormatVersion=0x00010003>'
+ASIC = b'<AsicVersion=0x004775B0>'
+
+def kernel_of(data):
+    if data[:8] == b'ANDROID!':
+        ksize, page = struct.unpack_from('<I', data, 8)[0], struct.unpack_from('<I', data, 36)[0]
+        data = data[page:page + ksize]
+    if data[:2] == b'\x1f\x8b':
+        data = gzip.decompress(data)
+    return data
+
+def patch_of(path):
+    with open(path, 'rb') as f:
+        data = f.read(64 << 20)
+    k = kernel_of(data)
+    i = k.find(MAGIC)
+    if i < 0:
+        return None, 'no hub patch'
+    j = k.find(b'\0', i)
+    p = k[i:j]
+    head = p[:600]
+    if ASIC not in head:
+        return None, 'a hub patch, but not for the BCM4775 B0'
+    blen = None
+    for line in head.split(b'\n'):
+        if line.startswith(b'<BlobLength='):
+            blen = int(line[12:-1])
+    s = p.find(b'<Blob=')
+    hexlen = sum(c in b'0123456789ABCDEFabcdef' for c in p[s + 6:]) if s >= 0 else 0
+    if not blen or hexlen != 2 * blen:
+        return None, 'a broken hub patch (%s hex digits for %s bytes)' % (hexlen, blen)
+    return p, '%d-byte hub patch for the BCM4775 B0' % blen
+
+def main(argv):
+    check = argv[:1] == ['--check']
+    images = argv[1:] if check else (argv or DEFAULT)
+    for img in images:
+        if not os.path.exists(img):
+            continue
+        p, what = patch_of(img)
+        print('%s: %s' % (img, what))
+        if p is None or check:
+            continue
+        os.makedirs(os.path.dirname(OUT), exist_ok=True)
+        tmp = OUT + '.new'
+        with open(tmp, 'wb') as f:
+            f.write(p)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, OUT)
+        print('%s written' % OUT)
+        return 0
+    if not check:
+        print('no hub patch found in: %s' % ' '.join(images), file=sys.stderr)
+        return 1
+    return 0
+
+sys.exit(main(sys.argv[1:]))

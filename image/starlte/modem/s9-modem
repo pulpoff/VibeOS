@@ -1,0 +1,94 @@
+#!/bin/sh
+# s9-modem start | wait-at | recover: boot the Galaxy S9's CP (Shannon modem) at system start, for
+# s9-modem.service. cpd (s9-cpd.service) and then ModemManager follow it.
+#
+# Never blocks the phone's boot: the unit is a oneshot with a timeout that
+# nothing waits for but cpd and (After= only) ModemManager. If a CP boot did
+# not finish last time (the phone hung or was reset during it), this boot
+# skips it once and the next one tries again. /etc/s9-modem.disabled skips it
+# for good, until the file is removed.
+#
+# The CP's driver (exynos9810_cp) and its DT node come with the kernel (4i10
+# on). On an older kernel without the node the overlay from 12-23 is used, if
+# it was built for this kernel. RADIO is only read; the NV is the copy in
+# /var/lib/exynos-cp (nv-import, from EFS read only, once).
+set -u
+L=/usr/local/lib/s9-modem
+S=/var/lib/exynos-cp
+G=$S/.boot-attempt
+log() { echo "s9-modem: $*"; }
+
+case "${1:-}" in
+start) ;;
+wait-at)	# for s9-cpd.service: until cpd's AT port is there (20 s at most), never failing
+	for i in $(seq 40); do [ -c /dev/wwan0at0 ] && break; sleep 0.5; done
+	[ -c /dev/wwan0at0 ] || { log "no /dev/wwan0at0 after 20 s"; exit 0; }
+	# after a recovery ModemManager still holds the old modem and would take the new
+	# AT port without rmnet0: it starts again (there is no call: the CP just crashed)
+	if [ -e /run/s9-modem/recovered ]; then
+		rm -f /run/s9-modem/recovered
+		log "the CP is back: ModemManager starts again so that it takes rmnet0 too"
+		systemctl --no-block restart ModemManager.service
+	fi
+	exit 0 ;;
+recover)	# for s9-cpd.service (ExecStartPre): a crashed CP is booted again, as Android does,
+	# at most 3 times in 10 minutes; then it stays down until the next boot or a
+	# "systemctl restart s9-modem"
+	st=$(awk '{print $2}' /sys/bus/platform/drivers/exynos9810-cp/*/status 2>/dev/null)
+	[ "$st" = 3 ] || exit 0
+	R=/run/s9-modem/recoveries
+	mkdir -p -m 700 /run/s9-modem
+	now=$(date +%s)
+	recent=$(awk -v n=$now '$1 > n - 600' $R 2>/dev/null | wc -l)
+	if [ "$recent" -ge 3 ]; then
+		log "the CP crashed again: $recent recoveries in 10 minutes, it stays down (systemctl restart s9-modem to try again)"
+		exit 1
+	fi
+	echo $now >> $R
+	log "the CP crashed: booting it again ($((recent + 1)) of 3 in 10 minutes)"
+	: > /run/s9-modem/recovered
+	exec "$0" start ;;
+*)	echo "usage: $0 start | wait-at | recover" >&2; exit 2 ;;
+esac
+[ -e /etc/s9-modem.disabled ] && { log "disabled (/etc/s9-modem.disabled)"; exit 0; }
+install -d -m 700 $S
+if [ -e $G ]; then
+	rm -f $G; sync
+	log "the last CP boot did not finish: skipped this time, the next boot tries again"
+	exit 0
+fi
+: > $G; sync
+
+fail() { log "$*"; rm -f $G; sync; exit 1; }
+
+grep -q "^exynos9810_cp " /proc/modules || modprobe exynos9810_cp || fail "no CP driver"
+# the node in this kernel's own DT (4i10 on): the driver binds to it, maybe after a deferral; the
+# overlay is never applied over it
+if ls -d /proc/device-tree/soc*/modem@14170000 >/dev/null 2>&1; then
+	for i in $(seq 20); do
+		ls /sys/bus/platform/drivers/exynos9810-cp/*/status >/dev/null 2>&1 && break
+		sleep 0.5
+	done
+	ls /sys/bus/platform/drivers/exynos9810-cp/*/status >/dev/null 2>&1 ||
+		fail "the CP's node is in the DT but exynos9810-cp did not bind in 10 s"
+elif ! ls /sys/bus/platform/drivers/exynos9810-cp/*/status >/dev/null 2>&1; then
+	# older kernels: the node from the overlay, only with a loader built for this kernel
+	[ -e /proc/device-tree/__symbols__/modem_if ] || fail "no modem_if in this kernel's DT"
+	[ "$(modinfo -F vermagic $L/s9-dtbo.ko 2>/dev/null)" = "$(modinfo -F vermagic exynos9810_cp)" ] ||
+		fail "no CP node in this kernel's DT and no overlay loader for it"
+	cp -f $L/starlte-modem-1.dtbo /lib/firmware/starlte-modem-1.dtbo
+	insmod $L/s9-dtbo.ko name=starlte-modem-1.dtbo || fail "the CP node's overlay failed"
+	sleep 1
+fi
+for i in 1 2 3 4 5 6 7 8 9 10; do
+	[ -c /dev/umts_boot0 ] && break
+	sleep 0.5
+done
+[ -c /dev/umts_boot0 ] || fail "no /dev/umts_boot0"
+if grep -q '^state 2 ' /sys/bus/platform/drivers/exynos9810-cp/*/status 2>/dev/null; then
+	rm -f $G; sync; log "CP already up"; exit 0
+fi
+sh $L/nv-check.sh || fail "no good NV copy"
+timeout 90 python3 -I $L/cpboot-s9.py || fail "CP boot failed (exit $?)"
+rm -f $G; sync
+log "CP up"

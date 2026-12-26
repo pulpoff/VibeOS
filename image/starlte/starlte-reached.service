@@ -1,0 +1,16 @@
+# The Galaxy S9: stands down the initramfs's return to TWRP (starlte.debug, which U-Boot passes on every boot:
+# without /run/starlte-stay within 15 minutes of the switch to the root, the phone restarts into TWRP). Started as
+# soon as systemd has the system up to basic.target (the root mounted, sysinit done), not after the slower units of
+# a first boot (the firmware copy, the device packages' setup), so only a boot that never gets that far returns.
+# A crash after it still lands in TWRP (INFORM3 = recovery); a clean restart starts VibeOS again.
+[Unit]
+Description=Galaxy S9: the boot reached the system (no return to TWRP)
+After=basic.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/touch /run/starlte-stay
+
+[Install]
+WantedBy=multi-user.target

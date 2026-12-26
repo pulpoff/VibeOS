@@ -1,0 +1,58 @@
+#!/bin/sh
+# The Galaxy S9's Bluetooth address, from its own EFS partition: Samsung writes it to /efs/bluetooth/bt_addr, and
+# its kernel sends it to the BCM4361 at every start (0xFC01). Without it the chip answers with Broadcom's default,
+# the same on every S9. EFS is opened read-only, without mounting it (debugfs -c: no journal replay). The address is
+# set through mgmt while the controller is down (bluetooth.service waits for this), and BlueZ then powers it up with
+# it. VIBEOS_BT_ADDR_FILE overrides the read (tests).
+#
+# Mgmt takes a new public address only from a controller that is down, and the kernel programs it when it opens the
+# controller next. The kernel knows the BCM4361B2's default address as no address: the controller is then
+# unconfigured, closed right after its setup (hciconfig: DOWN RAW), and waits for this. A configured controller
+# instead stays up for 2 s after its setup (HCI_AUTO_OFF) in case someone powers it, and hciconfig already says
+# DOWN then; an address set in that window is taken, but the kernel then leaves the controller hidden from mgmt
+# and never programs it (hci_power_on's early return keeps HCI_CONFIG). So a configured one is given its address
+# only once it has been listed for 3 s. btmgmt's exit status does not say whether the command worked: its words do.
+read_addr() {
+	if [ -n "${VIBEOS_BT_ADDR_FILE:-}" ]; then
+		cat "$VIBEOS_BT_ADDR_FILE"
+	else
+		d=$(readlink -f /dev/disk/by-partlabel/EFS) || return 1
+		debugfs -c -R "cat /bluetooth/bt_addr" "$d" 2>/dev/null
+	fi
+}
+has_addr() { btmgmt info 2>/dev/null | grep -qi "addr $1"; }
+has_index() { btmgmt info 2>/dev/null | grep -q "^hci0:"; }
+# unconfigured and past its setup
+waiting() {
+	f=$(hciconfig hci0 2>/dev/null) || return 1
+	printf '%s\n' "$f" | grep -qw RAW && ! printf '%s\n' "$f" | grep -qw INIT
+}
+h=$(read_addr | tr -cd '0-9A-Fa-f' | tr 'a-f' 'A-F')
+[ ${#h} -eq 12 ] || exit 0
+case $h in 000000000000|FFFFFFFFFFFF|4361B2*) exit 0 ;; esac
+a=$(printf '%s' "$h" | sed -E 's/^(..)(..)(..)(..)(..)(..)$/\1:\2:\3:\4:\5:\6/')
+command -v hciconfig >/dev/null 2>&1 || nohci=1
+sent= seen=
+i=0
+while [ $i -lt 40 ]; do
+	has_addr "$a" && exit 0
+	if [ -z "$sent" ]; then
+		ready=
+		if waiting; then
+			ready=1
+		elif has_index; then
+			[ -n "$seen" ] || seen=$i
+			[ $((i - seen)) -ge 3 ] && ready=1
+		elif [ -n "${nohci:-}" ] && [ $i -ge 6 ]; then
+			ready=1		# no hciconfig to tell: try, and again on Invalid Index
+		fi
+		if [ -n "$ready" ]; then
+			case $(btmgmt --index 0 public-addr "$a" 2>&1) in
+			*complete*) sent=1 ;;
+			esac
+		fi
+	fi
+	i=$((i + 1))
+	sleep 1
+done
+exit 1

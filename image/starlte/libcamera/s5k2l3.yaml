@@ -1,0 +1,33 @@
+# SPDX-License-Identifier: CC0-1.0
+# Samsung Galaxy S9 (starlte) s5k2l3, rear, AK7374 AF. The sensor's black level (64 at 10 bits = 4096) and the
+# colour matrices of Samsung's own calibration; not calibrated against a chart on this phone yet.
+%YAML 1.1
+---
+version: 1
+algorithms:
+  - BlackLevel:
+      blackLevel: 4096
+  - Awb:
+  - Ccm:
+      # From the stock camera HAL's calibration: Samsung's libexynoscamera3.so from the S9's own VENDOR partition
+      # (vendor/lib64, sha256 40fac0efcf0fcb5fb11c12e0161d83bf29a7e46c069d510f77cd89f44c95ea43), the two forward
+      # matrices its S5K2L3 entry (ExynosCameraSensor2L3Base, sensor id 36) reports: FORWARD_MATRIX1 at 0x1c5b60
+      # with REFERENCE_ILLUMINANT1 21 (D65) and FORWARD_MATRIX2 at 0x1c5ba8 with REFERENCE_ILLUMINANT2 17
+      # (Standard A), as the HAL's own static info says. Each is turned into a CCM as XYZ(D50) -> linear sRGB
+      # (Bradford-adapted) x forward matrix, so white stays white (each row sums to 1).
+      ccms:
+        - ct: 2856
+          ccm: [    1.727,   -0.678,   -0.048,
+                   -0.279,    1.424,   -0.145,
+                   -0.042,   -1.303,    2.345 ]
+        - ct: 6504
+          ccm: [    1.856,   -0.904,    0.048,
+                   -0.179,    1.349,   -0.170,
+                    0.006,   -0.841,    1.834 ]
+  - Adjust:
+  - Agc:
+  # contrast autofocus through the AK7374 VCM (9 bits: 0..511), as the S10e's
+  - Af:
+      maxDioptres: 10.0
+      coarseStep: 32
+...

@@ -1,0 +1,17 @@
+# The Galaxy S9's firmware, copied once from the phone's own VENDOR partition (never shipped: see
+# /usr/libexec/vibeos/starlte-firmware). Before udev's coldplug, so drivers that load as modules find it.
+[Unit]
+Description=Galaxy S9 firmware from the phone's own VENDOR partition
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=systemd-udev-trigger.service sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/vibeos/starlte-firmware
+TimeoutStartSec=2min
+
+[Install]
+WantedBy=sysinit.target

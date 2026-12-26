@@ -1,0 +1,5 @@
+# The always-on display: the shell (the user's session) puts the panel into its low power mode while the AOD shows
+# (s9p-decon's panel DSI device, s9p-dsi.0, driver s9p-panel: lpm = 0, 2, 10, 30 or 60 nits), as on the S10e.
+# Only lpm is opened to the video group; the panel draws no clock of its own here (no self_clock file).
+ACTION=="add|bind", SUBSYSTEM=="mipi-dsi", DRIVER=="s9p-panel", \
+	RUN+="/bin/chgrp video /sys%p/lpm", RUN+="/bin/chmod 0664 /sys%p/lpm"

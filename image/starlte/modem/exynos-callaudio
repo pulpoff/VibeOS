@@ -1,0 +1,101 @@
+#!/bin/sh
+# exynos-callaudio start | stop | status: the AP half of a voice call on the Galaxy S9
+# (starlte). cpd runs it with "start" right after it switched the modem's voice
+# PCM on (IPC SND 09:09 EXEC 01, at answer or dial) and with "stop" once the last
+# call has gone, without waiting for it; a lock keeps them in order.
+#
+# The voice firmware (VSS) runs on the A-Box's Cortex-A7 (Calliope), not in the
+# modem: without it the modem resets 12 s into the call. Calliope boots only with
+# every card PCM closed, so the card's PipeWire profile goes "off" first, then
+# the firmware boots, then "call" (START_VSS, voice mode, the call DMAs; with the
+# P2 kernel also the handset routing). /etc/exynos-callaudio.conf: MODE=p1 (the
+# firmware only: the modem survives, no sound) or MODE=p2 (the Voice Call UCM verb
+# through alsaucm, keep-alive streams on PCM 0 and 1 for the codec and amps, the
+# earpiece at -12 dB, never above stock).
+# "stop": "hangup", the firmware's stop (the A-Box's registers back as before),
+# the card's profile back.
+set -u
+F=/sys/kernel/debug/exynos9810-abox/firmware
+RUN=/run/exynos-callaudio
+MODE=p1
+[ -r /etc/exynos-callaudio.conf ] && . /etc/exynos-callaudio.conf
+log() { logger -t exynos-callaudio -- "$*"; }
+mkdir -p -m 700 $RUN
+exec 9>$RUN/lock
+flock 9
+
+session_uid() { for s in /run/user/*/pipewire-0; do [ -S "$s" ] && { stat -c %u "$s"; return; }; done; }
+asuser() { local uid=$1; shift; setpriv --reuid="$uid" --regid="$(id -g "$uid")" --init-groups env XDG_RUNTIME_DIR=/run/user/$uid "$@" 9>&-; }
+card_id() { asuser "$1" pw-dump 2>/dev/null | python3 -I -c '
+import json, sys
+for o in json.load(sys.stdin):
+    p = (o.get("info") or {}).get("props") or {}
+    if o.get("type") == "PipeWire:Interface:Device" and str(p.get("api.alsa.card")) == "0":
+        print(o["id"]); break' 2>/dev/null; }
+profile_index() { asuser "$1" pw-dump "$2" 2>/dev/null | python3 -I -c '
+import json, sys
+want = sys.argv[1]
+for o in json.load(sys.stdin):
+    for p in ((o.get("info") or {}).get("params") or {}).get("EnumProfile", []):
+        if p.get("name") == want: print(p.get("index")); sys.exit()' "$3" 2>/dev/null; }
+pcms_closed() { for s in /proc/asound/card0/pcm*/sub0/status; do [ "$(head -1 $s)" = closed ] || return 1; done; }
+
+start() {
+	[ -e $F ] || { log "no A-Box firmware control: call without voice firmware"; exit 1; }
+	uid=$(session_uid); dev=
+	if [ -n "$uid" ]; then
+		dev=$(card_id "$uid")
+		off=$(profile_index "$uid" "$dev" off)
+		[ -n "$dev" ] && [ -n "$off" ] && asuser "$uid" pw-cli set-param "$dev" Profile "{ index: $off, save: false }" >/dev/null 2>&1 &&
+			echo "$dev" > $RUN/card
+	fi
+	for i in $(seq 30); do pcms_closed && break; sleep 0.1; done
+	pcms_closed || log "a card PCM is still open: the firmware will refuse to boot"
+	grep -q '^state: running' $F || echo boot > $F || { log "firmware boot failed"; stop; exit 1; }
+	if [ "$MODE" = p2 ]; then
+		# the Voice Call verb straight through ALSA (PipeWire keeps the card "off" for the call), then the
+		# keep-alive streams on the amps' PCM 0 and the mics' PCM 1, 48 kHz S16_LE, the only format the
+		# driver takes while Calliope runs: they power the codec and the amps, their data is not used
+		if alsaucm -c hw:S9 set _verb "Voice Call" set _enadev Earpiece set _enadev Mic >/dev/null 2>&1; then
+			echo 1 > $RUN/ucm
+			aplay -q -D hw:S9,0 -t raw -f S16_LE -r 48000 -c 2 /dev/zero 9>&- & echo $! > $RUN/play.pid
+			arecord -q -D hw:S9,1 -t raw -f S16_LE -r 48000 -c 2 /dev/null 9>&- & echo $! > $RUN/rec.pid
+			sleep 0.3
+		else
+			log "no Voice Call verb: the call runs without sound"
+		fi
+	fi
+	echo call > $F || { log "call setup refused"; stop; exit 1; }
+	log "call audio on ($MODE)"
+}
+
+kill_pid() { [ -f $RUN/$1.pid ] || return 0; kill "$(cat $RUN/$1.pid)" 2>/dev/null; rm -f $RUN/$1.pid; }
+
+stop() {
+	if [ -e $F ] && grep -q '^state: running' $F; then
+		echo hangup > $F
+		kill_pid play; kill_pid rec
+		echo stop > $F || log "firmware stop failed"
+	fi
+	kill_pid play; kill_pid rec
+	if [ -f $RUN/ucm ]; then
+		# the verb's disable sequences: the earpiece amp back to speaker mode, the mics' level back
+		alsaucm -c hw:S9 set _verb "Voice Call" set _enadev Earpiece set _enadev Mic reset >/dev/null 2>&1 ||
+			log "Voice Call verb not reset"
+		rm -f $RUN/ucm
+	fi
+	uid=$(session_uid)
+	if [ -f $RUN/card ] && [ -n "$uid" ]; then
+		dev=$(cat $RUN/card); hifi=$(profile_index "$uid" "$dev" HiFi)
+		[ -n "$hifi" ] && asuser "$uid" pw-cli set-param "$dev" Profile "{ index: $hifi, save: false }" >/dev/null 2>&1
+		rm -f $RUN/card
+	fi
+	log "call audio off"
+}
+
+case "${1:-}" in
+start)	start ;;
+stop)	stop ;;
+status)	[ -e $F ] && head -3 $F; ls $RUN 2>/dev/null ;;
+*)	echo "usage: $0 start | stop | status" >&2; exit 2 ;;
+esac

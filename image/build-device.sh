@@ -1,5 +1,5 @@
 #!/bin/sh
-# build-device.sh DEVICE: one device's half of VibeOS (s10e, poco, s5e, s20, nabu), into OUT/DEVICE/:
+# build-device.sh DEVICE: one device's half of VibeOS (s10e, poco, s5e, s20, nabu, starlte), into OUT/DEVICE/:
 #   vibeos-device-DEVICE_V_arm64.deb    the device layer as a package (V below): the kernel's modules, ALL the device's
 #                                         firmware, its units, udev/modprobe/UCM/sensor/GPU settings, its splash;
 #                                         the kernel too where it lives in the root file system (S10e: /boot/s10e)
@@ -15,7 +15,7 @@
 # below by its setting in image/local.conf (local.conf.example lists them).
 # Nothing is read from a phone. Run as root (sudo): payload files keep their modes, owned by root.
 set -eu
-DEV=${1:?s10e|poco|s5e|s20|nabu}
+DEV=${1:?s10e|poco|s5e|s20|nabu|starlte}
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
 T=$(cd "$(dirname "$0")" && pwd)
 [ ! -f "$T/local.conf" ] || . "$T/local.conf"	# this machine's settings (local.conf.example)
@@ -1430,6 +1430,118 @@ nabu)
 	log "boot_b $(sha256sum < "$W/boot/boot_b.img" | cut -c1-16)"
 	DESC="Xiaomi Pad 5 (nabu): kernel 7.3.8-nabu modules (the kernel and initramfs are in boot_b), the tablet's firmware, hexagonrpcd and the SLPI's sensors, the suspend when the screen goes off, the screen, the sensors and the sound card around a suspend, UCM, speaker protection, video, clock, sleep and boot settings, the restart into LineageOS (slot a)"
 	;;
+starlte)
+	# The Galaxy S9 (SM-G960F, starlte) on the whole phone (a one-zip install from TWRP 3.7.0): the root is USERDATA
+	# itself, labelled starlte_root (the partition table is never written); TWRP stays in RECOVERY. BOOT = STARLTE_BOOT
+	# (starlte/make-boot.sh): the stock BOOT's header and DT table, the shim with U-Boot as its kernel and the FIT of
+	# the release kernel (github.com/pulpoff/linux-starlte, tag s9-4i12), its initramfs (starlte/build-initramfs.sh)
+	# built in. starlte/check-boot.py holds it to STARLTE_KBUILD (the build whose modules this package carries), the
+	# stock image, starlte/init and STARLTE_UBOOT.
+	# No firmware of Samsung's or Broadcom's is in this package (owner's rule): the phone copies its own at the first
+	# boot from its VENDOR partition (starlte-firmware: Wi-Fi, Bluetooth, video decoder, audio DSP) and from Android's
+	# kernel the zip keeps in /boot/starlte/android/boot.img (starlte-shub-firmware: the sensor hub's patch)
+	KB=${STARLTE_KBUILD:?set STARLTE_KBUILD: the build directory of the release kernel}
+	SB=${STARLTE_BOOT:?set STARLTE_BOOT: the boot image (starlte/make-boot.sh)}
+	KVER=$(cat "$KB/include/config/kernel.release")
+	python3 -I "$T/starlte/check-boot.py" "$SB" "${STARLTE_STOCK_BOOT:?set STARLTE_STOCK_BOOT}" "$KB" "$T/starlte/init" \
+		"${STARLTE_UBOOT:?set STARLTE_UBOOT}" > "$L/check-boot.txt" ||
+		{ cat "$L/check-boot.txt" >&2; echo "$SB is not a boot image to publish (starlte/check-boot.py)" >&2; exit 1; }
+	REGDB_KERNEL=$KB/arch/arm64/boot/Image
+	! grep -q '^ok: the regulatory database' "$L/check-boot.txt" || REGDB_RD=done
+	# the modules: STARLTE_MODULES, KB's modules_install tree (stripped), each built for KVER
+	MD=${STARLTE_MODULES:?set STARLTE_MODULES: the release kernel modules_install tree, its lib/modules}
+	[ -d "$MD/$KVER/kernel" ] || { echo "$MD has no $KVER modules" >&2; exit 1; }
+	MI=$(command -v modinfo || echo /sbin/modinfo)
+	for k in $(find "$MD/$KVER" -name '*.ko*' | head -n 20); do
+		[ "$("$MI" -F vermagic "$k" | cut -d' ' -f1)" = "$KVER" ] || { echo "$k: not built for $KVER" >&2; exit 1; }
+	done
+	modules "$KVER" "$MD"
+	for m in bcm4775-shub exynos9810-cp snd-soc-starlte-audio; do
+		[ -n "$(find "$P/usr/lib/modules/$KVER" -name "$m.ko*" | head -n 1)" ] || { echo "$KVER builds no $m.ko" >&2; exit 1; }
+	done
+	S9=$T/starlte
+	# the phone's own firmware, copied at the first boot (and the Wi-Fi probed again once it is there)
+	install -D -m 755 "$S9/starlte-firmware" "$P/usr/libexec/vibeos/starlte-firmware"
+	install -D -m 644 "$S9/starlte-firmware.service" "$P/usr/lib/systemd/system/starlte-firmware.service"
+	install -D -m 755 "$S9/starlte-wifi-probe" "$P/usr/libexec/vibeos/starlte-wifi-probe"
+	install -D -m 644 "$S9/starlte-wifi-probe.service" "$P/usr/lib/systemd/system/starlte-wifi-probe.service"
+	install -D -m 755 "$S9/starlte-shub-firmware" "$P/usr/libexec/vibeos/starlte-shub-firmware"
+	install -D -m 644 "$S9/starlte-shub-firmware.service" "$P/usr/lib/systemd/system/starlte-shub-firmware.service"
+	# U-Boot passes starlte.debug at every boot: the initramfs returns to TWRP 15 minutes after the switch to the root
+	# unless /run/starlte-stay is there; starlte-reached makes it as soon as the system is up to basic.target
+	install -D -m 644 "$S9/starlte-reached.service" "$P/usr/lib/systemd/system/starlte-reached.service"
+	# the sensors (the hub's accelerometer turned 180 degrees, the proximity level and poll), the AOD's lpm
+	install -D -m 644 "$S9/61-starlte-sensors.rules" "$P/usr/lib/udev/rules.d/61-starlte-sensors.rules"
+	install -D -m 644 "$S9/63-starlte-panel-aod.rules" "$P/usr/lib/udev/rules.d/63-starlte-panel-aod.rules"
+	# Bluetooth's address from EFS (read only)
+	install -D -m 755 "$S9/vibeos-bt-addr-efs" "$P/usr/libexec/vibeos-bt-addr-efs"
+	install -D -m 644 "$S9/vibeos-bt-addr-efs.service" "$P/usr/lib/systemd/system/vibeos-bt-addr-efs.service"
+	# the modem: the CP booted from RADIO (read only) with the phone's NV copied once from EFS (read only) into
+	# /var/lib/exynos-cp, cpd (Samsung IPC to AT) and ModemManager after it; the call audio's voice firmware
+	SM=$S9/modem
+	install -D -m 755 "$SM/s9-modem" "$P/usr/local/sbin/s9-modem"
+	install -D -m 755 "$SM/exynos-cpd-s9" "$P/usr/local/sbin/exynos-cpd-s9"
+	install -D -m 755 "$SM/exynos-callaudio" "$P/usr/local/sbin/exynos-callaudio"
+	for f in cpboot-s9.py nv-check.sh nv-import.sh; do install -D -m 755 "$SM/$f" "$P/usr/local/lib/s9-modem/$f"; done
+	install -D -m 644 "$SM/s9-modem.service" "$P/etc/systemd/system/s9-modem.service"
+	install -D -m 644 "$SM/s9-cpd.service" "$P/etc/systemd/system/s9-cpd.service"
+	install -D -m 644 "$SM/60-s9-cpd.conf" "$P/etc/systemd/system/ModemManager.service.d/60-s9-cpd.conf"
+	install -D -m 644 "$SM/78-exynos9810-cp-net.rules" "$P/usr/lib/udev/rules.d/78-exynos9810-cp-net.rules"
+	install -D -m 644 "$S9/exynos-callaudio.conf" "$P/etc/exynos-callaudio.conf"
+	install -d -m 700 "$P/var/lib/exynos-cp"
+	# sound: the card's UCM (HiFi only: no Voice Call verb, so calls connect with no sound yet; exynos-callaudio.conf
+	# MODE=p1, the voice firmware only, which keeps the modem up) and WirePlumber leaving the snd-aloop card out
+	install -D -m 644 "$S9/ucm/conf.d/starlte/starlte.conf" "$P/usr/share/alsa/ucm2/conf.d/starlte/starlte.conf"
+	install -D -m 644 "$S9/ucm/Samsung/starlte/HiFi.conf" "$P/usr/share/alsa/ucm2/Samsung/starlte/HiFi.conf"
+	! grep -q -i 'voice' "$S9/ucm/conf.d/starlte/starlte.conf" && grep -qx 'MODE=p1' "$S9/exynos-callaudio.conf" ||
+		{ echo "starlte: the call audio ships as p1, with no Voice Call verb" >&2; exit 1; }
+	install -D -m 644 "$S9/50-s9-no-aloop.conf" "$P/etc/wireplumber/wireplumber.conf.d/50-s9-no-aloop.conf"
+	# the cameras' tuning (libcamera's soft ISP; CC0-1.0)
+	for f in s5k2l3.yaml s5k3h1.yaml; do install -D -m 644 "$S9/libcamera/$f" "$P/usr/share/libcamera/ipa/simple/$f"; done
+	# the GPU (Mali-G72, panfrost: AFBC off), the video decoder's untried codecs to software, memory, core files,
+	# the watchdog systemd pings (a wedged system resets into TWRP by itself), sleep
+	install -D -m 644 "$S9/60-starlte-gpu.conf" "$P/etc/environment.d/60-starlte-gpu.conf"
+	install -D -m 644 "$S9/91-vibeos-video.conf" "$P/etc/environment.d/91-vibeos-video.conf"
+	install -D -m 644 "$S9/zram-generator.conf" "$P/etc/systemd/zram-generator.conf"
+	install -D -m 644 "$S9/60-zram-ui.conf" "$P/etc/sysctl.d/60-zram-ui.conf"
+	install -D -m 644 "$S9/60-starlte-nocore.conf" "$P/etc/sysctl.d/60-starlte-nocore.conf"
+	install -D -m 644 "$S9/60-starlte-mglru.conf" "$P/usr/lib/tmpfiles.d/60-starlte-mglru.conf"
+	install -D -m 644 "$S9/60-starlte-watchdog.conf" "$P/usr/lib/systemd/system.conf.d/60-starlte-watchdog.conf"
+	install -D -m 644 "$S9/60-starlte-sleep.conf" "$P/etc/systemd/sleep.conf.d/60-starlte-sleep.conf"
+	install -D -m 644 "$S9/s9-sleepd.service" "$P/usr/lib/systemd/system/s9-sleepd.service"
+	install -D -m 755 "$T/sleepd/s9-wifi-sleep" "$P/usr/lib/systemd/system-sleep/s9-wifi"
+	identity starlte "Galaxy S9" Samsung "Galaxy S9"
+	sleepd s9-sleepd
+	gnss starlte "$P/etc/s9-sleepd.conf"	# none: the S9's GNSS hears no satellites yet
+	video h264,hevc,vp9,vp8		# MFC v12: bit-exact with GStreamer's v4l2 decoders (4i7); the Browser's list later
+	enable starlte-firmware.service starlte-wifi-probe.service starlte-shub-firmware.service starlte-reached.service \
+		vibeos-bt-addr-efs.service s9-modem.service s9-cpd.service s9-sleepd.service
+	mask console-setup.service keyboard-setup.service exim4.service lm-sensors.service systemd-binfmt.service \
+		proc-sys-fs-binfmt_misc.automount proc-sys-fs-binfmt_misc.mount
+	# the Mali-G72 at its top step, the A55s at 1248 MHz and the M3s at 1469 MHz while touched, and 200 ms after
+	boost "[Service]" "Environment=INPUT_BOOST_GPU=/sys/class/devfreq/17500000.gpu" "Environment=INPUT_BOOST_GPU_HZ=572000000" \
+		"Environment=\"INPUT_BOOST_CPU=policy0=1248000 policy4=1469000\"" "Environment=INPUT_BOOST_HOLD_MS=200"
+	# the BCM4361's radio back to sleep 200 ms after the last frame, beacons every ~300 ms with the screen off
+	wifi_idle
+	# libcamera with the S9's CSIS receivers (0.7.2-1+surya21+fajita14+nabu2: not in the VibeOS archive yet), the
+	# four packages the S9 runs, byte for byte
+	LC=${STARLTE_LIBCAMERA_DEBS:?set STARLTE_LIBCAMERA_DEBS: the folder of the libcamera nabu2 packages}
+	for f in libcamera0.7:a038e5470a5c1cf2 libcamera-ipa:72b998fcec2a26cc gstreamer1.0-libcamera:1069285fd15c7231 libcamera-v4l2:ce8a73cc1a5b0d7e; do
+		d=$LC/${f%%:*}_0.7.2-1+surya21+fajita14+nabu2_arm64.deb
+		[ "$(sha256sum < "$d" | cut -c1-16)" = "${f#*:}" ] || { echo "$d: not the S9's ${f%%:*} (${f#*:})" >&2; exit 1; }
+		cp "$d" "$W/debs/"
+		log "debs: ${f%%:*} 0.7.2-1+surya21+fajita14+nabu2 (${f#*:})"
+	done
+	cp "$SB" "$W/boot/boot.img"
+	# the power-on logo, which the zip puts into UP_PARAM as the S20's does (src/s10e-logo; UP_PARAM is the same tar of
+	# JPEGs): logo.jpg only (splash/vibeos/starlte, 1079x1747); Samsung's two unlocked-bootloader warnings stay
+	[ "$(od -An -tx1 -j 16 -N 4 "$T/src/s10e-logo" 2>/dev/null | tr -d ' \n')" = 0200b700 ] ||
+		{ echo "no static aarch64 $T/src/s10e-logo: make -C $T/src" >&2; exit 1; }
+	cp "$T/src/s10e-logo" "$W/boot/s10e-logo"; mkdir -p "$W/boot/boot-logo"
+	cp "$T/splash/vibeos/starlte/logo.jpg" "$W/boot/boot-logo/"
+	DESC="Galaxy S9 (starlte, SM-G960F): the modules of kernel $KVER (in BOOT with U-Boot), the first boot's copy of the phone's own firmware (Wi-Fi, Bluetooth, video, audio DSP, sensor hub), the modem stack with the phone's own NV and Bluetooth address read from its EFS, sleep, sensors, AOD, cameras' tuning, UCM, GPU and memory settings"
+	DEPS="iio-sensor-proxy (>= 3.9-1+vibeos4), neard, python3, libcamera0.7 (>= 0.7.2-1+surya21+fajita14+nabu2), libcamera-ipa (>= 0.7.2-1+surya21+fajita14+nabu2), gstreamer1.0-libcamera (>= 0.7.2-1+surya21+fajita14+nabu2)"
+	;;
 *) echo "unknown device $DEV" >&2; exit 1 ;;
 esac
 
@@ -1440,7 +1552,7 @@ esac
 # kept the k22 ROM's debian-swirl, so the POCO's boot never showed the logo). The S5e's and the Mi Pad's initramfs
 # have no Plymouth (checked 11-30): their splash is the root's.
 SPL=$T/splash/vibeos
-case $DEV in s10e) PANEL='1080x2280' ;; s20|poco) PANEL='1080x2400' ;; s5e) PANEL='2560x1600' ;; nabu) PANEL='1600x2560' ;; esac
+case $DEV in s10e) PANEL='1080x2280' ;; s20|poco) PANEL='1080x2400' ;; s5e) PANEL='2560x1600' ;; nabu) PANEL='1600x2560' ;; starlte) PANEL='1440x2960' ;; esac
 [ "$(python3 -I -c 'import struct, sys; b = open(sys.argv[1], "rb").read(24)
 print("%dx%d" % struct.unpack(">II", b[16:24]) if b[:8] == b"\x89PNG\r\n\x1a\n" else "")' "$SPL/$DEV/boot.png")" = $PANEL ] &&
 	[ -s "$SPL/$DEV/logo.png" ] || { echo "splash/vibeos/$DEV: no boot.png of the panel's $PANEL, or no logo.png" >&2; exit 1; }
@@ -1552,7 +1664,7 @@ EOF
 chmod 755 "$P/DEBIAN/postinst"
 [ -z "$TRIGGERS" ] || { echo "$TRIGGERS" > "$P/DEBIAN/triggers"; chmod 644 "$P/DEBIAN/triggers"; }
 # vibeos-growroot (the system's, the first boot) is a oneshot, and vibeos-device-setup, ordered before gdm, waits for it
-case $DEV in s10e|s5e|poco|s20|nabu)
+case $DEV in s10e|s5e|poco|s20|nabu|starlte)
 	not_held vibeos-growroot.service 10min "The system's first-boot grow; vibeos-device-setup, ordered before gdm, comes after it." ;;
 esac
 # /etc/vibeos/android: how the shell's power menu restarts into Android (one line; no file, no menu item):

@@ -30,5 +30,5 @@ X
 	[ "$(od -An -tx1 -j18 -N2 "$B/$name" | tr -d ' ')" = b700 ] || { echo "$name: not an arm64 binary" >&2; exit 1; }
 	install -m 755 "$B/$name" "$OUTD/$name"
 done
-(cd "$OUTD" && sha256sum s10e-sleepd r8s-sleepd) > "$OUTD/sleepd.txt"
+(cd "$OUTD" && sha256sum s10e-sleepd r8s-sleepd s9-sleepd) > "$OUTD/sleepd.txt"
 cat "$OUTD/sleepd.txt"

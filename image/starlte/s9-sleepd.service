@@ -1,0 +1,11 @@
+[Unit]
+Description=Galaxy S9: sleep while the screen is off (s9-sleepd)
+After=systemd-logind.service ModemManager.service NetworkManager.service
+
+[Service]
+ExecStart=/usr/local/sbin/s9-sleepd
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

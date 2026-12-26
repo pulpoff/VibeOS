@@ -1,0 +1,22 @@
+[Unit]
+Description=Galaxy S9 modem daemon (Samsung IPC to AT for ModemManager)
+Requires=s9-modem.service
+After=s9-modem.service
+Before=ModemManager.service
+# cpd exits when the CP crashes; each restart first boots a crashed CP again (3 times in 10 minutes)
+StartLimitIntervalSec=600
+StartLimitBurst=6
+
+[Service]
+Type=simple
+ExecStartPre=/usr/local/sbin/s9-modem recover
+ExecStart=/usr/bin/python3 -I /usr/local/sbin/exynos-cpd-s9 --quiet-rfs
+# ModemManager comes after this unit: the AT port must be there first, or it
+# takes the modem without rmnet0
+ExecStartPost=/usr/local/sbin/s9-modem wait-at
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=150
+
+[Install]
+WantedBy=multi-user.target

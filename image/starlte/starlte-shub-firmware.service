@@ -1,0 +1,16 @@
+# The Galaxy S9's sensor hub RAM patch, copied on the phone from its own stock boot image (never shipped in a
+# package, repo or image). Before udev's coldplug, so the hub driver finds it when it loads.
+[Unit]
+Description=Galaxy S9 sensor hub firmware from the phone's own boot image
+DefaultDependencies=no
+ConditionPathExists=!/lib/firmware/brcm/bcm4775-shub-starlte.patch
+After=local-fs.target
+Before=systemd-udev-trigger.service sysinit.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/vibeos/starlte-shub-firmware
+RemainAfterExit=yes
+
+[Install]
+WantedBy=sysinit.target

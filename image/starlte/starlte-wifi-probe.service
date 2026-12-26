@@ -1,0 +1,16 @@
+# The Galaxy S9's Wi-Fi probed again once its firmware is on the root (see /usr/libexec/vibeos/starlte-wifi-probe)
+[Unit]
+Description=Galaxy S9 Wi-Fi: brcmfmac probed again with the firmware on the root
+After=starlte-firmware.service systemd-udevd.service
+Wants=starlte-firmware.service
+Before=NetworkManager.service network-pre.target
+Wants=network-pre.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/vibeos/starlte-wifi-probe
+TimeoutStartSec=40s
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,14 @@
+[Unit]
+Description=Galaxy S9 modem (CP) boot
+Documentation=file:///usr/local/sbin/s9-modem
+After=local-fs.target
+ConditionPathExists=!/etc/s9-modem.disabled
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/s9-modem start
+TimeoutStartSec=150
+
+[Install]
+WantedBy=multi-user.target
