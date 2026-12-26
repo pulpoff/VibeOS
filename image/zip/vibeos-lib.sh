@@ -44,6 +44,44 @@ for n in userdata linux vibeos recovery; do
 		[ -e "$b/$n" ] && { BY=$b; break 2; }
 	done
 done
+# The Galaxy S9 (starlte) in TWRP 3.7.0 (Android 9): its partitions have Samsung's UPPERCASE names (USERDATA, BOOT,
+# UP_PARAM...), so this session's lowercase links to them are made in $T-by-name and BY points there. A partition
+# named "linux" or "vibeos" (a bring-up phone's Linux behind USERDATA) gets no link: no zip step can find, use or write
+# it (guard also refuses it by its GPT name). TWRP's busybox 1.22 dd has no iflag or oflag: the zip's busybox (Debian's
+# static 1.37, its applets in $T-bin) comes first in PATH. Never written there besides the per-unit partitions (NEVER):
+# RECOVERY (TWRP stays), PARAM, the CP's, the bootloader's and Android's own
+NEVER_PARTNAMES= BBDD=	# BBDD: dd is the zip's busybox 1.37 (no obs gathering, no byte count: install.sh write)
+case $(getprop ro.product.device 2>/dev/null) in
+starlte)
+	_sb=$BY
+	[ -n "$_sb" ] && [ -e "$_sb/USERDATA" ] ||
+		for b in /dev/block/by-name /dev/block/bootdevice/by-name /dev/block/platform/*/by-name /dev/block/platform/*/*/by-name; do
+			[ -e "$b/USERDATA" ] && { _sb=$b; break; }
+		done
+	if [ -n "$_sb" ] && [ "$_sb" != $T-by-name ]; then
+		rm -rf $T-by-name; mkdir -p $T-by-name
+		for _l in "$_sb"/*; do
+			_n=$(basename "$_l")
+			case $_n in linux|LINUX|vibeos|VIBEOS|'*') continue ;; esac
+			ln -s "$(readlink -f "$_l")" $T-by-name/$(echo "$_n" | tr A-Z a-z)
+		done
+		BY=$T-by-name
+	fi
+	NEVER="$NEVER param keystorage recovery misc persistent steady cp_debug nad_refer dqmdbg bota0 bota1 bota2 dtb dtbo system vendor odm cache hidden omr"
+	NEVER_PARTNAMES="linux vibeos EFS PARAM RECOVERY RADIO CPEFS PERSISTENT STEADY KEYSTORAGE"
+	# (busybox runs as itself, not as an applet, only by a name that starts with "busybox": its own folder)
+	if [ ! -x $T-bin/dd ] && [ -f $T-busybox ]; then
+		{ rm -rf $T-bin && mkdir -p $T-bin && mv $T-busybox $T-bin/busybox && chmod 755 $T-bin/busybox &&
+			$T-bin/busybox --install -s $T-bin; } 2>/dev/null
+	fi
+	[ -x $T-bin/dd ] && [ "$($T-bin/stat -c %s $T-bin/busybox 2>/dev/null)" -gt 0 ] 2>/dev/null ||
+		{ echo "error=the zip's busybox does not run in this recovery. Nothing was changed" >> $P
+		  echo "vibeos: the zip's busybox does not run in this recovery" >&2; exit 1; }	# (die's helpers come below)
+	PATH=$T-bin:$PATH; export PATH; BBDD=1
+	# its umount has no -D (toybox's "keep the loop device"): it frees one only when told -d, so -D is dropped
+	umount() { [ "$1" != -D ] || shift; command umount "$@"; }
+	;;
+esac
 part() { [ -n "$BY" ] && [ -e "$BY/$1" ] && readlink -f "$BY/$1"; }
 # A/B: NSL, the slot this recovery runs in (_a or _b; TWRP started with fastboot boot: the active one, which ABL starts
 # next), and NOT, the other one. The Xiaomi Pad 5's one-zip writes VibeOS's boot into boot$NSL and changes no slot:
@@ -64,11 +102,29 @@ sectors512() { cat /sys/class/block/$(sysname "$1")/size; }
 gib() { echo $(($(sectors512 "$1") / 2097152)); }
 blocks4k() { echo $(($(sectors512 "$1") / 8)); }
 # a partition the zips must never write: refuse the device if it is one of them (by name)
+# zip_on_data: 0 when the package is read from Android's data (the internal storage), which this install erases:
+# by its path (under /data or /sdcard, or a block map, "@/cache/recovery/block.map", which reads it from userdata's
+# blocks), or by what the updater has open (such a zip, or userdata's block device or a map over it). adb sideload
+# (/sideload/package.zip, served by minadbd) and a microSD card are neither
+zip_on_data() {
+	case $ZIP in @*|/data/*|/sdcard/*|/storage/emulated/*|/storage/self/*|/mnt/user/*|/mnt/runtime/*|/mnt/pass_through/*) return 0 ;; esac
+	_zu=$(part userdata) || return 1
+	_zh=" $_zu "; for _x in /sys/class/block/$(sysname "$_zu")/holders/*; do [ -e "$_x" ] && _zh="$_zh/dev/block/${_x##*/} /dev/${_x##*/} "; done
+	for _zf in /proc/$PPID/fd/*; do
+		_zl=$(readlink "$_zf" 2>/dev/null) || continue
+		case $_zl in /data/*.zip|/sdcard/*.zip|/storage/emulated/*.zip|/storage/self/*.zip|/mnt/*/emulated/*.zip) return 0 ;; esac
+		case $_zh in *" $(readlink -f "$_zl" 2>/dev/null) "*) return 0 ;; esac
+	done
+	return 1
+}
 guard() {
 	for n in $NEVER; do
 		x=$(part $n) || continue
 		[ "$(readlink -f "$1")" != "$x" ] || die "refusing to write $n"
 	done
+	[ -n "$NEVER_PARTNAMES" ] || return 0
+	_gn=$(sed -n 's/^PARTNAME=//p' /sys/class/block/$(sysname "$1")/uevent 2>/dev/null)
+	case " $NEVER_PARTNAMES " in *" $_gn "*) die "refusing to write the partition named $_gn" ;; esac
 }
 
 # the next key pressed: UP, DOWN (the volume keys) or POWER; nothing within $1 seconds: empty. Releases and touches

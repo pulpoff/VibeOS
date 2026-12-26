@@ -101,6 +101,10 @@ r8s|r8sxx)          KINDS="existing whole"; PNAME=vibeos ;;
 # written besides the per-unit ones: persistbak, the other slot's boot and dtbo, vendor_boot, vbmeta, super
 nabu)               KINDS="existing whole"; DIO_CACHED=1
                     NEVER="$NEVER persistbak boot$NOT dtbo$NOT vendor_boot_a vendor_boot_b vbmeta_a vbmeta_b vbmeta_system_a vbmeta_system_b super" ;;
+# the Galaxy S9 (a one-zip install only, TWRP 3.7.0): its initramfs (in the kernel U-Boot starts from BOOT) boots
+# USERDATA labelled starlte_root, the root written into USERDATA itself (inplace, as the Tab S5e's); the table is
+# never written. dio with the zip's busybox dd (vibeos-lib.sh), else cached
+starlte)            KINDS="existing"; DIO_CACHED=1 ;;
 # any other device: O_DIRECT where its recovery's dd has it, else through the page cache (dio, DIO_CACHED), as on the
 # devices whose own recoveries lack it; never the stop after the table is written that a dd without it would cause
 *)                  KINDS="existing nested new image whole"; DIO_CACHED=1 ;;
@@ -108,6 +112,8 @@ esac
 # ALONE: the system zip on its own, part 1 of 2 (auto system leaves alone=1 for the steps after it; auto itself
 # starts the session's record again, so an earlier zip's alone=1 is not taken)
 ALONE=; [ "$ACTION" = auto ] || ALONE=$(get alone)
+# RLABEL: the ext4 label of a root written into userdata itself (inplace), which that device's initramfs boots
+RLABEL=gts4lv_root; [ "$DEVICE" != starlte ] || RLABEL=starlte_root
 # the system zip alone on any other device: the name auto took (an earlier "vibeos" keeps its own)
 [ -z "$ALONE" ] || { _pn=$(get pname); [ -z "$_pn" ] || PNAME=$_pn; }
 # the GPT tool's --name only where the name is not its own default (every call as before elsewhere)
@@ -291,21 +297,6 @@ gbytes() {	# literal byte counts (mksh math is 32-bit)
 	50) echo 53687091200 ;; 100) echo 107374182400 ;; *) die "bad size $1" ;;
 	esac
 }
-# zip_on_data: 0 when the package is read from Android's data (the internal storage), which this install erases:
-# by its path (under /data or /sdcard, or a block map, "@/cache/recovery/block.map", which reads it from userdata's
-# blocks), or by what the updater has open (such a zip, or userdata's block device or a map over it). adb sideload
-# (/sideload/package.zip, served by minadbd) and a microSD card are neither
-zip_on_data() {
-	case $ZIP in @*|/data/*|/sdcard/*|/storage/emulated/*|/storage/self/*|/mnt/user/*|/mnt/runtime/*|/mnt/pass_through/*) return 0 ;; esac
-	_zu=$(part userdata) || return 1
-	_zh=" $_zu "; for _x in /sys/class/block/$(sysname "$_zu")/holders/*; do [ -e "$_x" ] && _zh="$_zh/dev/block/${_x##*/} /dev/${_x##*/} "; done
-	for _zf in /proc/$PPID/fd/*; do
-		_zl=$(readlink "$_zf" 2>/dev/null) || continue
-		case $_zl in /data/*.zip|/sdcard/*.zip|/storage/emulated/*.zip|/storage/self/*.zip|/mnt/*/emulated/*.zip) return 0 ;; esac
-		case $_zh in *" $(readlink -f "$_zl" 2>/dev/null) "*) return 0 ;; esac
-	done
-	return 1
-}
 # gpt_from_root DEV: the copy of the partition table from before VibeOS that an earlier install left in its root on DEV
 # (/var/lib/vibeos/install/gpt-before.bin and .txt), as $GPTB.bin and .txt; mounted read-only (no journal replay), 0
 # when both are there and agree (gpt_check)
@@ -329,12 +320,15 @@ auto)
 	case $DEVICE in
 	beyond0lte|beyond0|beyond1lte|beyond1|beyond2lte|beyond2|r8s|r8sxx|nabu) FK=part ;;
 	gts4lvwifi|gts4lv) FK=part INPLACE=1 ;;	# userdata itself (see the top)
+	starlte) FK=part INPLACE=1 ;;		# USERDATA itself, labelled starlte_root (see the device table)
 	surya|karna) FK=nested ;;
-	*) [ -n "$ALONE" ] || die "the one-zip install is for the Galaxy S10e, S10 and S10+, the Galaxy S20 FE, the Galaxy Tab S5e, the POCO X3 NFC and the Xiaomi Pad 5, not ${DEVICE:-this device}. Nothing was changed"
+	*) [ -n "$ALONE" ] || die "the one-zip install is for the Galaxy S10e, S10 and S10+, the Galaxy S9, the Galaxy S20 FE, the Galaxy Tab S5e, the POCO X3 NFC and the Xiaomi Pad 5, not ${DEVICE:-this device}. Nothing was changed"
 	   FK=part GENERIC=1 ;;	# the system zip alone: "linux", the root itself (0.1.6's whole)
 	esac
 	say " "
 	say "VibeOS for: ${DEVICE:-this device}. It takes the whole internal storage."
+	# the Galaxy S9 (TWRP): this zip read from the internal storage (/sdcard, /data/media), which the install erases
+	[ "$DEVICE" != starlte ] || ! zip_on_data || die "this zip is read from the internal storage ($ZIP), which this install erases. Copy it to a microSD card and install it from there (Install, Select Storage: Micro SDCard), or use adb sideload (Advanced, ADB Sideload). Nothing was changed"
 	if [ -n "$ALONE" ]; then
 		# what the one-zips' device check does before anything (the device part of this install comes after it)
 		! zip_on_data || die "this zip is read from the internal storage ($ZIP), which this install erases. Install it with adb sideload (Apply update, Apply from ADB) or from a microSD card. Nothing was changed"
@@ -702,12 +696,25 @@ write)
 	# blocks only; every part is that); fsync: out of the storage's write cache too (devsync). unzip checks the
 	# part's CRC; its status, and the bytes dd wrote, are checked after
 	rm -f $T-unzip.rc
-	{ unzip -p "$ZIP" rootfs.img.$PART 2> $T-unzip.err; echo $? > $T-unzip.rc; } |
-		dd of="$WDEV" ibs=1048576 obs=1048576 oflag=seek_bytes$OFL seek=$OFF conv=notrunc,fsync 2> $T-dd.err ||
-		die "cannot write part $((PART + 1)) of the system: $(lastlines $T-dd.err)"
-	[ "$(cat $T-unzip.rc 2>/dev/null)" = 0 ] || die "cannot read part $((PART + 1)) from the package: $(lastlines $T-unzip.err)"
-	[ "$(sed -n 's/^\([0-9][0-9]*\) bytes .*/\1/p' $T-dd.err | tail -n 1)" = "$LEN" ] ||
-		die "part $((PART + 1)): $LEN bytes expected, dd says: $(lastlines $T-dd.err)"
+	if [ -n "$BBDD" ]; then
+		# the zip's busybox dd (the Galaxy S9: BBDD, vibeos-lib.sh) neither gathers short reads into obs nor says how
+		# many bytes it wrote: iflag=fullblock reads whole 1 MiB blocks (the part's last one short, still whole 4 KiB
+		# blocks), and its count of whole and short blocks written is checked
+		{ unzip -p "$ZIP" rootfs.img.$PART 2> $T-unzip.err; echo $? > $T-unzip.rc; } |
+			dd of="$WDEV" bs=1048576 iflag=fullblock oflag=seek_bytes$OFL seek=$OFF conv=notrunc,fsync 2> $T-dd.err ||
+			die "cannot write part $((PART + 1)) of the system: $(lastlines $T-dd.err)"
+		[ "$(cat $T-unzip.rc 2>/dev/null)" = 0 ] || die "cannot read part $((PART + 1)) from the package: $(lastlines $T-unzip.err)"
+		_rs=0; [ "$(expr $LEN % 1048576)" = 0 ] || _rs=1
+		grep -qx "$(expr $LEN / 1048576)+$_rs records out" $T-dd.err ||
+			die "part $((PART + 1)): $LEN bytes expected ($(expr $LEN / 1048576)+$_rs blocks), dd says: $(lastlines $T-dd.err)"
+	else
+		{ unzip -p "$ZIP" rootfs.img.$PART 2> $T-unzip.err; echo $? > $T-unzip.rc; } |
+			dd of="$WDEV" ibs=1048576 obs=1048576 oflag=seek_bytes$OFL seek=$OFF conv=notrunc,fsync 2> $T-dd.err ||
+			die "cannot write part $((PART + 1)) of the system: $(lastlines $T-dd.err)"
+		[ "$(cat $T-unzip.rc 2>/dev/null)" = 0 ] || die "cannot read part $((PART + 1)) from the package: $(lastlines $T-unzip.err)"
+		[ "$(sed -n 's/^\([0-9][0-9]*\) bytes .*/\1/p' $T-dd.err | tail -n 1)" = "$LEN" ] ||
+			die "part $((PART + 1)): $LEN bytes expected, dd says: $(lastlines $T-dd.err)"
+	fi
 	S1=$(date +%s)
 	pmsg "part $((PART + 1)) written in $((S1 - S0)) s; reading it back"
 	# written through the page cache (no O_DIRECT; fsync wrote it out): the device's pages dropped, read from the storage
@@ -788,7 +795,7 @@ finish)
 	fi
 	FSUUID=$(od -An -tx1 -j 1128 -N 16 $RDEV 2> /dev/null | tr -d ' \n' | sed 's/^\(........\)\(....\)\(....\)\(....\)\(............\)$/\1-\2-\3-\4-\5/')
 	FSLABEL=$(dd if=$RDEV bs=1 skip=1144 count=16 2> /dev/null | tr -d '\000')
-	[ "$MODE" != inplace ] || FSLABEL=gts4lv_root
+	[ "$MODE" != inplace ] || FSLABEL=$RLABEL
 	{ echo "kind=$KIND"; echo "name=$NAME"; echo "mode=$MODE"; echo "size=$(get size)"
 	  echo "image=$( [ $KIND = image ] && echo $IMG)"; echo "device=$DEVICE"
 	  echo "partnum=$PNUM"; echo "disk=$PDISK"; echo "label=$FSLABEL"; echo "uuid=$FSUUID"; } > $ROOT/etc/vibeos/installed-to ||
@@ -811,22 +818,22 @@ finish)
 		pmsg "finish: the partition table from before VibeOS into the root: $(grep -E '^(bytes|sha256) ' $GPTB.txt | tr '\n' ' ')"
 	fi
 	if [ "$MODE" = inplace ]; then
-		# the Tab S5e: the root mounted by the label its initramfs finds it by, which it gets below
-		sed -i 's|^LABEL=vibeos\([[:space:]][[:space:]]*/[[:space:]]\)|LABEL=gts4lv_root\1|' $ROOT/etc/fstab &&
-			grep -q '^LABEL=gts4lv_root[[:space:]][[:space:]]*/[[:space:]]' $ROOT/etc/fstab && ! grep -q '^LABEL=vibeos[[:space:]]' $ROOT/etc/fstab ||
-			fail "cannot point /etc/fstab at the label gts4lv_root"
-		pmsg "finish: /etc/fstab mounts / by LABEL=gts4lv_root"
+		# the Tab S5e, the Galaxy S9: the root mounted by the label its initramfs finds it by, which it gets below
+		sed -i "s|^LABEL=vibeos\([[:space:]][[:space:]]*/[[:space:]]\)|LABEL=$RLABEL\1|" $ROOT/etc/fstab &&
+			grep -q "^LABEL=$RLABEL[[:space:]][[:space:]]*/[[:space:]]" $ROOT/etc/fstab && ! grep -q '^LABEL=vibeos[[:space:]]' $ROOT/etc/fstab ||
+			fail "cannot point /etc/fstab at the label $RLABEL"
+		pmsg "finish: /etc/fstab mounts / by LABEL=$RLABEL"
 	fi
 	sync
 	umount -D $ROOT || die "cannot unmount the root file system"
 	fsck_root $RDEV
 	if [ "$MODE" = inplace ]; then
-		# last: the label that makes the Tab S5e's initramfs boot userdata (until here a stopped install leaves it in the
-		# initramfs, never in a root without its fstab), read back from the storage
-		tune2fs -L gts4lv_root $RDEV > $T-label.log 2>&1 || die "cannot label the root gts4lv_root: $(lastlines $T-label.log)"
+		# last: the label that makes the Tab S5e's (the Galaxy S9's) initramfs boot userdata (until here a stopped
+		# install leaves it in the initramfs, never in a root without its fstab), read back from the storage
+		tune2fs -L $RLABEL $RDEV > $T-label.log 2>&1 || die "cannot label the root $RLABEL: $(lastlines $T-label.log)"
 		blockdev --flushbufs $RDEV 2>/dev/null
-		[ "$(dd if=$RDEV bs=1 skip=1144 count=16 2>/dev/null | tr -d '\000')" = gts4lv_root ] || die "the root's label did not change to gts4lv_root"
-		pmsg "finish: the root in userdata labelled gts4lv_root"
+		[ "$(dd if=$RDEV bs=1 skip=1144 count=16 2>/dev/null | tr -d '\000')" = $RLABEL ] || die "the root's label did not change to $RLABEL"
+		pmsg "finish: the root in userdata labelled $RLABEL"
 	fi
 	devsync $RDEV $(get wdev)
 	# the system zip alone: the marker and the table's copy read back from the storage, the root's pages dropped first

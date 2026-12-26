@@ -44,7 +44,22 @@ s20)  KINDS=part ;;		# the initramfs (in the kernel U-Boot starts from BOOT) boo
 # written besides the per-unit ones: persistbak, the other slot's boot and dtbo, vendor_boot, vbmeta, super
 nabu) KINDS=part; DIO_CACHED=1
       NEVER="$NEVER persistbak boot$NOT dtbo$NOT vendor_boot_a vendor_boot_b vbmeta_a vbmeta_b vbmeta_system_a vbmeta_system_b super" ;;
+# the Galaxy S9 (a one-zip install only, TWRP 3.7.0): U-Boot (in BOOT) starts the kernel from BOOT, whose initramfs
+# boots USERDATA labelled starlte_root (the root in USERDATA itself). Its never-written partitions: vibeos-lib.sh
+starlte) KINDS=part; DIO_CACHED=1 ;;
 esac
+# the Galaxy S9: BOOT and UP_PARAM as they were before this install, kept in this recovery's /tmp by check (before the
+# system part erases anything) and put into the new root by install, root's only: /boot/starlte/android/boot.img when
+# BOOT held Android's kernel (the sensor hub's firmware is copied from it at the first boot, starlte-shub-firmware), else
+# /boot/starlte/previous-boot.img; UP_PARAM as /boot/starlte/up_param-before.img. A stock boot.img pushed to
+# /tmp/stock-boot.img before the install (adb push, for a phone whose BOOT holds no Android kernel any more) is kept as
+# /boot/starlte/android/boot.img, when it is one
+SB_FIT=$((2048 + 4194304))	# a VibeOS BOOT: the FIT (d00dfeed) 4 MiB into the kernel slot, page 2048
+android_boot() {	# FILE: an Android boot image whose kernel is not VibeOS's shim with its FIT
+	[ "$(dd if="$1" bs=8 count=1 2>/dev/null)" = "ANDROID!" ] || return 1
+	[ "$(dd if="$1" bs=1 skip=$SB_FIT count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')" != d00dfeed ] || return 1
+	[ "$(dd if="$1" bs=1 skip=$((2048 + 56)) count=4 2>/dev/null)" = "ARMd" ] || [ "$(dd if="$1" bs=1 skip=2048 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 1f8b ]
+}
 # the power-on logo (s10e-logo: up_param's logo.jpg and the two unlocked-bootloader warnings from boot-logo/, every
 # other picture kept; never a reason to fail): the S10e's and the S20's
 put_logo() {
@@ -101,7 +116,9 @@ check)
 	fi
 	b=$(part $BN) || die "no $BN partition. Nothing was changed"
 	guard $b
-	case $DEV in s10e) BP=$UBN ;; s5e) BP=uboot ;; s20|poco) BP=boot ;; nabu) BP=boot_b ;; *) die "no one-zip install for $DEV" ;; esac
+	case $DEV in s10e) BP=$UBN ;; s5e) BP=uboot ;; s20|poco|starlte) BP=boot ;; nabu) BP=boot_b ;; *) die "no one-zip install for $DEV" ;; esac
+	# the Galaxy S9 (TWRP): a zip on the internal storage (/sdcard, /data/media) is refused before anything changes
+	[ $DEV != starlte ] || ! zip_on_data || die "this zip is read from the internal storage ($ZIP), which this install erases. Copy it to a microSD card and install it from there (Install, Select Storage: Micro SDCard), or use adb sideload (Advanced, ADB Sideload). Nothing was changed"
 	# this recovery's dd with O_DIRECT (dio_check): one 4 KiB read of BOOT. Without it the S10e and the S20 FE stop
 	# here (they need LineageOS 23's recovery or newer); the POCO and the Tab S5e, whose own recoveries are
 	# LineageOS 22.2's, and the Xiaomi Pad 5 (22.1's) write cached
@@ -143,6 +160,33 @@ check)
 	[ $DEV != nabu ] || [ $((IB / 4096)) -le $(gpt_tail_at $b) ] || die "$BN ($(blocks4k $b) blocks) has no room for the boot image ($IB bytes) and 512 KiB. Nothing was changed"
 	case $DEV in poco|nabu) ;; *) [ -b $BY/up_param ] || say "  (no up_param: the power-on logo will stay as it is)" ;; esac
 	say "  the boot partition has room for VibeOS's boot loader"
+	if [ $DEV = starlte ]; then
+		# BOOT and UP_PARAM as they are now, whole, into this recovery's /tmp (memory) before the system part erases
+		# anything; install puts them into the new root. Read only
+		rm -f $T-before-boot.img $T-before-up_param.img $T-before.txt
+		up=$(part up_param) || die "no UP_PARAM partition. Nothing was changed"
+		dd if=$b of=$T-before-boot.img bs=1048576 2>/dev/null && dd if=$up of=$T-before-up_param.img bs=1048576 2>/dev/null &&
+			[ "$(stat -c %s $T-before-boot.img)" = $(($(blocks4k $b) * 4096)) ] && [ "$(stat -c %s $T-before-up_param.img)" = $(($(blocks4k $up) * 4096)) ] ||
+			die "cannot keep a copy of BOOT and UP_PARAM in this recovery's /tmp. Nothing was changed"
+		BW=previous-boot.img
+		if android_boot $T-before-boot.img; then BW=android/boot.img
+		elif [ -s /tmp/stock-boot.img ] && android_boot /tmp/stock-boot.img; then
+			BW=previous-boot.img; cp /tmp/stock-boot.img $T-before-stock.img || die "cannot copy /tmp/stock-boot.img. Nothing was changed"
+		fi
+		{ echo "# BOOT and UP_PARAM of this phone before VibeOS's install ($(date -u +%Y-%m-%d)), whole. To put them back, in TWRP:"
+		  echo "#   dd if=boot.img of=/dev/block/platform/11120000.ufs/by-name/BOOT"
+		  echo "#   dd if=up_param-before.img of=/dev/block/platform/11120000.ufs/by-name/UP_PARAM"
+		  echo "# (Android itself does not start again from these alone: its data partition is VibeOS's now; see INSTALL-starlte.txt)"
+		  echo "boot $BW $(stat -c %s $T-before-boot.img) $(sha256sum < $T-before-boot.img | cut -d' ' -f1)"
+		  [ ! -f $T-before-stock.img ] || echo "stock android/boot.img $(stat -c %s $T-before-stock.img) $(sha256sum < $T-before-stock.img | cut -d' ' -f1)"
+		  echo "up_param up_param-before.img $(stat -c %s $T-before-up_param.img) $(sha256sum < $T-before-up_param.img | cut -d' ' -f1)"
+		} > $T-before.txt
+		pmsg "check: kept BOOT ($BW) and UP_PARAM$( [ ! -f $T-before-stock.img ] || echo ', and /tmp/stock-boot.img as android/boot.img')"
+		case $BW in
+		android/*) say "  BOOT (Android's kernel) and UP_PARAM as they are now: kept, for the way back" ;;
+		*) say "  BOOT and UP_PARAM as they are now: kept$( [ -f $T-before-stock.img ] && echo ', and the stock boot.img from /tmp/stock-boot.img')" ;;
+		esac
+	fi
 	if [ $DEV = nabu ]; then
 		# boot$NSL and dtbo$NSL as they are (Android's kernel and DTBO, each ending in its AVB footer), whole, for the
 		# way back: into RAM here, before prepare puts the copy of the partition table into boot$NSL's last 512 KiB;
@@ -267,6 +311,21 @@ install)
 			chmod 644 $GI/gpt-before.bin $GI/gpt-before.txt || fail "cannot write /var/lib/vibeos/install/gpt-before.*"
 		say "  the partition table from before VibeOS: /var/lib/vibeos/install/gpt-before.bin"
 	fi
+	# the Galaxy S9: BOOT and UP_PARAM from before (check), root's only, read back
+	SBD=$ROOT/boot/starlte
+	if [ $DEV = starlte ] && [ -s $T-before.txt ]; then
+		mkdir -p $SBD/android && chmod 700 $SBD/android || fail "cannot create /boot/starlte/android"
+		while read -r k f n h; do
+			case $k in boot) s=$T-before-boot.img ;; stock) s=$T-before-stock.img ;; up_param) s=$T-before-up_param.img ;; *) continue ;; esac
+			umask 077; cp $s $SBD/$f && chmod 600 $SBD/$f || fail "cannot write /boot/starlte/$f"
+		done < $T-before.txt
+		umask 022; cp $T-before.txt $SBD/android/before.txt && chmod 600 $SBD/android/before.txt || fail "cannot write /boot/starlte/android/before.txt"
+		sync; echo 3 > /proc/sys/vm/drop_caches
+		while read -r k f n h; do
+			case $k in boot|stock|up_param) [ "$(sha256sum < $SBD/$f | cut -d' ' -f1)" = "$h" ] || fail "/boot/starlte/$f was not copied correctly" ;; esac
+		done < $T-before.txt
+		say "  BOOT and UP_PARAM from before VibeOS: /boot/starlte/ ($(sed -n 's/^boot \([^ ]*\) .*/\1/p' $T-before.txt))"
+	fi
 	# the Xiaomi Pad 5: boot$NSL and dtbo$NSL from before (check), read back
 	if [ $DEV = nabu ] && [ -s $T-before.txt ]; then
 		mkdir -p $GI && cp $T-before.txt $GI/boot-dtbo-before.txt && chmod 644 $GI/boot-dtbo-before.txt ||
@@ -301,11 +360,18 @@ install)
 		cmp -s $GPTB.bin $GI/gpt-before.bin && cmp -s $GPTB.txt $GI/gpt-before.txt ||
 			{ umount -D $ROOT; die "the partition table's copy did not reach the storage"; }
 	fi
+	if [ $DEV = starlte ] && [ -s $T-before.txt ]; then
+		while read -r k f n h; do
+			case $k in boot|stock|up_param) [ "$(sha256sum < $SBD/$f | cut -d' ' -f1)" = "$h" ] ||
+				{ umount -D $ROOT; die "/boot/starlte/$f did not reach the storage"; } ;; esac
+		done < $T-before.txt
+	fi
 	umount -D $ROOT || die "cannot unmount the system"
 	pmsg "device install: $nv device files and $n packages read back right"
 	# recovery's /tmp is memory (no swap): what this step unpacked there goes, before the boot pieces come (the
 	# POCO's are 1 GB of payload and packages, then 600 MB of ESP and U-Boot)
 	rm -rf "${T:?}-payload.tar" "${T:?}-debs" "${T:?}-v"
+	[ $DEV != starlte ] || rm -f "${T:?}-before-boot.img" "${T:?}-before-stock.img" "${T:?}-before-up_param.img"
 	if [ $KIND = image ]; then
 		close_image_raw || die "cannot remove the map over Android's data ($(cat $T-dmr.err)): restart recovery before anything else uses /data"
 	else
@@ -408,7 +474,7 @@ boot)
 			[ "$(head -c $OB $r | sha256sum | cut -d' ' -f1)" = "$(grep '^oldrecovery ' $SUMS | cut -d' ' -f3)" ] &&
 			say "  NOTE: recovery still holds the earlier U-Boot: flash LineageOS's recovery.img there with fastboot"
 		;;
-	s20)
+	s20|starlte)
 		# The power-on logo, then BOOT, last (until then a failure leaves BOOT as it was, and LineageOS Recovery to
 		# try again): the boot image (the stock header and DT table, the shim with U-Boot as its kernel, the FIT of
 		# Linux, its initramfs built in, as its ramdisk), the rest of BOOT zeros, read back. RECOVERY is not written:

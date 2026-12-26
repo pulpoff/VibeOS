@@ -4,7 +4,7 @@
 #           VERSION is the one the image says (/etc/vibeos/system-image)
 #   DEVICE  OUT/DEVICE/vibeos-device-DEVICE-VERSION.zip: payload.tar, debs/, the boot pieces + the device installer;
 #           VERSION is the device package's (build-device.sh: the system image's), less a "+N" rebuild suffix
-#   full DEVICE (s10e, s20, poco, s5e, nabu)  OUT/full/vibeos-VERSION-DEVICE.zip (FULL_DIR: another folder): both in one zip, the
+#   full DEVICE (s10e, s20, poco, s5e, nabu, starlte)  OUT/full/vibeos-VERSION-DEVICE.zip (FULL_DIR: another folder): both in one zip, the
 #           one-zip install for a new user (owner, 2026-12-06): no question, VibeOS on the whole phone (the system
 #           part's auto), then the device's files and boot pieces, then a restart. VERSION is the system image's,
 #           and the device package's must be the same release
@@ -15,8 +15,8 @@ umask 022	# the modes stored in the zip, whoever builds it (the 0.1.3 zips were 
 WHAT=${1:?system|s10e|poco|s5e|s20|full DEVICE}
 FDEV=
 if [ "$WHAT" = full ]; then
-	FDEV=${2:?full DEVICE: s10e, s20, poco, s5e or nabu}
-	case $FDEV in s10e|s20|poco|s5e|nabu) ;; *) echo "full: s10e, s20, poco, s5e or nabu, not $FDEV" >&2; exit 1 ;; esac
+	FDEV=${2:?full DEVICE: s10e, s20, poco, s5e, nabu or starlte}
+	case $FDEV in s10e|s20|poco|s5e|nabu|starlte) ;; *) echo "full: s10e, s20, poco, s5e, nabu or starlte, not $FDEV" >&2; exit 1 ;; esac
 fi
 T=$(cd "$(dirname "$0")" && pwd)
 [ ! -f "$T/local.conf" ] || . "$T/local.conf"	# this machine's settings (local.conf.example)
@@ -239,6 +239,28 @@ run_program("/system/bin/setprop", "sys.powerctl", "reboot");'
 		TOOLS=
 		BOOTFILES='package_extract_file("boot_b.img", "/tmp/vibeos-boot_b.img") || abort("ERROR: could not unpack the boot image");'
 		BOOTF="boot_b.img" ;;
+	starlte)
+		# (a one-zip install only, from TWRP 3.7.0) BOOT: the shim with U-Boot, the FIT of Linux, its initramfs built in;
+		# RECOVERY stays TWRP's. busybox: Debian's static busybox (STARLTE_BUSYBOX_DEB, busybox-static 1.37), whose dd
+		# the installers need (TWRP's busybox 1.22 has no iflag or oflag; vibeos-lib.sh puts it first in PATH)
+		NAME="Galaxy S9" CODES=starlte
+		ASSERT='getprop("ro.product.device") == "starlte" || getprop("ro.build.product") == "starlte"'
+		cp "$D/boot/boot.img" "$D/boot/s10e-logo" "$W/"; cp -r "$D/boot/boot-logo" "$W/boot-logo"
+		sum boot "$W/boot.img" >> "$W/device-sums.txt"
+		BBD=${STARLTE_BUSYBOX_DEB:?set STARLTE_BUSYBOX_DEB: the Debian package busybox-static_1.37.0-6+b9_arm64.deb}
+		[ "$(dpkg-deb -f "$BBD" Package) $(dpkg-deb -f "$BBD" Version)" = "busybox-static 1:1.37.0-6+b9" ] ||
+			{ echo "$BBD: not busybox-static 1:1.37.0-6+b9" >&2; exit 1; }
+		BBX=$(mktemp -d "$W.bb.XXXXXX"); dpkg-deb -x "$BBD" "$BBX"
+		cp "$BBX/usr/bin/busybox" "$W/busybox"; rm -rf "${BBX:?}"
+		[ "$(od -An -tx1 -j 16 -N 4 "$W/busybox" | tr -d ' \n')" = 0200b700 ] || { echo "$BBD: its busybox is not a static aarch64 binary" >&2; exit 1; }
+		sum busybox "$W/busybox" >> "$W/device-sums.txt"
+		TOOLS='package_extract_file("busybox", "/tmp/vibeos-busybox") || abort("ERROR: could not unpack busybox");'
+		BOOTFILES='package_extract_file("boot.img", "/tmp/vibeos-boot.img") || abort("ERROR: could not unpack the boot image");
+package_extract_file("s10e-logo", "/tmp/vibeos-logo");
+package_extract_dir("boot-logo", "/tmp/vibeos-boot-logo");'
+		DONE='ui_print("Power on starts VibeOS (Volume Down at the logo: the boot menu). TWRP stays in recovery. Restarting.");
+run_program("/sbin/setprop", "sys.powerctl", "reboot");'
+		BOOTF="boot.img s10e-logo boot-logo busybox" ;;
 	esac
 }
 # script TEMPLATE VERSION: the updater-script from TEMPLATE, its @NAME@ ... @VERSION@ filled in
@@ -338,6 +360,13 @@ assert s.count(a) == 1
 open(p, 'w').write(s.replace(a, 'ui_print("VibeOS is written. Login: user, password 147147.");\n'))
 PYEOF
 	write_parts
+	# TWRP 3.7.0 (the Galaxy S9's, Android 9) has its shell and tools in /sbin: no /system/bin (also in the lines
+	# write_parts put in)
+	if [ $FDEV = starlte ]; then
+		U=$W/META-INF/com/google/android/updater-script
+		sed -i -e 's#run_program("/system/bin/sh", #run_program("/sbin/sh", #' -e 's#run_program("/system/bin/setprop", #run_program("/sbin/setprop", #' "$U"
+		! grep -q '/system/bin/' "$U" || { echo "full starlte: /system/bin left in the updater-script" >&2; exit 1; }
+	fi
 	FO=${FULL_DIR:-$O/full}; mkdir -p "$FO"
 	OUTZ=$FO/vibeos-$SV-$FDEV.zip
 	FILES="META-INF $SYSF dinstall.sh $DEVF $BOOTF"
