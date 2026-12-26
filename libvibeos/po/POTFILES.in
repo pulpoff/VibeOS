@@ -1,5 +1,6 @@
 # the files with translatable strings
 vibeos-about.c
+vibeos-battery.c
 vibeos-menu.c
 vibeos-window-mode.c
 vibeos-search.c
