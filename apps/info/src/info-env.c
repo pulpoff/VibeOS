@@ -77,3 +77,13 @@ info_env_read_versions (InfoEnv *env)
   g_free (env->vibeos_release);
   env->vibeos_release = g_strdup (vibeos_release ());
 }
+
+/* ---- the battery's time left ---------------------------------------------------------------------------------- */
+
+void
+info_env_set_battery (InfoEnv *env, const VibeosBatteryEstimate *estimate)
+{
+  g_clear_pointer (&env->battery_left, g_free);
+  if (estimate && estimate->seconds_left > 0)
+    env->battery_left = vibeos_battery_format_duration (estimate->seconds_left);
+}

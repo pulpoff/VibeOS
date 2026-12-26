@@ -297,15 +297,22 @@ info_tab_battery (InfoState *state, const InfoPrefs *prefs, const InfoEnv *env)
       info_table_take (t, INFO_ITEM_ROW, "charge", _("Remaining charge"), amount (b, "CHARGE_NOW", "ENERGY_NOW"));
       if (prop_int (b, "CYCLE_COUNT", &v) && v > 0)
         info_table_take (t, INFO_ITEM_ROW, "cycles", _("Charge cycles"), g_strdup_printf ("%d", (int) v));
-      /* how long it has left: the driver's estimate, else UPower's */
+      /* how long it has left: as the phone is used, asleep most of the day (the window's estimate); and at the drain
+       * of the moment, the driver's estimate, else UPower's, which is the phone's with its screen on and Info open */
       if (!prop_int (b, "TIME_TO_EMPTY_NOW", &to_empty) && env->upower)
         to_empty = env->up_time_to_empty;
       if (!prop_int (b, "TIME_TO_FULL_NOW", &to_full) && env->upower)
         to_full = env->up_time_to_full;
       if (!g_strcmp0 (status, "Charging") && to_full > 0)
         info_table_take (t, INFO_ITEM_ROW, "time", _("Time to full"), info_format_duration (to_full));
-      else if (!g_strcmp0 (status, "Discharging") && to_empty > 0)
-        info_table_take (t, INFO_ITEM_ROW, "time", _("Time left"), info_format_duration (to_empty));
+      else if (!g_strcmp0 (status, "Discharging"))
+        {
+          if (env->battery_left)
+            info_table_add (t, INFO_ITEM_ROW, "time", _("Time left"), env->battery_left);
+          if (to_empty > 0)
+            /* TRANSLATORS: the time the battery lasts if it goes on being used as it is this moment */
+            info_table_take (t, INFO_ITEM_ROW, "time-now", _("At the current rate"), info_format_duration (to_empty));
+        }
       maker = prop (b, "MANUFACTURER");
       model = prop (b, "MODEL_NAME");
       if (maker || model)

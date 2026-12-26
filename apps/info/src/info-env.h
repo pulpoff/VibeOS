@@ -8,6 +8,7 @@
 #include "info-tabs.h"
 
 #include <gtk/gtk.h>
+#include <vibeos.h>
 
 G_BEGIN_DECLS
 
@@ -16,5 +17,7 @@ void     info_env_read_gl      (InfoEnv *env, GdkDisplay *display);
 /* the monitor `window` is on (or the first): its mode in pixels, its size, its scale, its refresh rate */
 void     info_env_read_monitor (InfoEnv *env, GtkWidget *window);
 void     info_env_read_versions (InfoEnv *env);
+/* the battery's time left on how the phone is used (vibeos-battery.h): `estimate`'s, or none for NULL */
+void     info_env_set_battery  (InfoEnv *env, const VibeosBatteryEstimate *estimate);
 
 G_END_DECLS
