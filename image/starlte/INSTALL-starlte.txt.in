@@ -8,13 +8,13 @@ File:    @ZIP@  (@BYTES@ bytes, @GIB@ GiB)
 SHA-256: @SHA@
 Built:   by image/build-zips.sh (full starlte) of VibeOS git commit @COMMIT@ (branch s9-image,
          from v0.3.1)
-Parts:   the VibeOS 0.3.1 system (its slim image); vibeos-device-starlte 0.3.1; Linux
-         7.2.15-starlte+ with U-Boot in the BOOT partition
+Parts:   the VibeOS 0.3.1 system (its slim image); vibeos-device-starlte @DEVVER@;
+         Linux 7.2.15-starlte+ with U-Boot in the BOOT partition
 Licence: VibeOS is free and open source: its own code under the GPL-3.0-or-later, the
          libraries apps use under the LGPL-2.1-or-later, the GNOME Shell extension under the
          GPL-2.0-or-later (LICENSING.md in https://github.com/pulpoff/vibeos).
 Source:  VibeOS: https://github.com/pulpoff/vibeos
-         The kernel: tag s9-0.3.1 (commit 4a49af2505ad) of pulpoff/linux-starlte
+         The kernel: tag @KTAG@ (commit @KCOMMIT@) of pulpoff/linux-starlte
          (https://github.com/pulpoff/linux-starlte). Its build configuration, initramfs
          and boot image tools are in mobian/release-0.3.1/ there.
          U-Boot: the same repository, mobian/uboot/ (build.sh: chiffathefox/u-boot at
@@ -112,8 +112,11 @@ WHAT WORKS (this test build)
  - Sensors: accelerometer (rotation), light, proximity, compass, gyroscope, barometer
  - Haptics, the keys, charging (USB-PD fast charging at 9 V; Samsung's own fast
    charging, AFC, not yet) and the battery gauge
+ - Charging while off: with the charger in, a powered-off phone shows a charging screen
+   instead of starting VibeOS (hold Power for 1 s to start VibeOS)
  - The modem: registers on the network (LTE)
  - Video decoding in hardware (H.264, HEVC, VP9, VP8)
+ - Night Light
  - Sleep with the screen off (s2idle)
  - USB networking with a computer
  Partly:
@@ -127,12 +130,13 @@ WHAT WORKS (this test build)
  - Always-on display: it can be turned on in Settings, but the screen stays black instead of
    showing the clock.
  - HDMI over USB-C: a picture on one TV in testing; no sound.
+ - The display: artefacts can show while scrolling; they are still being worked on.
  Not yet:
  - Mobile data, SMS, USSD codes, choosing the network mode (2G/3G/4G)
  - GPS (its chip does not answer yet)
  - The microSD card inside VibeOS (TWRP reads it; VibeOS does not yet)
  - USB devices on the phone (OTG), wireless charging, the cover sensor
- - Fingerprint and iris (Samsung runs them only in its secure firmware), Night Light
+ - Fingerprint and iris (Samsung runs them only in its secure firmware)
  - Deep sleep: the battery lasts much less in standby than on Android
 
 GOING BACK
