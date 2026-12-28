@@ -2,7 +2,8 @@
 # aod-showing.sh SOURCE_DIR: the AOD and its panel (aod.js) on fake /sys/bus/mipi-dsi trees: which panel gets the
 # panel's own clock and which the time drawn by the shell, and that time put into the panel's low power mode; and
 # vibeos.Shell AodShowing (service.js, from power.js's state) and AodInterval (vibeos.Shell aod-interval, Settings'
-# choice), which the sleep daemon reads before each sleep, that a KeyboardMotion is sent on the bus, and that
+# choice), which the sleep daemon reads before each sleep, and Brightness (the shell's slider), which Settings'
+# slider follows, announced as the slider moves, that a KeyboardMotion is sent on the bus, and that
 # HandleKeyboard's claim lasts until its caller gives it back or leaves the bus, on a bus of the test's own; and power.js's AOD on a charger only, for a panel without a low power mode. GNOME Shell's modules
 # are stand-ins, GLib, Gio and GObject are real; no device, no shell.
 set -eu
@@ -24,7 +25,50 @@ cat > "$t/p/main.js" <<'EOF'
 import {Main} from './shell.js';
 export const {layoutManager, wm} = Main;
 export const keyboard = {visible: false, connectObject() {}, disconnectObject() {}};
-export const brightnessManager = {globalScale: null};
+
+// GNOME Shell's BrightnessManager as far as service.js uses it: its slider (globalScale, none without a backlight),
+// 'changed' as it makes its scales again, and the slider's value, notified as the shell's BrightnessScale does it
+class Emitter {
+    connectObject(...args) {
+        const owner = args.pop();
+        for (let i = 0; i < args.length; i += 2)
+            (this._handlers ??= []).push({name: args[i], fn: args[i + 1], owner});
+    }
+
+    disconnectObject(owner) {
+        this._handlers = (this._handlers ?? []).filter(h => h.owner !== owner);
+    }
+
+    emit(name) {
+        for (const h of (this._handlers ?? []).filter(x => x.name === name))
+            h.fn(this);
+    }
+
+    get handlerCount() {
+        return this._handlers?.length ?? 0;
+    }
+}
+
+export class Slider extends Emitter {
+    constructor(value) {
+        super();
+        this._value = value;
+    }
+
+    get value() {
+        return this._value;
+    }
+
+    set value(v) {
+        if (v === this._value)
+            return;
+        this._value = v;
+        this.emit('notify::value');
+    }
+}
+
+export const brightnessManager = new Emitter();
+brightnessManager.globalScale = null;
 EOF
 # GNOME Shell's EventEmitter (misc/signals.js), as far as service.js uses one: connect, disconnect, emit
 cat > "$t/p/signals.js" <<'EOF'

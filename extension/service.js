@@ -116,7 +116,11 @@ const IFACE = `<node>
          so, asked once per start of Android, after Android has started (vibeos-android-boot-guard) -->
     <property name="OrientationTags" type="b" access="read"/>
     <!-- the screen's brightness as the quick settings' slider shows it and sets it, 0..1; -1 when the phone has no
-         backlight the shell drives. For Agent, which sets it when asked ("brightness to 50 percent") -->
+         backlight the shell drives. For Agent, which sets it when asked ("brightness to 50 percent"), and Settings,
+         whose slider follows it (mutter's Backlight property is made again only at a monitor change and at its own
+         SetBacklight: it misses the shade's slider, auto brightness and the keys). Changes are announced: the first
+         at once, then at most every BRIGHTNESS_ANNOUNCE_MS while the slider moves (an ease of auto's moves it every
+         50 ms), and always where it stops -->
     <property name="Brightness" type="d" access="readwrite"/>
     <!-- the always-on display shows: the screen is off with vibeos.Shell aod on (power.js). For the sleep daemon
          (s10e-sleepd, r8s-sleepd), which wakes a sleeping phone every AodInterval minutes for the AOD's time. A panel
@@ -177,6 +181,9 @@ const IFACE = `<node>
   </interface>
 </node>`;
 
+// Brightness announced at most this often while the slider moves (Settings' slider follows it)
+const BRIGHTNESS_ANNOUNCE_MS = 200;
+
 // what a launch grows out of when no window of the caller's gives a box: a small one in the screen's middle
 function middleBox() {
     const area = Main.layoutManager.getWorkAreaForMonitor(Main.layoutManager.primaryIndex);
@@ -228,6 +235,12 @@ export class Service {
         // connectObject)
         this._intervalId = this._vibeos?.connect('changed::aod-interval', () =>
             this._impl.emit_property_changed('AodInterval', GLib.Variant.new_uint32(this.AodInterval))) ?? 0;
+        // Brightness: the shell's slider, followed through the shell making it again (a monitor change)
+        this._slider = null;
+        this._brightness = this.Brightness;     // as last announced (or as it was at the start)
+        this._brightnessId = 0;                 // after an announcement: the next waits till this has run
+        Main.brightnessManager.connectObject('changed', () => this._watchSlider(), this);
+        this._watchSlider();
         this._nameId = Gio.bus_own_name(Gio.BusType.SESSION, 'vibeos.Shell',
             Gio.BusNameOwnerFlags.REPLACE, null, null, null);
     }
@@ -313,6 +326,35 @@ export class Service {
         const scale = Main.brightnessManager.globalScale;
         if (scale)
             scale.value = Math.clamp(value, 0, 1);
+    }
+
+    // the shell's slider: BrightnessManager makes it with the first backlight it can set, and drops it with the last
+    _watchSlider() {
+        const slider = Main.brightnessManager.globalScale ?? null;
+        if (slider !== this._slider) {
+            this._slider?.disconnectObject(this);
+            this._slider = slider;
+            slider?.connectObject('notify::value', () => this._syncBrightness(), this);
+        }
+        this._syncBrightness();
+    }
+
+    // Brightness announced as the slider moves, whatever moves it (a finger, auto's eases, the keys, Agent, a backlight
+    // set through mutter that the slider follows): at once, then at most every BRIGHTNESS_ANNOUNCE_MS, the level it
+    // has then
+    _syncBrightness() {
+        if (this._brightnessId)
+            return;
+        const level = this.Brightness;
+        if (level === this._brightness)
+            return;
+        this._brightness = level;
+        this._impl.emit_property_changed('Brightness', GLib.Variant.new_double(level));
+        this._brightnessId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, BRIGHTNESS_ANNOUNCE_MS, () => {
+            this._brightnessId = 0;
+            this._syncBrightness();
+            return GLib.SOURCE_REMOVE;
+        });
     }
 
     // The keys' top edge against the bottom of the window in front. The keyboard is measured, not where it is in its
@@ -627,6 +669,12 @@ export class Service {
         if (this._intervalId)
             this._vibeos.disconnect(this._intervalId);
         this._intervalId = 0;
+        Main.brightnessManager.disconnectObject(this);
+        this._slider?.disconnectObject(this);
+        this._slider = null;
+        if (this._brightnessId)
+            GLib.source_remove(this._brightnessId);
+        this._brightnessId = 0;
         this._sizedKeyboard?.disconnectObject(this);
         this._sizedWindow?.disconnectObject(this);
         setExpectWindow(null);

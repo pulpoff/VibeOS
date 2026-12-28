@@ -189,7 +189,8 @@ if gjs.found()
 endif
 
 # the AOD's panel on fake DSI trees (the panel's clock or the shell's time, in low power mode) and vibeos.Shell
-# AodShowing on a bus of the test's own (tests/aod-showing.sh); needs gjs and a D-Bus daemon
+# AodShowing and Brightness (the shell's slider, announced as it moves, which Settings' slider follows) on a bus of the
+# test's own (tests/aod-showing.sh); needs gjs and a D-Bus daemon
 if gjs.found() and dbus_run_session.found()
   test('aod-showing', find_program('tests/aod-showing.sh'), args: [meson.current_source_dir()], timeout: 60)
 endif
