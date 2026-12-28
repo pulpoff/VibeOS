@@ -74,6 +74,11 @@ function title(question) {
            name */
         return _('%s wants to connect').replace('%s', question.name);
     }
+    if (question.kind === 'recovery') {
+        /* TRANSLATORS: the power menu's question before "Restart to recovery": a restart into the phone's recovery
+           (TWRP or LineageOS Recovery), the tool that installs and repairs the system, not VibeOS */
+        return _('Restart to recovery?');
+    }
     return question.kind === 'service'
         /* TRANSLATORS: a Bluetooth device asks to connect to one of the phone's services; %s is its name */
         ? _('Allow %s to connect?').replace('%s', question.name)
@@ -101,7 +106,8 @@ function colours(skin) {
 }
 
 // One question on the screen. done(answer) once, from a button or close(). The microphone's (micprompt.js) answers
-// 'yes' or 'no', and null when it is dismissed; Location's (locationprompt.js) 'yes', 'no' or 'settings'
+// 'yes' or 'no', and null when it is dismissed; Location's (locationprompt.js) 'yes', 'no' or 'settings'; the power
+// menu's restart into recovery (powermenu.js, kind 'recovery', name: the recovery's) 'yes', or null for Cancel
 export class Dialog {
     constructor(question, done) {
         this._question = question;
@@ -216,6 +222,11 @@ export class Dialog {
                 /* TRANSLATORS: a button of "Turn on Location?": turns Location on for every app */
                 [_('Turn on'), () => 'yes', true],
             ]);
+            break;
+        case 'recovery':
+            /* TRANSLATORS: under "Restart to recovery?"; %s is the recovery's name, TWRP or LineageOS Recovery */
+            add(text(_('The phone restarts into %s.').replace('%s', q.name), 14, 400, this._c.body, w));
+            this._buttons([[_('Cancel'), null], [_('Restart'), () => 'yes', true]]);
             break;
         case 'admin':
             add(text(q.message, 14, 400, this._c.body, w));

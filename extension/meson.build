@@ -349,6 +349,16 @@ if gjs.found()
   test('end-cover', find_program('tests/end-cover.sh'), args: [meson.current_source_dir()], timeout: 60)
 endif
 
+# the power menu's items and what they ask of logind, on stand-ins (tests/power-menu.sh): Restart to recovery with its
+# device file only, never over the lock screen, its question before anything is asked, Cancel asking nothing, Restart
+# the recovery's reboot parameter and the restart under the end cover; and what the device files say
+# (tests/power-restarts.sh: /etc/vibeos/android and /etc/vibeos/recovery, and build-device.sh's for each device where
+# the tree has it); needs gjs
+if gjs.found()
+  test('power-menu', find_program('tests/power-menu.sh'), args: [meson.current_source_dir()], timeout: 60)
+  test('power-restarts', find_program('tests/power-restarts.sh'), args: [meson.current_source_dir()], timeout: 60)
+endif
+
 # every name a module uses is declared or imported (tests/undefined-names.sh); needs TypeScript's checker
 # TypeScript 5 or later: tests/tsconfig.json's moduleResolution "bundler" is 5.0's (4.x refuses the configuration, and
 # 6 no longer reads 4.x's "node"); an older checker leaves the test out
