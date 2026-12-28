@@ -102,6 +102,11 @@ sounds = static_library('sounds', '../../sounds/lib/vibeos-sounds.c', include_di
 # Data usage's figures as the pages show them (sizes, the daemon's replies, a typed warning): the app's and the tests'
 datausage_model = static_library('datausage-model', 'src/ns-datausage-model.c', dependencies: gio)
 
+# the screen's brightness as Display's slider shows it (the shell's slider, vibeos.Shell Brightness: mutter's Backlight
+# property misses the shade, auto brightness and the keys) and sets it (mutter's SetBacklight): the app's and the tests'
+brightness = static_library('brightness', 'src/ns-brightness.c',
+                            dependencies: [gio, cc.find_library('m', required: false)])
+
 executable('vibeos-settings',
   'src/main.c', 'src/ns-ui.c', 'src/ns-pages.c', 'src/ns-parallax.c', 'src/ns-net.c', 'src/ns-bt.c',
   'src/ns-sound.c', 'src/ns-apps.c', 'src/ns-shell.c', 'src/ns-pattern.c', 'src/ns-privacy.c', 'src/ns-system.c',
@@ -110,7 +115,7 @@ executable('vibeos-settings',
   'src/ns-datausage.c', 'src/ns-datachart.c',
   resources,
   link_with: [monitors, motor, mobile_modes, ip, wired, apn, fonts, languages, power_hold, preview, lockstep, dots, touches,
-              sounds, avatar, fpmodel, fprint, datausage_model],
+              sounds, avatar, fpmodel, fprint, datausage_model, brightness],
   include_directories: sounds_inc,
   dependencies: deps,
   install: true)
@@ -123,6 +128,11 @@ test('preview', executable('test-preview', 'tests/test-preview.c', link_with: pr
 test('mobile-modes', executable('test-mobile-modes', 'tests/test-mobile-modes.c', link_with: mobile_modes,
                                 dependencies: gio))
 test('ip', executable('test-ip', 'tests/test-ip.c', link_with: ip, dependencies: gio))
+# the slider's level and its backlight against stand-ins for mutter's DisplayConfig and vibeos.Shell on a D-Bus of the
+# test's own: the shell's level over mutter's stale one (the Galaxy S9, 12-28), changes that come as values and
+# invalidated, the shell away and back, SetBacklight's serial and value (skipped without dbus-daemon)
+test('brightness', executable('test-brightness', 'tests/test-brightness.c', link_with: brightness,
+                              dependencies: [gio, cc.find_library('m', required: false)]), timeout: 60)
 # a wired network's profile read, saved and activated again through libnm, against a stand-in NetworkManager on a
 # D-Bus of the test's own (skipped without dbus-daemon or python3-gi)
 standin = files('tests/standin.py')
