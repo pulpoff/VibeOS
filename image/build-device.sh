@@ -1510,6 +1510,15 @@ starlte)
 	install -D -m 644 "$S9/60-starlte-sleep.conf" "$P/etc/systemd/sleep.conf.d/60-starlte-sleep.conf"
 	install -D -m 644 "$S9/s9-sleepd.service" "$P/usr/lib/systemd/system/s9-sleepd.service"
 	install -D -m 755 "$T/sleepd/s9-wifi-sleep" "$P/usr/lib/systemd/system-sleep/s9-wifi"
+	# the shutdown's bounds (0.3.1+1): a session's scope gets 10 s to stop and the user bus is not restarted during a
+	# shutdown (gnome-session's leader waited 90 s at every restart), the restart's and the power-off's jobs give up
+	# after 60 s (as the S10e and the POCO), and the watchdog gets 60 s once systemd-shutdown runs (60-starlte-watchdog.conf)
+	install -D -m 644 "$S9/starlte-session-stop.conf" "$P/usr/lib/systemd/system/session-.scope.d/50-starlte-stop-timeout.conf"
+	install -D -m 644 "$S9/starlte-restart-dbus.conf" \
+		"$P/usr/lib/systemd/user/gnome-session-restart-dbus.service.d/50-starlte-not-at-shutdown.conf"
+	for t in reboot poweroff; do
+		install -D -m 644 "$S9/starlte-shutdown-job-timeout.conf" "$P/usr/lib/systemd/system/$t.target.d/60-job-timeout.conf"
+	done
 	identity starlte "Galaxy S9" Samsung "Galaxy S9"
 	sleepd s9-sleepd
 	gnss starlte "$P/etc/s9-sleepd.conf"	# none: the S9's GNSS hears no satellites yet

@@ -1,6 +1,7 @@
 [Unit]
 Description=Galaxy S9: sleep while the screen is off (s9-sleepd)
-After=systemd-logind.service ModemManager.service NetworkManager.service
+# after gdm, so a shutdown stops it before gdm and the shell go (it sleeps no more once a shutdown has begun)
+After=systemd-logind.service ModemManager.service NetworkManager.service display-manager.service
 
 [Service]
 ExecStart=/usr/local/sbin/s9-sleepd

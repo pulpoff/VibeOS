@@ -1,10 +1,13 @@
 # The Galaxy S9's sensor hub RAM patch, copied on the phone from its own stock boot image (never shipped in a
-# package, repo or image). Before udev's coldplug, so the hub driver finds it when it loads.
+# package, repo or image). Before udev's coldplug, so the hub driver finds it when it loads. After the root's
+# remount only (it reads /boot/starlte/android/boot.img and writes /lib/firmware, both on the root), not after
+# local-fs.target: that waits for tmp.mount, tmp.mount for swap.target, the zram swap for /dev/zram0, and that
+# device for udev's coldplug, which waits for this unit: every boot stalled 90 s on it (0.3.1, 2026-12-27)
 [Unit]
 Description=Galaxy S9 sensor hub firmware from the phone's own boot image
 DefaultDependencies=no
 ConditionPathExists=!/lib/firmware/brcm/bcm4775-shub-starlte.patch
-After=local-fs.target
+After=systemd-remount-fs.service
 Before=systemd-udev-trigger.service sysinit.target
 
 [Service]
