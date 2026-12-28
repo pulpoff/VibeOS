@@ -91,6 +91,14 @@ NEVER FROM THE INTERNAL STORAGE
  Do not copy the zip to the phone's own storage (TWRP's /sdcard or /data/media): that is
  what the install erases. The zip checks this and stops there without changing anything.
 
+UPDATING FROM THE FIRST 0.3.1 ZIP (vibeos-device-starlte 0.3.1+1)
+ This zip, with vibeos-device-starlte 0.3.1+2, replaces the first one. What is new: Night
+ Light now works; a power-off with the charger in now shows a charging screen instead of
+ starting VibeOS; the GPU's memory-coherency setting now matches Samsung's (display
+ artefacts while scrolling are still being worked on).
+ Installing it over the first erases VibeOS and everything in it, as the first install did
+ (WHAT IT ERASES): there is no update that keeps your data yet.
+
 IF THE INSTALL STOPS
  It says why. If a check fails, nothing was changed. Fix what it says and start again.
 
