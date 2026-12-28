@@ -151,6 +151,9 @@ VibeOS packages at 1:0.3.1), are for:
 - the Xiaomi Pad 5 (`nabu`), from TWRP for nabu, started from the computer with `fastboot boot` and never written
   to the tablet: LineageOS's recovery for nabu installs only zips signed with its own build's keys. Its INSTALL text
   says where to get TWRP, and the way back
+- the Samsung Galaxy S9, Exynos (`starlte`, SM-G960F), from TWRP 3.7.0_9-0 for starlte; a test build. The zip
+  carries none of the phone's firmware: VibeOS copies it from the phone itself at the first start, so the
+  phone's Vendor partition must stay Samsung's own
 
 The S10e and S20 FE zips check the recovery first. In an older one (LineageOS 22.2 has no direct I/O in its `dd`)
 they stop and change nothing. The POCO's and the Tab S5e's own recoveries are 22.2: there their zips write through

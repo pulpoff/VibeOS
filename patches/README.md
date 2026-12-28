@@ -71,7 +71,10 @@ Each device's kernel, with its patches and configuration, is in that device's re
 [linux-r8s](https://github.com/pulpoff/linux-r8s) (Galaxy S20 FE) and
 [linux-nabu](https://github.com/pulpoff/linux-nabu) (Xiaomi Pad 5). The kernel a release ships is tagged
 `vibeos-<release>` there (for example `vibeos-0.1.5`): the tag's tree builds that release's kernel, modules and
-devicetree, with the configuration it names.
+devicetree, with the configuration it names. The Galaxy S9's test zip has its kernel from
+[linux-starlte](https://github.com/pulpoff/linux-starlte), tag `s9-0.3.1`: its build configuration, initramfs and
+boot image tools are in `mobian/release-0.3.1/` there, its U-Boot patch and build in `mobian/uboot/`. U-Boot's
+whole source, with that patch applied, is next to the zip on vibeos.top: `u-boot-starlte-0.3.1-src.tar.xz`.
 
 ## U-Boot
 

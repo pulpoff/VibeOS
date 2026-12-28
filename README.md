@@ -45,6 +45,7 @@ runs on it, and updates come through apt. VibeOS is free and open source.
 | Samsung Galaxy S20 FE 4G (Exynos) | Daily use: incoming calls, mobile data, GPS. No Bluetooth or cameras yet | [Install](https://vibeos.top/releases#s20-fe) |
 | Samsung Galaxy Tab S5e (Wi-Fi) | Daily use, laid out as a tablet. Its zip is still in testing | [Install](https://vibeos.top/releases#tab-s5e) |
 | Xiaomi Pad 5 | Daily use, no sleep yet. Its zip is for testers | [Install](https://vibeos.top/releases#xiaomi-pad-5) |
+| Samsung Galaxy S9 (Exynos) | Bring-up: a test zip. No sound in calls, texts or GPS yet; mobile data and deep sleep in testing | [Install](https://vibeos.top/releases#s9) |
 | OnePlus 6T, POCO F1 | Run every day, but there is no zip for them yet | |
 
 What works on each, in detail: [Devices](#devices) below. Your phone isn't listed?
@@ -65,8 +66,9 @@ What works on each, in detail: [Devices](#devices) below. Your phone isn't liste
 > stays on the phone, and each `INSTALL` text says how to go back to Android.
 
 The zips install VibeOS 0.3.1, the current release; later ones come with Software's System update.
-The Xiaomi Pad 5 installs from TWRP instead of LineageOS's recovery: its `INSTALL` text has the steps. Already
-running Debian or Mobian? Add VibeOS's signed apt archive instead: [Install with apt](docs/building.md#install-with-apt).
+The Xiaomi Pad 5 and the Galaxy S9 install from TWRP instead of LineageOS's recovery: their `INSTALL` texts have
+the steps. Already running Debian or Mobian? Add VibeOS's signed apt archive instead:
+[Install with apt](docs/building.md#install-with-apt).
 
 ## Highlights
 
@@ -199,6 +201,7 @@ the full list for each, with the kernel it runs.
 | **Xiaomi Pad 5** (`nabu`) | The 120 Hz display, Wi-Fi, four speakers, both cameras, hardware H.264 video | No sleep yet; charging is slow (about 8 W); camera colours not tuned |
 | **OnePlus 6T** (`fajita`) | A contributor runs it every day on their own builds: calls with VoLTE, data, Wi-Fi, Bluetooth, cameras, sleep ([its state](image/nura/fajita-mainline.md)) | No zip from us yet |
 | **POCO F1** (`beryllium`) | Runs VibeOS every day | Its list and a zip are still to come |
+| **Samsung Galaxy S9** (`starlte`, Exynos, SM-G960F) | Bring-up, a test zip: the display, Wi-Fi, both cameras, the sensors, charging; the modem gets onto LTE | No sound in calls, texts or GPS yet; mobile data and deep sleep in testing; the always-on display shows a black screen |
 
 **Any Mobian device:** VibeOS uses the stock services and no device checks, so where Mobian runs well, VibeOS can
 too ([install with apt](docs/building.md#install-with-apt)).

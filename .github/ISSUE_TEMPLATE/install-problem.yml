@@ -19,6 +19,7 @@ body:
         - POCO X3 NFC
         - Samsung Galaxy Tab S5e (Wi-Fi)
         - Xiaomi Pad 5
+        - Samsung Galaxy S9 (Exynos)
         - Another device
     validations:
       required: true
