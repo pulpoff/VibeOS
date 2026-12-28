@@ -1,0 +1,16 @@
+# The Galaxy S9: the power-off mark cleared at every boot, once the generator starlte-charger has read it, so that only
+# the boot right after a power-off can be the charging screen: a restart from it starts VibeOS. In VibeOS's boot and
+# in the charging screen's alike (sysinit.target).
+[Unit]
+Description=Galaxy S9: power-off mark cleared
+DefaultDependencies=no
+After=local-fs.target
+Before=sysinit.target
+ConditionPathExists=/var/lib/starlte/powered-off
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/rm -f /var/lib/starlte/powered-off
+
+[Install]
+WantedBy=sysinit.target

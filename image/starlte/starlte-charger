@@ -1,0 +1,390 @@
+#!/usr/bin/python3 -I
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 pulpoff <pashkovsky@gmail.com>
+#
+# starlte-charger: the Galaxy S9's charging screen, for a phone that was powered off with a charger in, or that has a
+# charger plugged in while off. S-Boot then starts the phone by itself to charge it (Android's LPM charging,
+# androidboot.mode=charger), but U-Boot passes Linux none of S-Boot's arguments, so Linux can't tell that boot from a
+# press of Power. VibeOS marks every power-off instead (starlte-poweroff-mark.service), and the generator
+# starlte-charger boots starlte-charger.target, with this tool, when the mark is there and a charger is online.
+#
+#   - the battery's level and a charge mark for 5 s, then the panel off (FBIOBLANK: s9p-decon's blank, the panel's
+#     display-off and sleep-in, as for any screen-off)
+#   - Power pressed: the level again for 5 s; Power held 1 s: a restart, into VibeOS (the mark is gone by then)
+#   - the charger unplugged (offline at two polls in a row, 1 s apart): power-off, as Android's LPM does
+#   - the battery under 1 % for 10 min, or a charger or battery fault for 30 s: power-off
+#
+# Power-off and restart go to systemd directly (its private socket), not through logind, which isn't running here:
+# nothing else is to handle the power key. The key's devices are also grabbed (EVIOCGRAB).
+#
+# Only /sys/class/power_supply, /sys/class/drm and /sys/class/backlight are read; the backlight's brightness is never
+# written (systemd-backlight would save it). Desk test: image/test/starlte-charger-test.py.
+import fcntl, glob, mmap, os, select, signal, struct, subprocess, sys, time
+
+SHOW_S = 5.0			# the level on screen after the start and after each press of Power
+HOLD_S = 1.0			# Power held this long: restart
+POLL_S = 1.0			# the charger's online state read every second
+UNPLUG_POLLS = 2		# offline at this many polls in a row: unplugged
+LOW_LEVEL = 1			# under 1 %...
+LOW_HOLD_S = 600.0		# ...for 10 min: power-off
+FAULT_HOLD_S = 30.0		# a fault for 30 s: power-off
+FAULT_HEALTH = {"Overheat", "Overvoltage", "Unspecified failure", "Dead", "Over current", "Safety timer expire",
+		"Watchdog timer expire", "Hot"}
+
+FBIOGET_VSCREENINFO, FBIOPUT_VSCREENINFO, FBIOGET_FSCREENINFO, FBIOBLANK = 0x4600, 0x4601, 0x4602, 0x4611
+FB_BLANK_UNBLANK, FB_BLANK_POWERDOWN = 0, 4
+FB_ACTIVATE_FORCE = 128
+KDSETMODE, KD_GRAPHICS = 0x4B3A, 1
+EV_KEY, KEY_POWER = 1, 116
+EVIOCGRAB = 0x40044590
+EVIOCGBIT_KEY = (2 << 30) | (96 << 16) | (ord("E") << 8) | (0x20 + EV_KEY)
+EVENT = struct.Struct("@llHHi")
+
+
+def log(msg):
+	print("starlte-charger: " + msg, flush=True)
+
+
+def read(path):
+	try:
+		with open(path) as f:
+			return f.read().strip()
+	except OSError:
+		return None
+
+
+class Phone:
+	"""The hardware, as the S9 has it. The desk test replaces this class."""
+
+	def __init__(self, sysfs="/sys", dev="/dev"):
+		self.sysfs, self.dev = sysfs, dev
+		self.fb = self.mm = None
+		self.keys = []
+
+	def now(self):
+		return time.monotonic()
+
+	# power supplies
+	def supplies(self):
+		out = []
+		for d in sorted(glob.glob(self.sysfs + "/class/power_supply/*")):
+			out.append({"name": os.path.basename(d), "type": read(d + "/type"), "online": read(d + "/online"),
+				    "capacity": read(d + "/capacity"), "status": read(d + "/status"),
+				    "health": read(d + "/health")})
+		return out
+
+	# the screen
+	def take_display(self):
+		try:
+			tty = os.open(self.dev + "/tty0", os.O_RDWR | os.O_NOCTTY)
+			fcntl.ioctl(tty, KDSETMODE, KD_GRAPHICS)	# fbcon draws no more text over it
+			os.close(tty)
+		except OSError as e:
+			log("no graphics mode on the console (%s): the console may draw over the screen" % e)
+		self.fb = os.open(self.dev + "/fb0", os.O_RDWR)
+		var = bytearray(160)
+		fcntl.ioctl(self.fb, FBIOGET_VSCREENINFO, var)
+		v = struct.unpack_from("20I", var)
+		struct.pack_into("I", var, 20, 0)			# yoffset 0: the buffer's start is what shows
+		struct.pack_into("I", var, 84, FB_ACTIVATE_FORCE)	# the fbdev client's mode set again, whatever had it
+		fcntl.ioctl(self.fb, FBIOPUT_VSCREENINFO, var)
+		fix = bytearray(80)
+		fcntl.ioctl(self.fb, FBIOGET_FSCREENINFO, fix)
+		stride = struct.unpack_from("I", fix, 48)[0]
+		fmt = {"w": v[0], "h": v[1], "bpp": v[6], "stride": stride, "r": v[8], "g": v[11], "b": v[14],
+		       "t": v[17], "tlen": v[18]}
+		self.mm = mmap.mmap(self.fb, stride * v[1], mmap.MAP_SHARED, mmap.PROT_READ | mmap.PROT_WRITE)
+		return fmt
+
+	def show(self, frame):
+		self.mm[0:len(frame)] = frame
+
+	def blank(self, off):
+		fcntl.ioctl(self.fb, FBIOBLANK, FB_BLANK_POWERDOWN if off else FB_BLANK_UNBLANK)
+
+	def screen_state(self):
+		"""What says the panel is off: its connector's DPMS, and the panel's (OLED) brightness, for the log."""
+		dpms = ["%s %s" % (os.path.basename(os.path.dirname(p)), read(p))
+			for p in sorted(glob.glob(self.sysfs + "/class/drm/card*-DSI-*/dpms"))]
+		bl = ["%s %s/%s" % (os.path.basename(d), read(d + "/actual_brightness"), read(d + "/bl_power"))
+		      for d in sorted(glob.glob(self.sysfs + "/class/backlight/*"))]
+		return "dpms: %s; backlight actual/bl_power: %s" % (", ".join(dpms) or "none", ", ".join(bl) or "none")
+
+	# the power key
+	def open_keys(self):
+		for p in sorted(glob.glob(self.dev + "/input/event*")):
+			try:
+				fd = os.open(p, os.O_RDONLY | os.O_NONBLOCK)
+			except OSError:
+				continue
+			bits = bytearray(96)
+			try:
+				fcntl.ioctl(fd, EVIOCGBIT_KEY, bits)
+			except OSError:
+				bits = bytearray(96)
+			if not bits[KEY_POWER // 8] & (1 << (KEY_POWER % 8)):
+				os.close(fd)
+				continue
+			try:
+				fcntl.ioctl(fd, EVIOCGRAB, 1)
+			except OSError as e:
+				log("%s: not grabbed (%s)" % (p, e))
+			self.keys.append(fd)
+			log("power key: %s (%s)" % (p, read("%s/class/input/%s/device/name" % (self.sysfs, os.path.basename(p)))))
+		return len(self.keys)
+
+	def wait_keys(self, timeout):
+		"""Power's presses and releases (1, 0) within timeout seconds, as (time, value)."""
+		out = []
+		if not self.keys:
+			time.sleep(max(0.0, timeout))
+			return out
+		r, _, _ = select.select(self.keys, [], [], max(0.0, timeout))
+		t = self.now()
+		for fd in r:
+			try:
+				data = os.read(fd, EVENT.size * 64)
+			except BlockingIOError:
+				continue
+			for i in range(0, len(data) - EVENT.size + 1, EVENT.size):
+				_, _, typ, code, value = EVENT.unpack_from(data, i)
+				if typ == EV_KEY and code == KEY_POWER and value in (0, 1):
+					out.append((t, value))
+		return out
+
+	def act(self, what):
+		"""poweroff or reboot: the target started as systemctl poweroff/reboot would, without logind."""
+		subprocess.run(["systemctl", "start", "--no-block", "--job-mode=replace-irreversibly", what + ".target"],
+			       check=False, timeout=30)
+
+	def wait_end(self):
+		time.sleep(120)
+
+
+# ----------------------------------------------------------------------------------------------------- the picture
+
+DIGIT_SEGS = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc",
+	      "7": "abc", "8": "abcdefg", "9": "abcdfg"}
+
+
+class Frame:
+	def __init__(self, fmt):
+		self.w, self.h, self.stride, self.fmt = fmt["w"], fmt["h"], fmt["stride"], fmt
+		self.buf = bytearray(self.stride * self.h)
+
+	def px(self, rgb):
+		f = self.fmt
+		v = (rgb[0] << f["r"]) | (rgb[1] << f["g"]) | (rgb[2] << f["b"])
+		if f["tlen"]:
+			v |= 0xff << f["t"]
+		return struct.pack("<I", v)
+
+	def rect(self, x, y, w, h, rgb):
+		x0, y0 = max(0, int(x)), max(0, int(y))
+		x1, y1 = min(self.w, int(x + w)), min(self.h, int(y + h))
+		if x1 <= x0 or y1 <= y0:
+			return
+		row = self.px(rgb) * (x1 - x0)
+		for yy in range(y0, y1):
+			o = yy * self.stride + x0 * 4
+			self.buf[o:o + len(row)] = row
+
+	def poly(self, pts, rgb):
+		"""A filled polygon, by rows (even-odd)."""
+		ys = [p[1] for p in pts]
+		for yy in range(int(min(ys)), int(max(ys)) + 1):
+			xs = []
+			for i in range(len(pts)):
+				(xa, ya), (xb, yb) = pts[i], pts[(i + 1) % len(pts)]
+				if (ya <= yy < yb) or (yb <= yy < ya):
+					xs.append(xa + (yy - ya) * (xb - xa) / (yb - ya))
+			xs.sort()
+			for i in range(0, len(xs) - 1, 2):
+				self.rect(xs[i], yy, xs[i + 1] - xs[i] + 1, 1, rgb)
+
+	def digit(self, ch, x, y, w, h, t, rgb):
+		segs = {"a": (x, y, w, t), "d": (x, y + h - t, w, t), "g": (x, y + (h - t) / 2, w, t),
+			"f": (x, y, t, h / 2), "e": (x, y + h / 2, t, h / 2),
+			"b": (x + w - t, y, t, h / 2), "c": (x + w - t, y + h / 2, t, h / 2)}
+		for s in DIGIT_SEGS[ch]:
+			self.rect(*segs[s], rgb)
+
+	def percent(self, x, y, w, h, t, rgb):
+		s = w * 0.36
+		for (bx, by) in ((x, y), (x + w - s, y + h - s)):
+			self.rect(bx, by, s, s, rgb)
+			self.rect(bx + t, by + t, s - 2 * t, s - 2 * t, (0, 0, 0))
+		self.poly([(x + w - t * 1.2, y), (x + w, y), (x + t * 1.2, y + h), (x, y + h)], rgb)
+
+
+def level_color(level):
+	if level < 6:
+		return (0xf4, 0x43, 0x36)
+	if level < 20:
+		return (0xff, 0xb3, 0x00)
+	return (0x3d, 0xdc, 0x84)
+
+
+def picture(fmt, level, charging):
+	f = Frame(fmt)
+	w, h = f.w, f.h
+	white = (0xff, 0xff, 0xff)
+	bw = w * 0.34
+	bh = bw * 1.8
+	bx, by = (w - bw) / 2, h * 0.28
+	t = max(4, w // 90)
+	cw, ch = bw * 0.38, bh * 0.055
+	f.rect((w - cw) / 2, by - ch, cw, ch, white)			# the cap
+	f.rect(bx, by, bw, bh, white)					# the body's outline
+	f.rect(bx + t, by + t, bw - 2 * t, bh - 2 * t, (0, 0, 0))
+	m = t * 2
+	if level is not None:
+		ih = (bh - 2 * m) * max(0, min(100, level)) / 100
+		f.rect(bx + m, by + bh - m - ih, bw - 2 * m, ih, level_color(level))
+	if charging:							# the charge mark
+		cx, cy, s = w / 2, by + bh / 2, bw * 0.42
+		f.poly([(cx + s * 0.12, cy - s), (cx - s * 0.42, cy + s * 0.12), (cx - s * 0.04, cy + s * 0.12),
+			(cx - s * 0.12, cy + s), (cx + s * 0.42, cy - s * 0.12), (cx + s * 0.04, cy - s * 0.12)], white)
+	if level is not None:
+		text = str(max(0, min(100, level)))
+		dh, dw = w * 0.11, w * 0.065
+		dt = max(3, int(dw * 0.2))
+		gap = dw * 0.45
+		total = len(text) * (dw + gap) + dw
+		x, y = (w - total) / 2, by + bh + h * 0.06
+		for c in text:
+			f.digit(c, x, y, dw, dh, dt, white)
+			x += dw + gap
+		f.percent(x, y, dw, dh, dt, white)
+	return bytes(f.buf)
+
+
+# --------------------------------------------------------------------------------------------------------- the loop
+
+def battery(sup):
+	bats = [s for s in sup if s["type"] == "Battery" and s["capacity"] not in (None, "")]
+	bats.sort(key=lambda s: (s["name"] != "battery", s["name"]))
+	return bats[0] if bats else None
+
+
+def chargers(sup):
+	return [s for s in sup if s["type"] not in (None, "Battery") and s["online"] == "1"]
+
+
+def run(hw):
+	"""Returns "poweroff" or "reboot", once asked of systemd."""
+	sup = hw.supplies()
+	bat = battery(sup)
+	log("started: chargers online: %s; battery: %s" % (
+		", ".join(s["name"] for s in chargers(sup)) or "none",
+		"%s %s %% %s" % (bat["name"], bat["capacity"], bat["status"]) if bat else "none"))
+	nkeys = hw.open_keys()
+	if not nkeys:
+		log("no device with KEY_POWER: unplugging the charger powers off, Power does nothing")
+	fmt = None
+	try:
+		fmt = hw.take_display()
+		if fmt["bpp"] != 32:
+			log("framebuffer at %d bits per pixel: no picture, the screen only off" % fmt["bpp"])
+		else:
+			log("framebuffer %dx%d, %d bytes a line" % (fmt["w"], fmt["h"], fmt["stride"]))
+	except OSError as e:
+		log("no framebuffer (%s): no picture" % e)
+
+	shown_until = None		# while the level shows, until then
+
+	def show_level():
+		nonlocal shown_until
+		if fmt is None:
+			return
+		b = battery(hw.supplies())
+		level = int(b["capacity"]) if b and b["capacity"].lstrip("-").isdigit() else None
+		charging = bool(b and b["status"] in ("Charging", "Full"))
+		if fmt["bpp"] == 32:
+			hw.show(picture(fmt, level, charging and b["status"] == "Charging"))
+		if shown_until is None:
+			hw.blank(False)
+		shown_until = hw.now() + SHOW_S
+
+	def screen_off():
+		nonlocal shown_until
+		shown_until = None
+		if fmt is not None:
+			hw.blank(True)
+			log("screen off: " + hw.screen_state())
+
+	def finish(what, why):
+		log(why + ": " + what)
+		if shown_until is not None:
+			screen_off()
+		hw.act(what)
+		return what
+
+	show_level()
+	offline = 0
+	low_since = fault_since = None
+	down_at = None
+	next_poll = hw.now()
+	while True:
+		now = hw.now()
+		deadline = next_poll
+		if shown_until is not None:
+			deadline = min(deadline, shown_until)
+		if down_at is not None:
+			deadline = min(deadline, down_at + HOLD_S)
+		for t, value in hw.wait_keys(deadline - now):
+			if value == 1 and down_at is None:
+				down_at = t
+			elif value == 0 and down_at is not None:
+				if t - down_at < HOLD_S:
+					log("Power pressed: the level for %d s" % SHOW_S)
+					show_level()
+				down_at = None
+		now = hw.now()
+		if down_at is not None and now - down_at >= HOLD_S:
+			return finish("reboot", "Power held %.0f s" % HOLD_S)
+		if now >= next_poll:
+			next_poll = now + POLL_S
+			sup = hw.supplies()
+			if chargers(sup):
+				offline = 0
+			else:
+				offline += 1
+				if offline >= UNPLUG_POLLS:
+					return finish("poweroff", "charger unplugged")
+			b = battery(sup)
+			level = int(b["capacity"]) if b and b["capacity"].lstrip("-").isdigit() else None
+			if level is not None and level < LOW_LEVEL:
+				low_since = now if low_since is None else low_since
+				if now - low_since >= LOW_HOLD_S:
+					return finish("poweroff", "battery under %d %% for %d min" % (LOW_LEVEL, LOW_HOLD_S // 60))
+			else:
+				low_since = None
+			faults = ["%s %s" % (s["name"], s["health"]) for s in sup if s["health"] in FAULT_HEALTH]
+			if faults:
+				if fault_since is None:
+					log("fault: " + ", ".join(faults))
+					fault_since = now
+				if now - fault_since >= FAULT_HOLD_S:
+					return finish("poweroff", "fault for %d s (%s)" % (FAULT_HOLD_S, ", ".join(faults)))
+			else:
+				fault_since = None
+			if shown_until is not None and now < shown_until and fmt is not None and fmt["bpp"] == 32:
+				until = shown_until
+				show_level()			# the level as it is now
+				shown_until = until
+		if shown_until is not None and now >= shown_until:
+			screen_off()
+
+
+def main():
+	signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+	hw = Phone()
+	what = run(hw)
+	hw.wait_end()			# systemd stops this service on the way
+	log("still running 120 s after the %s: exiting, for systemd to start it again" % what)
+	return 1
+
+
+if __name__ == "__main__":
+	sys.exit(main())

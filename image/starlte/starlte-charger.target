@@ -1,0 +1,11 @@
+# The Galaxy S9's charging screen: the boot after a power-off, with a charger online (the generator starlte-charger
+# makes it this boot's default.target). Only the base system (basic.target): no logind, no display manager, no
+# modem, no network. starlte-reached stands the initramfs's return to TWRP down, as in VibeOS's boot.
+[Unit]
+Description=Galaxy S9 charging screen
+Documentation=file:/usr/libexec/vibeos/starlte-charger
+Requires=basic.target
+Wants=starlte-charger.service starlte-reached.service
+After=basic.target
+Conflicts=rescue.service rescue.target
+AllowIsolate=yes

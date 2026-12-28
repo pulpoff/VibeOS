@@ -1,0 +1,15 @@
+# The Galaxy S9: a power-off marked (/var/lib/starlte/powered-off), so that the boot S-Boot starts by itself when a
+# charger is in, or is plugged in later, is the charging screen and not VibeOS (the generator starlte-charger,
+# starlte-charger.target). Only a power-off: a restart leaves no mark.
+[Unit]
+Description=Galaxy S9: power-off marked for the charging screen
+DefaultDependencies=no
+Before=umount.target final.target systemd-poweroff.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/mkdir -p /var/lib/starlte
+ExecStart=/usr/bin/touch /var/lib/starlte/powered-off
+
+[Install]
+WantedBy=poweroff.target

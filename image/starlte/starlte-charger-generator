@@ -1,0 +1,32 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (c) 2026 pulpoff <pashkovsky@gmail.com>
+#
+# starlte-charger (a systemd generator): the Galaxy S9's charging boot. A phone powered off with a charger in, or
+# plugged in while off, is started by S-Boot to charge (Android's LPM charging), and U-Boot passes Linux none of
+# S-Boot's arguments. So: when the last shutdown was a power-off (starlte-poweroff-mark.service left
+# /var/lib/starlte/powered-off) and a charger is online now, this boot's default.target is starlte-charger.target,
+# the charging screen, instead of VibeOS. Every boot clears the mark (starlte-poweroff-unmark.service), so a restart
+# from the charging screen, a crash or a press of Power without a charger starts VibeOS.
+#
+# Reads only. The link goes in the early directory ($2), which comes before /etc's default.target.
+# starlte.nocharger on the kernel's command line: never. STARLTE_CHARGER_ROOT: a root to read instead of /, for the
+# desk test (image/test/starlte-charger-test.py); systemd sets no such variable.
+EARLY=${2:-}
+R=${STARLTE_CHARGER_ROOT:-}
+MARK=$R/var/lib/starlte/powered-off
+[ -n "$EARLY" ] || exit 0
+[ -e "$MARK" ] || exit 0
+case " $(cat $R/proc/cmdline) " in *" starlte.nocharger "*) exit 0 ;; esac
+kmsg() { echo "starlte-charger: $*" > $R/dev/kmsg 2>/dev/null || :; }
+online() {
+	for d in $R/sys/class/power_supply/*; do
+		[ "$(cat "$d/type" 2>/dev/null)" = Battery ] && continue
+		[ "$(cat "$d/online" 2>/dev/null)" = 1 ] && { echo "${d##*/}"; return 0; }
+	done
+	return 1
+}
+# the charger's driver (max77705, built in) has read the cable by now; a second chance after 1 s all the same
+n=$(online) || { sleep 1; n=$(online); } || { kmsg "powered off last, no charger online: VibeOS"; exit 0; }
+ln -sf /usr/lib/systemd/system/starlte-charger.target "$EARLY/default.target"
+kmsg "powered off last and $n online: the charging screen (starlte-charger.target)"

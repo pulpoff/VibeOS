@@ -1518,12 +1518,21 @@ starlte)
 	for t in reboot poweroff; do
 		install -D -m 644 "$S9/starlte-shutdown-job-timeout.conf" "$P/usr/lib/systemd/system/$t.target.d/60-job-timeout.conf"
 	done
+	# the charging screen (0.3.2): a power-off is marked, and the boot S-Boot then starts by itself with a charger in is
+	# starlte-charger.target (the level, Power held 1 s to start VibeOS, a power-off when the charger is unplugged),
+	# not VibeOS; U-Boot passes on none of S-Boot's arguments, so its androidboot.mode=charger can't say so
+	install -D -m 755 "$S9/starlte-charger" "$P/usr/libexec/vibeos/starlte-charger"
+	install -D -m 755 "$S9/starlte-charger-generator" "$P/usr/lib/systemd/system-generators/starlte-charger"
+	for u in starlte-charger.target starlte-charger.service starlte-poweroff-mark.service starlte-poweroff-unmark.service; do
+		install -D -m 644 "$S9/$u" "$P/usr/lib/systemd/system/$u"
+	done
 	identity starlte "Galaxy S9" Samsung "Galaxy S9"
 	sleepd s9-sleepd
 	gnss starlte "$P/etc/s9-sleepd.conf"	# none: the S9's GNSS hears no satellites yet
 	video h264,hevc,vp9,vp8		# MFC v12: bit-exact with GStreamer's v4l2 decoders (4i7); the Browser's list later
 	enable starlte-firmware.service starlte-wifi-probe.service starlte-shub-firmware.service starlte-reached.service \
-		vibeos-bt-addr-efs.service s9-modem.service s9-cpd.service s9-sleepd.service
+		vibeos-bt-addr-efs.service s9-modem.service s9-cpd.service s9-sleepd.service \
+		starlte-poweroff-mark.service starlte-poweroff-unmark.service
 	mask console-setup.service keyboard-setup.service exim4.service lm-sensors.service systemd-binfmt.service \
 		proc-sys-fs-binfmt_misc.automount proc-sys-fs-binfmt_misc.mount
 	# the Mali-G72 at its top step, the A55s at 1248 MHz and the M3s at 1469 MHz while touched, and 200 ms after
