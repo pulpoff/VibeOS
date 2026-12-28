@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-info\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-17 22:09+0100\n"
+"POT-Creation-Date: 2026-12-28 10:40+0100\n"
 "PO-Revision-Date: 2026-12-17 21:36+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: Dutch\n"
@@ -273,14 +273,6 @@ msgstr "Kernelversie"
 #: src/info-tab-device.c
 msgid "GTK version"
 msgstr "GTK-versie"
-
-#: src/info-tab-device.c
-msgid "OpenGL ES"
-msgstr "OpenGL ES"
-
-#: src/info-tab-device.c
-msgid "OpenGL"
-msgstr "OpenGL"
 
 #. TRANSLATORS: whether the user can act as root (sudo): the original's "Root access"
 #: src/info-tab-device.c
@@ -732,7 +724,7 @@ msgstr "GPU"
 msgid "GPU vendor"
 msgstr "GPU-fabrikant"
 
-#. TRANSLATORS: the GPU and its highest clock: "Mali-G76 (Panfrost) @ 702 MHz"
+#. TRANSLATORS: the GPU and its highest clock: "Mali-G76 MP12 @ 702 MHz"
 #: src/info-tabs.c
 #, c-format
 msgid "%s @ %s"
@@ -941,7 +933,6 @@ msgstr ""
 "Info leest wat het toont rechtstreeks uit het systeem; er verlaat niets het "
 "apparaat, tenzij je een rapport deelt."
 
-#. the report shared at once (where the original has its online validation), and the menu
 #: src/info-window.c
 msgid "Share report"
 msgstr "Rapport delen"
@@ -974,6 +965,8 @@ msgstr ""
 msgid "About Info"
 msgstr "Over Info"
 
+#. the menu (Share report is in it and on the About tab): libvibeos's ⋮, as large and in the same place as in the
+#. * other apps
 #: src/info-window.c
 msgid "More options"
 msgstr "Meer opties"

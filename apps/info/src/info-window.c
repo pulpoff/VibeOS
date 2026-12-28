@@ -49,7 +49,6 @@ struct _Win {
   InfoBus      *bus;
   VibeosLayout *layout;
   guint         timer, interval;
-  gboolean      gl_read;
 };
 
 static const VibeosAboutSection about_credits[] = {
@@ -348,32 +347,6 @@ share_report (gpointer data)
                                             G_DBUS_CALL_FLAGS_NONE, -1, fds, NULL, on_composed, win);
 }
 
-/* the GPU's names from OpenGL: asked for once, when they are first to be shown, as making a GL context can take a
- * moment (on a computer without a GPU of its own, seconds) */
-static void
-read_gl (Win *win)
-{
-  if (!win->prefs.gpu || win->gl_read)
-    return;
-  info_env_read_gl (&win->env, gtk_widget_get_display (win->window));
-  win->gl_read = TRUE;
-  win->pages[INFO_TAB_SOC].filled = win->pages[INFO_TAB_SYSTEM].filled = FALSE;
-}
-
-static gboolean
-on_gl_idle (gpointer data)
-{
-  Win *win = g_object_get_data (G_OBJECT (data), "info-win");
-
-  if (win && !win->gl_read && win->prefs.gpu)
-    {
-      read_gl (win);
-      if (win->current == INFO_TAB_SOC || win->current == INFO_TAB_SYSTEM)
-        refresh (win);
-    }
-  return G_SOURCE_REMOVE;
-}
-
 /* ---- Settings ------------------------------------------------------------------------------------------------- */
 
 static void
@@ -384,7 +357,6 @@ prefs_changed (Win *win)
 
   if (!info_prefs_save (&win->prefs, path, &error))
     g_warning ("Could not keep the settings: %s", error->message);
-  read_gl (win);
   for (int i = 0; i < INFO_N_TABS; i++)
     win->pages[i].filled = FALSE;
   refresh (win);
@@ -662,8 +634,6 @@ on_tab_selected (GtkWidget *widget, int index, Win *win)
 static void
 on_shown (Win *win)
 {
-  if (!win->gl_read && gtk_widget_get_mapped (win->window))
-    g_idle_add_full (G_PRIORITY_LOW, on_gl_idle, g_object_ref (win->window), g_object_unref);
   update_activity (win);
   if (visible (win))
     refresh (win);
@@ -822,7 +792,7 @@ info_window_new (GtkApplication *app)
   vibeos_window_set_content (GTK_WINDOW (window), content);
   add_back_keys (win);
 
-  /* the first tab now, the GPU's names from OpenGL once the window shows */
+  /* the first tab now */
   g_signal_connect_swapped (win->layout, "changed", G_CALLBACK (update_layout), win);
   g_signal_connect_swapped (window, "notify::suspended", G_CALLBACK (on_shown), win);
   g_signal_connect_swapped (window, "map", G_CALLBACK (on_shown), win);

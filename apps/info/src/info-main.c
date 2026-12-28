@@ -49,7 +49,7 @@ on_activate (GApplication *app, gpointer data)
   gtk_window_present (window);
 }
 
-/* --report: the report on standard output, without a window (and so without OpenGL's names or the system bus) */
+/* --report: the report on standard output, without a window (and so without the monitor or the system bus) */
 static int
 on_local_options (GApplication *app, GVariantDict *options, gpointer data)
 {

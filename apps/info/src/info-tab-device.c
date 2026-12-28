@@ -1,6 +1,6 @@
 /* The Device and System tabs (info-tabs.h): what the device is (its device tree's model and compatibles on a phone,
  * DMI on a computer), its screen (the monitor the window is on), memory and storage; then VibeOS, Debian, the
- * kernel, the firmware, OpenGL, administrator access and the uptime. */
+ * kernel, the firmware, GTK, administrator access and the uptime. */
 #include "info-format.h"
 #include "info-socdb.h"
 #include "info-sysfs.h"
@@ -306,25 +306,6 @@ firmware (void)
   return g_strdup (out->str);
 }
 
-/* "OpenGL ES 3.2 Mesa 25.0.4" -> "3.2 (Mesa 25.0.4)"; "4.6 (Compatibility Profile) Mesa 25.0.4" -> "4.6 (Mesa 25.0.4)" */
-static char *
-gl_version (const char *version)
-{
-  const char *p = version;
-  const char *mesa;
-  g_autofree char *number = NULL;
-
-  if (!version)
-    return NULL;
-  if (g_str_has_prefix (p, "OpenGL ES "))
-    p += 10;
-  number = g_strndup (p, strcspn (p, " "));
-  mesa = strstr (p, "Mesa ");
-  if (mesa)
-    return g_strdup_printf ("%s (%s)", number, mesa);
-  return g_steal_pointer (&number);
-}
-
 static char *
 admin_access (void)
 {
@@ -382,8 +363,6 @@ info_tab_system (InfoState *state, const InfoPrefs *prefs, const InfoEnv *env)
   info_table_take (t, INFO_ITEM_ROW, "kernel", _("Kernel version"),
                    release ? (version ? g_strdup_printf ("%s\n%s", release, version) : g_strdup (release)) : NULL);
   info_table_add (t, INFO_ITEM_ROW, "gtk", _("GTK version"), env->gtk_version);
-  info_table_take (t, INFO_ITEM_ROW, "gl", env->gl_version && env->gl_es ? _("OpenGL ES") : _("OpenGL"),
-                   gl_version (env->gl_version));
   /* TRANSLATORS: whether the user can act as root (sudo): the original's "Root access" */
   info_table_take (t, INFO_ITEM_ROW, "admin", _("Administrator access"), admin_access ());
   info_table_take (t, INFO_ITEM_ROW, "uptime", _("System uptime"),
