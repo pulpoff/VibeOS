@@ -201,7 +201,7 @@ the full list for each, with the kernel it runs.
 | **Xiaomi Pad 5** (`nabu`) | The 120 Hz display, Wi-Fi, four speakers, both cameras, hardware H.264 video | No sleep yet; charging is slow (about 8 W); camera colours not tuned |
 | **OnePlus 6T** (`fajita`) | A contributor runs it every day on their own builds: calls with VoLTE, data, Wi-Fi, Bluetooth, cameras, sleep ([its state](image/nura/fajita-mainline.md)) | No zip from us yet |
 | **POCO F1** (`beryllium`) | Runs VibeOS every day | Its list and a zip are still to come |
-| **Samsung Galaxy S9** (`starlte`, Exynos, SM-G960F) | Bring-up, a test zip: the display, Wi-Fi, both cameras, the sensors, charging; the modem gets onto LTE | No sound in calls, texts or GPS yet; mobile data and deep sleep in testing; the always-on display shows a black screen |
+| **Samsung Galaxy S9** (`starlte`, Exynos, SM-G960F) | Bring-up, a test zip: the display, Night Light, Wi-Fi, both cameras, the sensors, charging (a charging screen when powered off with the charger in); the modem gets onto LTE | No sound in calls, texts or GPS yet; mobile data and deep sleep in testing; display artefacts while scrolling are still being worked on; the always-on display shows a black screen |
 
 **Any Mobian device:** VibeOS uses the stock services and no device checks, so where Mobian runs well, VibeOS can
 too ([install with apt](docs/building.md#install-with-apt)).
