@@ -34,3 +34,8 @@ export function wholeFrames(owner, on) {
         removeFlags(0, FLAG, 0);
     }
 }
+
+// The panel's refresh rate, Hz (GNOME's Monitor has none); 60 with no view yet
+export function refreshRate() {
+    return global.stage.peek_stage_views()[0]?.get_refresh_rate() || 60;
+}
