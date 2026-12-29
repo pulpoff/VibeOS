@@ -9,6 +9,10 @@
 //   plugged   power.js: a panel with a low power mode (the S10e's) shows the AOD on its battery as before, whatever the
 //             charger does; one without (the S20's) only on a charger: black after a start on the battery, the AOD
 //             at a plug while asleep, black at an unplug, a plug during the sleep's fade, a tablet's wake floor
+//   brightness vibeos.Shell Brightness, the shell's slider, which Settings' slider follows (mutter's Backlight
+//             property misses the shade, auto and the keys: the Galaxy S9, 12-28): -1 with no slider; a move
+//             announced at once, an ease's at most every 200 ms and the level it stops at always; nothing for a value
+//             set again; a slider made again followed, one dropped -1; Agent's Set announced; none after the service
 //   motion    a slide of the keys (keyboard/motion.js) goes out as vibeos.Shell's KeyboardMotion, its values kept
 //   claim     HandleKeyboard: an app's claim of the keys (keyboard/claims.js) is told to the keyboard, made and ended
 //             once each, given back with false, and ends when its caller leaves the bus
@@ -23,6 +27,7 @@ import {Aod, Panel} from './a/aod.js';
 import {Power, State} from './p/power.js';
 import {Power as TabletPower} from './q/power.js';
 import {Service} from './p/service.js';
+import {Slider, brightnessManager} from './p/main.js';
 import {KeyboardMotion} from './p/keyboard/motion.js';
 import {keyboardClaimed} from './p/keyboard/claims.js';
 import {claimsChanged} from './p/keyboard/keyboard.js';
@@ -457,10 +462,114 @@ async function plugged() {
         tablet.did.includes('outputs on') && tablet.did.includes('shown'), tablet.did.join(', '));
 }
 
+// --- vibeos.Shell Brightness
+
+// The shell's slider as Settings' slider follows it. Mutter's Backlight property says only what the backlight was at
+// the last monitor change or at its own SetBacklight: a start at 1000 of 1000 left it saying 1000 while the shade went
+// down to 187, and Settings showed its slider at the end (the Galaxy S9, 12-28).
+async function brightness() {
+    // (GNOME Shell's, from its environment.js: Brightness's setter takes it)
+    Math.clamp ??= (x, lower, upper) => Math.min(Math.max(x, lower), upper);
+    globalThis.global ??= {display: {focus_window: null, connectObject() {}, disconnectObject() {}}};
+    brightnessManager.globalScale = null;
+    const service = new Service(null);
+    const client = Gio.DBusConnection.new_for_address_sync(GLib.getenv('DBUS_SESSION_BUS_ADDRESS'),
+        Gio.DBusConnectionFlags.AUTHENTICATION_CLIENT | Gio.DBusConnectionFlags.MESSAGE_BUS_CONNECTION, null, null);
+    let announced = [];
+    client.signal_subscribe('vibeos.Shell', 'org.freedesktop.DBus.Properties', 'PropertiesChanged', '/vibeos/Shell',
+        null, Gio.DBusSignalFlags.NONE, (_c, _sender, _path, _iface, _signal, params) => {
+            const [iface, changed] = params.deepUnpack();
+            if (iface === 'vibeos.Shell' && 'Brightness' in changed)
+                announced.push(changed.Brightness.deepUnpack());
+        });
+    const props = (method, args) => client.call('vibeos.Shell', '/vibeos/Shell', 'org.freedesktop.DBus.Properties',
+        method, args, null, Gio.DBusCallFlags.NO_AUTO_START, 2000, null);
+    const get = async () => (await props('Get', new GLib.Variant('(ss)', ['vibeos.Shell', 'Brightness'])))
+        .deepUnpack()[0].deepUnpack();
+    for (let i = 0; i < 50; i++) {
+        const [owned] = (await client.call('org.freedesktop.DBus', '/org/freedesktop/DBus', 'org.freedesktop.DBus',
+            'NameHasOwner', new GLib.Variant('(s)', ['vibeos.Shell']), null, Gio.DBusCallFlags.NONE, -1, null))
+            .deepUnpack();
+        if (owned)
+            break;
+        await wait(20);
+    }
+    const said = () => JSON.stringify(announced);
+
+    check('brightness: no slider (no backlight the shell drives): -1', await get() === -1, `${await get()}`);
+    check('brightness: nothing announced at the start', announced.length === 0, said());
+    // the shell makes its slider with the first backlight (BrightnessManager._monitorsChanged, then 'changed')
+    const slider = new Slider(1);
+    brightnessManager.globalScale = slider;
+    brightnessManager.emit('changed');
+    await wait(50);
+    check('brightness: the slider made: its level, announced', await get() === 1 && said() === '[1]', said());
+    await wait(250);
+    // the shade's slider moved by a finger: the level announced at once
+    announced = [];
+    slider.value = 0.404;
+    await wait(50);
+    check('brightness: the shade\'s slider moved: announced at once', said() === '[0.404]' &&
+        await get() === 0.404, said());
+    await wait(250);
+    // an ease of auto's: a step every 10 ms for 200 ms. The first announced at once, then at most every 200 ms, and
+    // the level it stops at always
+    announced = [];
+    for (let i = 1; i <= 20; i++) {
+        slider.value = 0.404 - i * 0.01;
+        await wait(10);
+    }
+    await wait(450);
+    const last = announced[announced.length - 1];
+    check('brightness: an ease: a few announced, not each step', announced.length >= 2 && announced.length <= 3,
+        said());
+    check('brightness: an ease: where it stopped announced', Math.abs(last - 0.204) < 1e-9 &&
+        Math.abs(await get() - 0.204) < 1e-9, said());
+    // the slider notifying a value it already had (the shell's sync sets it again): nothing announced
+    announced = [];
+    slider.emit('notify::value');
+    await wait(250);
+    check('brightness: the same level again: nothing announced', announced.length === 0, said());
+    // Agent's Set (vibe: "brightness to 70 percent"): the slider moved, and the move announced like any other
+    await props('Set', new GLib.Variant('(ssv)', ['vibeos.Shell', 'Brightness', new GLib.Variant('d', 0.7)]));
+    await wait(50);
+    check('brightness: Agent\'s Set: the slider moved, announced', slider.value === 0.7 && said() === '[0.7]', said());
+    await wait(250);
+    // a monitor change: the shell's slider dropped with the last backlight, then made again
+    announced = [];
+    brightnessManager.globalScale = null;
+    brightnessManager.emit('changed');
+    await wait(250);
+    slider.value = 0.3;
+    await wait(250);
+    check('brightness: the slider dropped: -1, and the old one no more followed', said() === '[-1]' &&
+        await get() === -1 && slider.handlerCount === 0, said());
+    announced = [];
+    const again = new Slider(0.5);
+    brightnessManager.globalScale = again;
+    brightnessManager.emit('changed');
+    await wait(250);
+    again.value = 0.6;
+    await wait(50);
+    check('brightness: a slider made again: followed', said() === '[0.5,0.6]' && await get() === 0.6, said());
+    await wait(250);
+    // the service gone: nothing of it left on the shell's objects, and nothing announced
+    announced = [];
+    service.destroy();
+    again.value = 0.1;
+    await wait(250);
+    check('brightness: the service gone: no handler of its left', brightnessManager.handlerCount === 0 &&
+        again.handlerCount === 0, `${brightnessManager.handlerCount} ${again.handlerCount}`);
+    check('brightness: the service gone: nothing announced', announced.length === 0, said());
+    brightnessManager.globalScale = null;
+    client.close_sync(null);
+}
+
 const loop = new GLib.MainLoop(null, false);
 (async () => {
     await panels();
     await showing();
+    await brightness();
     await plugged();
 })().catch(e => {
     failed++;

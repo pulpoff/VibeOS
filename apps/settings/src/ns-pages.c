@@ -1,6 +1,7 @@
 /* VibeOS Settings' own pages (see ns-pages.h): the hubs and the small pages. The bigger ones have files of their own
  * (ns-net.c, ns-bt.c, ns-sound.c, ns-apps.c, ns-shell.c, ns-privacy.c, ns-system.c). Nothing here blocks: D-Bus
  * answers fill the page when they come. */
+#include "ns-brightness.h"
 #include "ns-caps.h"
 #include "ns-charge.h"
 #include "ns-datausage.h"
@@ -583,107 +584,49 @@ night_row (GtkWidget *g, GSettings *color, GSettings *iface)
   night_row_changed (color, NULL, r);
 }
 
-/* ---- Brightness: the backlight as the compositor has it ----
+/* ---- Brightness: the shade's level, set through the compositor ----
  *
- * Mutter owns the backlight: its DisplayConfig lists it (the Backlight property: a serial, then each panel's
- * connector, min, max and value) and sets it (SetBacklight), and the shell's brightness slider goes through the
- * same object. Writing /sys behind mutter's back would leave the shell's slider and its saved level behind.
- *
- * The slider stands where the shell's does: VibeOS's brightness.js maps its slider to the backlight on the
- * power GAMMA (1.9), so that the levels comfortable indoors are not all in the first fifth. The two must agree, or
- * one slider would jump when the other moves. Adaptive brightness (brightness.js too) keeps a level set here as
- * its offset from the light's level. */
-
-#define BRIGHTNESS_GAMMA 1.9
+ * ns-brightness.h has what the slider shows and how it sets the backlight: the shell's slider as it announces it
+ * (mutter's Backlight property misses the shade, auto brightness and the keys), set through mutter's SetBacklight. */
 
 typedef struct {
-  GDBusProxy *config;           /* org.gnome.Mutter.DisplayConfig */
-  GtkWidget  *row, *scale;
-  guint       serial;           /* the Backlight property's, which SetBacklight must name */
-  char       *connector;
-  int         min, max;
-  gboolean    syncing;          /* the slider is being moved to the backlight, not by a finger */
+  NsBrightness *brightness;
+  GtkWidget    *row, *scale;
+  gboolean      syncing;        /* the slider is being moved to the level, not by a finger */
 } Brightness;
 
 static void
 brightness_free (Brightness *b)
 {
-  if (b->config)
-    g_signal_handlers_disconnect_by_data (b->config, b);
-  g_clear_object (&b->config);
-  g_free (b->connector);
+  g_clear_pointer (&b->brightness, ns_brightness_free);
   g_free (b);
 }
 
-/* the first panel mutter lists that is on: its connector, range and level, the slider moved to it */
+/* the row shown once mutter lists a panel that is on, the slider moved to the level */
 static void
-brightness_read (Brightness *b)
+brightness_changed (NsBrightness *brightness, gpointer data)
 {
-  /* the page went while mutter was being asked: nothing to show it in */
+  Brightness *b = data;
+  /* the page went: nothing to show it in */
   if (!gtk_widget_get_parent (b->row))
     return;
-  g_autoptr (GVariant) v = g_dbus_proxy_get_cached_property (b->config, "Backlight");
-  gboolean found = FALSE;
-  int value = 0;
-  if (v && g_variant_is_of_type (v, G_VARIANT_TYPE ("(uaa{sv})"))) {
-    g_autoptr (GVariant) monitors = NULL;
-    g_variant_get (v, "(u@aa{sv})", &b->serial, &monitors);
-    for (gsize i = 0; i < g_variant_n_children (monitors) && !found; i++) {
-      g_autoptr (GVariant) m = g_variant_get_child_value (monitors, i);
-      const char *connector;
-      gboolean active = TRUE;
-      g_variant_lookup (m, "active", "b", &active);
-      if (!active || !g_variant_lookup (m, "connector", "&s", &connector) || !g_variant_lookup (m, "min", "i", &b->min)
-          || !g_variant_lookup (m, "max", "i", &b->max) || !g_variant_lookup (m, "value", "i", &value)
-          || b->max <= b->min)
-        continue;
-      g_free (b->connector);
-      b->connector = g_strdup (connector);
-      found = TRUE;
-    }
-  }
+  gboolean found = ns_brightness_found (brightness);
   gtk_widget_set_visible (b->row, found);
   if (found)
     ns_group_set_visible (gtk_widget_get_parent (b->row), TRUE);
   /* not while a finger is on it */
   if (!found || gtk_widget_get_state_flags (b->scale) & GTK_STATE_FLAG_ACTIVE)
     return;
-  double level = CLAMP ((double) (value - b->min) / (b->max - b->min), 0, 1);
   b->syncing = TRUE;
-  gtk_range_set_value (GTK_RANGE (b->scale), 100 * pow (level, 1 / BRIGHTNESS_GAMMA));
+  gtk_range_set_value (GTK_RANGE (b->scale), 100 * ns_brightness_level (brightness));
   b->syncing = FALSE;
 }
 
 static void
 brightness_moved (GtkRange *r, Brightness *b)
 {
-  if (b->syncing || !b->connector)
-    return;
-  double level = pow (gtk_range_get_value (r) / 100, BRIGHTNESS_GAMMA);
-  int value = (int) lround (b->min + (b->max - b->min) * level);
-  /* a backlight whose range starts at 0 would go dark at the slider's start: the darkest step is 1 */
-  value = MAX (value, MAX (b->min, 1));
-  g_dbus_proxy_call (b->config, "SetBacklight", g_variant_new ("(usi)", b->serial, b->connector, value),
-                     G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
-}
-
-static void
-brightness_changed (GDBusProxy *config, GVariant *changed, GStrv invalidated, Brightness *b)
-{
-  if (g_variant_lookup_value (changed, "Backlight", NULL))
-    brightness_read (b);
-}
-
-static void
-brightness_proxy (GObject *src, GAsyncResult *res, gpointer row)
-{
-  Brightness *b = g_object_get_data (row, "ns-brightness");
-  b->config = g_dbus_proxy_new_for_bus_finish (res, NULL);
-  if (b->config) {
-    g_signal_connect (b->config, "g-properties-changed", G_CALLBACK (brightness_changed), b);
-    brightness_read (b);
-  }
-  g_object_unref (row);
+  if (!b->syncing)
+    ns_brightness_set_level (b->brightness, gtk_range_get_value (r) / 100);
 }
 
 /* the slider's row, hidden until mutter lists a backlight */
@@ -695,9 +638,7 @@ brightness_row (GtkWidget *g)
   gtk_widget_set_visible (b->row, FALSE);
   g_object_set_data_full (G_OBJECT (b->row), "ns-brightness", b, (GDestroyNotify) brightness_free);
   g_signal_connect (b->scale, "value-changed", G_CALLBACK (brightness_moved), b);
-  g_dbus_proxy_new_for_bus (G_BUS_TYPE_SESSION, G_DBUS_PROXY_FLAGS_DO_NOT_CONNECT_SIGNALS, NULL,
-                            "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
-                            "org.gnome.Mutter.DisplayConfig", NULL, brightness_proxy, g_object_ref (b->row));
+  b->brightness = ns_brightness_new (brightness_changed, b);
 }
 
 /* Adaptive brightness is gnome-settings-daemon's ambient-enabled key, which brightness.js reads; it needs a light
