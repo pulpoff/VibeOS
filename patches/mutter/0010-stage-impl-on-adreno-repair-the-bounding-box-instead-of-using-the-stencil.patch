@@ -1,0 +1,76 @@
+From: pulpoff <40654959+pulpoff@users.noreply.github.com>
+Subject: [PATCH] stage-impl: On Adreno, repair the bounding box instead of using
+ the stencil
+
+A redraw of several rectangles is clipped with the stencil buffer. With
+that freedreno renders in tiles, and each tile of the clip's bounding box
+reads the colours back and writes them out again.
+
+Paint the bounding box with a scissor there. All of it is painted, from
+the background up, so what lies between the rectangles comes out as it
+was. The damage history and the damage given to KMS keep the rectangles.
+Other GPUs keep the stencil: Mali's driver renders the bounding box in
+tiles either way.
+
+GPU time of one partial redraw on an Adreno 618 at 800 MHz (POCO X3 NFC,
+1080x2400, one opaque layer, a window surface as mutter's: XRGB2101010
+with UBWC, swapped), measured with a GL test that clips both ways:
+
+  a page but for a 60 px strip          4.29 ms -> 0.97 ms
+  three rectangles, 1/4 of the screen   1.86 ms -> 0.48 ms
+  two small ones in opposite corners    1.94 ms -> 0.85 ms
+
+A hidden mutter under a scrolling GTK 4 page, its region boxed the same
+way by a preloaded library: 704-713 -> 167 million GPU cycles.
+
+For mutter-mobile 51.1.mobile.22 with 0001-0009.
+---
+--- a/src/backends/meta-stage-impl.c
++++ b/src/backends/meta-stage-impl.c
+@@ -491,6 +491,24 @@ should_use_clipped_redraw (gboolean              is_full_redraw,
+   return is_warmed_up && can_use_clipped_redraw;
+ }
+ 
++/* A clip of several rectangles is made with the stencil buffer. Adreno's driver
++ * then draws in tiles: for every tile of the clip's bounding box the colours
++ * are read back first and written out again. However small the rectangles are,
++ * that alone takes about as much GPU time as painting two layers all over the
++ * bounding box, which needs no more than a scissor.
++ *
++ * Not for other GPUs: Mali's driver renders the bounding box in tiles either
++ * way, so the stencil adds little there, and a GPU that doesn't draw in tiles
++ * is better off with fewer pixels.
++ */
++static gboolean
++is_region_clip_expensive (CoglContext *context)
++{
++  CoglDriver *driver = cogl_context_get_driver (context);
++
++  return g_strcmp0 (cogl_driver_get_vendor (driver), "freedreno") == 0;
++}
++
+ static void
+ meta_stage_impl_redraw_view_primary (MetaStageImpl    *stage_impl,
+                                      ClutterStageView *stage_view,
+@@ -652,6 +670,21 @@ meta_stage_impl_redraw_view_primary (MetaStageImpl    *stage_impl,
+       clutter_damage_history_step (damage_history);
+     }
+ 
++  if (use_clipped_redraw &&
++      mtk_region_num_rectangles (fb_clip_region) > 1 &&
++      is_region_clip_expensive (context))
++    {
++      MtkRectangle extents = mtk_region_get_extents (fb_clip_region);
++
++      /* This must come before redraw_clip is made from fb_clip_region: then
++       * all of the bounding box is painted, from the background up, and what
++       * lies between the rectangles comes out as it was. The damage history
++       * and swap_region (which may share the old region) keep the rectangles.
++       */
++      mtk_region_unref (fb_clip_region);
++      fb_clip_region = mtk_region_create_rectangle (&extents);
++    }
++
+   if (use_clipped_redraw)
+     {
+       /* Regenerate redraw_clip because:
