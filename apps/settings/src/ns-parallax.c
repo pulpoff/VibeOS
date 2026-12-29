@@ -23,8 +23,9 @@ static char *
 thumb_cache (const char *dir)
 {
   g_autofree char *sum = g_compute_checksum_for_string (G_CHECKSUM_MD5, dir, -1);
-  /* the preview's size is in the name: a file made at another size is not read as this one */
-  g_autofree char *name = g_strdup_printf ("parallax-%s-%dx%d.png", sum, THUMB_W, THUMB_H);
+  /* the preview's size and format are in the name: a file made at another size, or with an alpha channel as they once
+   * were, is not read as this one */
+  g_autofree char *name = g_strdup_printf ("parallax-%s-%dx%d-rgb.png", sum, THUMB_W, THUMB_H);
   return g_build_filename (g_get_user_cache_dir (), "vibeos-settings", name, NULL);
 }
 
@@ -45,6 +46,16 @@ cover (const char *path, GdkPixbuf *out)
   return TRUE;
 }
 
+/* a preview to draw on, black. It has no alpha channel: GTK blends a texture that has one, opaque or not, and that
+ * costs the page a fifth of its GPU time */
+static GdkPixbuf *
+preview_new (void)
+{
+  GdkPixbuf *pb = gdk_pixbuf_new (GDK_COLORSPACE_RGB, FALSE, 8, THUMB_W, THUMB_H);
+  gdk_pixbuf_fill (pb, 0x000000ff);
+  return pb;
+}
+
 /* the layers in parallax.json order, each scaled to cover the preview, centred */
 static GdkPixbuf *
 compose (const char *dir)
@@ -55,8 +66,7 @@ compose (const char *dir)
     return NULL;
   JsonObject *o = json_node_get_object (json_parser_get_root (p));
   JsonArray *layers = json_object_has_member (o, "layers") ? json_object_get_array_member (o, "layers") : NULL;
-  GdkPixbuf *out = gdk_pixbuf_new (GDK_COLORSPACE_RGB, TRUE, 8, THUMB_W, THUMB_H);
-  gdk_pixbuf_fill (out, 0x000000ff);
+  GdkPixbuf *out = preview_new ();
   for (guint i = 0; layers && i < json_array_get_length (layers); i++) {
     JsonObject *l = json_array_get_object_element (layers, i);
     const char *file = l ? json_object_get_string_member_with_default (l, "file", NULL) : NULL;
@@ -78,8 +88,7 @@ thumb_thread (GTask *task, gpointer src, gpointer data, GCancellable *cancel)
   /* the set's own preview cut to the card's shape, as the layers are: a preview.jpg of another shape made its card
    * taller or shorter than the rest */
   if (g_file_test (preview, G_FILE_TEST_EXISTS)) {
-    pb = gdk_pixbuf_new (GDK_COLORSPACE_RGB, TRUE, 8, THUMB_W, THUMB_H);
-    gdk_pixbuf_fill (pb, 0x000000ff);
+    pb = preview_new ();
     if (!cover (preview, pb))
       g_clear_object (&pb);
   }
