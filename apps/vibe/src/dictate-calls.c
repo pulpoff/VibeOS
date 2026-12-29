@@ -128,16 +128,6 @@ announcement_in (const char *language)
   return a;
 }
 
-char *
-dictate_calls_announcement (const char *language, const char *who, gboolean withheld)
-{
-  const Announcement *a = announcement_in (language);
-
-  if (who && *who)
-    return g_strdup_printf (a->named, who);
-  return g_strdup (withheld ? a->withheld : a->unknown);
-}
-
 /* a11y-r3 item 11: a call that rang and was not answered nor declined, said in Vision help */
 static const Announcement MISSED[] = {
   { "en", "Missed call from %s.", "Missed call from a number not in your contacts.",

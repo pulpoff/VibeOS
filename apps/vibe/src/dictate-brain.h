@@ -60,6 +60,9 @@ typedef struct {
 } DictateBrainCall;
 
 void          dictate_brain_call_free   (DictateBrainCall *call);
+/* a server of the user's own reads the conversation so far and the tools ahead of the next question; waits for it
+ * (dictate_remote_read_ahead ()). Any other model: nothing */
+void          dictate_brain_read_ahead  (DictateBrain *self, const char *tools, GCancellable *cancellable);
 /* whether the model can be given tools: a server's can, the one on the phone cannot */
 gboolean      dictate_brain_has_tools   (DictateBrain *self);
 /* one step of the model's turn: `text` is the user's (NULL: the turn goes on after the tools' results), `tools`

@@ -4,6 +4,7 @@
  * language (a page of its own, dictate-language-page.h); speaking the replies; announcing calls; a double press of the
  * power button opening Vibe (the shell's vibeos.Shell power-double-press-app, where it is installed); then a row for
  * each sub-page, with a line saying how it is set now:
+ * - Chat model (dictate-chat-page.h): whose model Vibe chats with, and a test of the connection;
  * - Voice and sounds (dictate-speech-page.h): speech rate, voice, answers, listening again, sounds and vibration;
  * - Privacy: private mode, quiet hours and calls in them, sending after 3 seconds (outward-confirm), where what Vibe
  *   reads goes, and Voice match (dictate-voicematch-page.h) where it can be had;

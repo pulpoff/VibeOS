@@ -155,6 +155,7 @@ struct _DictateTalk {
   gboolean locked;              /* the phone was locked at the last turn: read on each (phone_locked ()) */
   int locked_as;                /* agent-eval's: -1 reads it (dictate-lock.h); else the phone is taken as this */
   gboolean disposed;
+  GCancellable *closing;        /* cancelled when Vibe closes: what goes on without a turn (read_ahead ()) stops */
   /* the brain's thread's */
   DictateBrain *brain;
   char *brain_path;
@@ -164,6 +165,7 @@ struct _DictateTalk {
   char *access;                 /* what the conversation was told Agent can use */
   char *answers_in;             /* and the language it was told to answer in */
   char *verbosity;              /* and how much to say */
+  char *notes;                  /* and the notes about the user it has */
   gboolean offline_told;        /* the user has been told that Agent works offline (since its last answer online) */
   /* the voice's thread's */
   DictateVoice *voice;
@@ -259,7 +261,7 @@ find_brain (DictateTalk *self)
 
   /* the user's own account, where vibe.conf names one (dictate-provider.h) */
   if (provider)
-    return g_strdup (dictate_provider_url (provider));
+    return dictate_provider_url (provider);
 
   if (dictate_brain_is_remote (chosen) || (*chosen && g_file_test (chosen, G_FILE_TEST_IS_REGULAR)))
     return g_steal_pointer (&chosen);
@@ -1700,6 +1702,95 @@ run_calls (DictateTalk *self, Job *job, Writing *w, GPtrArray *calls, guint *use
   return going && current (self, job->turn);
 }
 
+/* the model at `brain` is on a server of the user's own (ds4-server) */
+static gboolean
+own_server (const char *brain)
+{
+  const DictateProvider *provider = dictate_brain_is_remote (brain) ? dictate_provider_for_url (brain) : NULL;
+
+  return provider && provider->own;
+}
+
+/* what the model is told before the job's question: the system prompt, with what Vibe can use and the notes about the
+ * user, and the language to answer in; again only when something of it has changed */
+static void
+tell_model (DictateTalk *self, Job *job)
+{
+  g_autofree char *notes = NULL;
+
+  /* the notes about the user: not for another voice, a locked phone, or an answer others may hear */
+  if (job->memory && !job->locked && !job->private_speaker && voice_is_owner (job))
+    {
+      notes = dictate_memory_notes ();
+      /* a server of the user's own would read all of the conversation again for a new note: the conversation keeps the
+       * notes it began with, and the next one has the new ones. Forgotten, they go at once */
+      if (notes && !self->fresh && self->notes && own_server (job->brain))
+        g_set_str (&notes, self->notes);
+      if (notes)
+        {
+          g_autofree char *remembered = g_strdup_printf (REMEMBERED, notes);
+          char *access = g_strconcat (job->access ? job->access : "", remembered, NULL);
+
+          g_free (job->access);
+          job->access = access;
+        }
+    }
+  if (self->fresh || g_strcmp0 (job->access, self->access) != 0 || g_strcmp0 (job->language, self->answers_in) != 0
+      || g_strcmp0 (job->verbosity, self->verbosity) != 0)
+    {
+      g_autofree char *prompt = system_prompt (job->access, job->language, job->verbosity);
+
+      /* a switch in Agent's settings turned, the language or how much to say changed, since the last question: the
+       * conversation goes on, told the new list, the language to answer in and how much to say from now on */
+      if (self->fresh)
+        {
+          dictate_brain_reset (self->brain, prompt);
+          restore (self);
+        }
+      else
+        {
+          g_debug ("talk: what Agent can use, or the language, has changed");
+          dictate_brain_set_system (self->brain, prompt);
+        }
+      if (g_strcmp0 (job->language, self->answers_in) != 0)
+        g_message ("talk: answers in %s", speech_of (job->language)->code);
+      /* the language with every question too: a conversation begun in Ukrainian otherwise goes on in it after the
+       * user chose Russian, the system prompt's new language read as weaker than the turns before (owner, 12-17:
+       * "should follow the lang setting") */
+      {
+        g_autofree char *note = g_strdup_printf ("[Answer in %s.]", speech_of (job->language)->name);
+
+        dictate_brain_set_note (self->brain, note);
+      }
+      self->fresh = FALSE;
+      g_free (self->access), self->access = g_strdup (job->access);
+      g_free (self->answers_in), self->answers_in = g_strdup (job->language);
+      g_free (self->verbosity), self->verbosity = g_strdup (job->verbosity);
+      g_set_str (&self->notes, notes);
+    }
+}
+
+/* a server of the user's own reads what every question begins with now, while nobody waits for it: the prompt and the
+ * tools are ten thousand tokens, half a minute for an M1 Max. A question asked meanwhile waits for the rest of it, no
+ * longer than it would have. Not in private mode, where what the model is told depends on the headphones */
+static void
+read_ahead (DictateTalk *self, Job *job)
+{
+  g_autofree char *tools = NULL;
+
+  if (!own_server (job->brain) || job->private_mode
+      || !g_network_monitor_get_network_available (g_network_monitor_get_default ()))
+    return;
+  /* a question waits for this: with the Mac asleep, seconds and not a request's whole minute */
+  if (!dictate_remote_is_there (job->brain, self->closing))
+    return;
+  if (self->fresh && job->memory)
+    dictate_memory_catch_up (job->brain, self->closing);
+  tell_model (self, job);
+  tools = dictate_tools_definitions (job->areas, job->locked);
+  dictate_brain_read_ahead (self->brain, tools, self->closing);
+}
+
 static void
 answer (DictateTalk *self, Job *job)
 {
@@ -1741,52 +1832,7 @@ answer (DictateTalk *self, Job *job)
     goto out;
   /* Voice Match: whose voice it is, before the model is told anything */
   check_voice (job);
-  /* the notes about the user: not for another voice, a locked phone, or an answer others may hear */
-  if (job->memory && !job->locked && !job->private_speaker && voice_is_owner (job))
-    {
-      g_autofree char *notes = dictate_memory_notes ();
-
-      if (notes)
-        {
-          g_autofree char *remembered = g_strdup_printf (REMEMBERED, notes);
-          char *access = g_strconcat (job->access ? job->access : "", remembered, NULL);
-
-          g_free (job->access);
-          job->access = access;
-        }
-    }
-  if (self->fresh || g_strcmp0 (job->access, self->access) != 0 || g_strcmp0 (job->language, self->answers_in) != 0
-      || g_strcmp0 (job->verbosity, self->verbosity) != 0)
-    {
-      g_autofree char *prompt = system_prompt (job->access, job->language, job->verbosity);
-
-      /* a switch in Agent's settings turned, the language or how much to say changed, since the last question: the
-       * conversation goes on, told the new list, the language to answer in and how much to say from now on */
-      if (self->fresh)
-        {
-          dictate_brain_reset (self->brain, prompt);
-          restore (self);
-        }
-      else
-        {
-          g_debug ("talk: what Agent can use, or the language, has changed");
-          dictate_brain_set_system (self->brain, prompt);
-        }
-      if (g_strcmp0 (job->language, self->answers_in) != 0)
-        g_message ("talk: answers in %s", speech_of (job->language)->code);
-      /* the language with every question too: a conversation begun in Ukrainian otherwise goes on in it after the
-       * user chose Russian, the system prompt's new language read as weaker than the turns before (owner, 12-17:
-       * "should follow the lang setting") */
-      {
-        g_autofree char *note = g_strdup_printf ("[Answer in %s.]", speech_of (job->language)->name);
-
-        dictate_brain_set_note (self->brain, note);
-      }
-      self->fresh = FALSE;
-      g_free (self->access), self->access = g_strdup (job->access);
-      g_free (self->answers_in), self->answers_in = g_strdup (job->language);
-      g_free (self->verbosity), self->verbosity = g_strdup (job->verbosity);
-    }
+  tell_model (self, job);
   g_mutex_lock (&self->lock);
   g_set_object (&self->cancellable, cancellable);
   g_mutex_unlock (&self->lock);
@@ -2093,7 +2139,10 @@ brain_thread (gpointer data)
       int kind = job->kind;
 
       if (kind == JOB_PREPARE)
-        ensure_brain (self, job);
+        {
+          if (ensure_brain (self, job))
+            read_ahead (self, job);
+        }
       else if (kind == JOB_RESET)
         {
           self->fresh = TRUE, self->offline_told = FALSE;
@@ -2126,6 +2175,7 @@ brain_thread (gpointer data)
   g_clear_pointer (&self->access, g_free);
   g_clear_pointer (&self->answers_in, g_free);
   g_clear_pointer (&self->verbosity, g_free);
+  g_clear_pointer (&self->notes, g_free);
   return NULL;
 }
 
@@ -2170,6 +2220,8 @@ dictate_talk_needs_network (DictateTalk *self)
   return brain && dictate_brain_is_remote (brain);
 }
 
+static gboolean phone_locked (DictateTalk *self);
+
 void
 dictate_talk_prepare (DictateTalk *self, const char *language)
 {
@@ -2178,6 +2230,7 @@ dictate_talk_prepare (DictateTalk *self, const char *language)
 
   if (!job)
     return;
+  job->locked = phone_locked (self);
   g_async_queue_push (self->says, say_for (job, SAY_PREPARE, NULL));
   g_async_queue_push (self->jobs, job);
 }
@@ -2609,6 +2662,7 @@ dictate_talk_dispose (GObject *object)
     {
       self->disposed = TRUE;
       dictate_talk_stop (self);
+      g_cancellable_cancel (self->closing);
       g_async_queue_push (self->jobs, job_new (JOB_QUIT, 0, NULL, NULL));
       g_async_queue_push (self->says, job_new (SAY_QUIT, 0, NULL, NULL));
       g_thread_join (self->brain_thread);
@@ -2628,6 +2682,7 @@ dictate_talk_finalize (GObject *object)
   g_mutex_clear (&self->lock);
   g_main_context_unref (self->main);
   g_clear_object (&self->settings);
+  g_object_unref (self->closing);
   g_ptr_array_unref (self->proposals);
   g_free (self->language);
   g_ptr_array_unref (self->facts);
@@ -2709,6 +2764,7 @@ static void
 dictate_talk_init (DictateTalk *self)
 {
   g_mutex_init (&self->lock);
+  self->closing = g_cancellable_new ();
   self->speed = 1.0;
   self->speak = TRUE;
   self->locked_as = -1;

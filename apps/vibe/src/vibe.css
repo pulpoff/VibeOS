@@ -2,33 +2,9 @@
  * rules for what the apps share (the language and download dialogs, the notice) Vibe loads first. Text sizes are sp
  * and every other size dp (libvibeos converts them for Font size); Bold text draws each weight 300 heavier. */
 
-/* Agent's conversation: what the user said on the right, the reply on the left, as Messages has them */
+/* Vibe's conversation */
 .dictate-talk {
   padding: 0 0 8dp 0;
-}
-
-.dictate-bubble {
-  font-size: 16sp;
-  padding: 10dp 14dp;
-  border-radius: 20dp;
-}
-
-.dictate-bubble-mine {
-  background-color: @vibeos_secondary_container;
-  color: @vibeos_on_secondary_container;
-  border-bottom-right-radius: 6dp;
-}
-
-.dictate-bubble-reply {
-  background-color: @vibeos_surface_container_high;
-  color: @vibeos_on_surface;
-  border-bottom-left-radius: 6dp;
-}
-
-/* a tool at work, in the reply's bubble */
-.dictate-bubble-status {
-  font-style: italic;
-  color: @vibeos_on_surface_variant;
 }
 
 /* a proposed call or message: what exactly will happen, and the button that does it */
@@ -37,22 +13,6 @@
   color: @vibeos_on_surface;
   border-radius: 20dp;
   padding: 14dp 16dp 6dp 16dp;
-}
-
-.dictate-card-title {
-  font-size: 16sp;
-  font-weight: 500;
-}
-
-.dictate-card-line {
-  font-size: 14sp;
-  color: @vibeos_on_surface_variant;
-}
-
-.dictate-card-state {
-  font-size: 14sp;
-  padding: 8dp 4dp 10dp 4dp;
-  color: @vibeos_primary;
 }
 
 /* Vibe's Settings: rows on cards, on the colour the system's Settings pages have */
@@ -271,22 +231,9 @@
   background-color: @vibeos_on_surface_variant;
 }
 
-/* Settings: a row's action in the primary colour ("Get", "Re-record"), a row that deletes, and the note under the
-   languages */
-.dictate-row-action {
-  color: @vibeos_primary;
-  font-size: 14sp;
-  font-weight: 500;
-}
-
+/* Settings: a row that deletes */
 .dictate-row-danger .vibeos-list-row-title {
   color: @vibeos_error;
-}
-
-.dictate-settings-footer {
-  margin: 8dp 32dp 4dp;
-  font-size: 14sp;
-  color: @vibeos_on_surface_variant;
 }
 
 /* Settings › Voice match */
@@ -651,4 +598,42 @@ vibe-band .vibe-band-line2 {
 
 .dictate-stage-button-key .dictate-stage-button-line2 {
   font-size: 20sp;
+}
+
+/* Settings › Chat model: the one action that floats over the rows (dictate-chat-page.h), a capsule of tinted glass
+   with light on its upper edge, and the rows fading out behind it */
+.vibe-glass-foot {
+  padding: 32dp 24dp 24dp;
+  background-image: linear-gradient(to bottom, alpha(@vibeos_surface_container, 0),
+                                    alpha(@vibeos_surface_container, 0.9) 45%, @vibeos_surface_container);
+}
+
+.vibe-glass {
+  min-height: 56dp;
+  padding: 0 32dp;
+  border-radius: 28dp;
+  font-size: 16sp;
+  font-weight: 500;
+  color: @vibeos_on_primary_container;
+  background-color: alpha(@vibeos_primary_container, 0.92);
+  background-image: linear-gradient(to bottom, alpha(white, 0.16), alpha(white, 0) 55%);
+  box-shadow: inset 0 1dp 0 alpha(white, 0.32), inset 0 0 0 1dp alpha(white, 0.10),
+              0 6dp 20dp alpha(@vibeos_shadow, 0.28);
+}
+
+@media (prefers-contrast: more) {
+  .vibe-glass {
+    background-color: @vibeos_primary_container;
+    background-image: none;
+    box-shadow: inset 0 0 0 2dp @vibeos_on_primary_container;
+  }
+}
+
+.vibe-command {
+  padding: 12dp;
+  border-radius: 12dp;
+  font-family: monospace;
+  font-size: 14sp;
+  color: @vibeos_on_surface;
+  background-color: @vibeos_surface_container_highest;
 }

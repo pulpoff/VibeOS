@@ -72,7 +72,8 @@ vibe_sources = ['src/dictate-stage.c', 'src/vibe-band.c', 'src/vibe-face.c', 'sr
                 'src/dictate-debuglog-page.c', 'src/dictate-onboarding.c', 'src/dictate-settings.c',
                 'src/dictate-settings-rows.c', 'src/dictate-speech-page.c', 'src/dictate-language-page.c',
                 'src/dictate-models-page.c',
-                'src/dictate-dev-page.c', 'src/dictate-agent-page.c', 'src/dictate-projects-page.c']
+                'src/dictate-dev-page.c', 'src/dictate-agent-page.c', 'src/dictate-projects-page.c',
+                'src/dictate-chat-page.c', 'src/dictate-check.c']
 
 vibeos_vibe = executable('vibeos-vibe', 'src/vibe-main.c', 'src/vibe-window.c', 'src/vibe-watchdog.c',
                          dictate / 'src/dictate-env.c',
@@ -220,6 +221,17 @@ test('remote', executable('test-remote', 'tests/test-remote.c', 'src/dictate-rem
                           'src/dictate-claude.c', 'src/dictate-provider.c', 'src/dictate-memory.c',
                           'src/dictate-debuglog.c', include_directories: inc, c_args: args,
                           dependencies: [dependency('glib-2.0'), dependency('gio-2.0')] + remote_deps))
+
+# vibe.conf's own server and GLM: the addresses, and what each model is told about thinking
+test('provider', executable('test-provider', 'tests/test-provider.c', 'src/dictate-provider.c',
+                            include_directories: inc,
+                            dependencies: [dependency('glib-2.0'), dependency('gio-2.0')]))
+
+# the connection's test in Settings, against servers that are right and wrong in each way it tells apart
+test('check', executable('test-check', 'tests/test-check.c', 'src/dictate-check.c', 'src/dictate-remote.c',
+                         'src/dictate-device.c', 'src/dictate-claude.c', 'src/dictate-provider.c',
+                         'src/dictate-debuglog.c', include_directories: inc, c_args: args,
+                         dependencies: [dependency('glib-2.0'), dependency('gio-2.0')] + remote_deps))
 
 # the main loop watched: one that stands still is said once, with what its thread waits for, and again when it runs
 test('watchdog', executable('test-watchdog', 'tests/test-watchdog.c', 'src/vibe-watchdog.c', include_directories: inc,

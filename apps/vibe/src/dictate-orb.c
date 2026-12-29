@@ -421,12 +421,6 @@ dictate_orb_set_look (DictateOrb *self, DictateOrbLook look, const char *initial
   update_name (self);
 }
 
-DictateOrbLook
-dictate_orb_get_look (DictateOrb *self)
-{
-  return self->look;
-}
-
 void
 dictate_orb_set_compact (DictateOrb *self, gboolean compact)
 {

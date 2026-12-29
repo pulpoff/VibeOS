@@ -40,14 +40,11 @@ GtkWidget *vibe_face_new             (void);
  * the text's colour), the word ("Listening"), line 2 (NULL: none), the dashed frame of a wait, and the movement */
 void       vibe_face_set_state       (VibeFace *self, VibeBandColour colour, const char *icon, const char *word,
                                       const char *line2, gboolean dashed, VibeFaceMotion motion);
-VibeBandColour vibe_face_get_colour  (VibeFace *self);
 
 /* the last thing Vibe said, all of it: then it fills the face under the Now strip and the state's row (the shape
  * small, the word), scrolled by a finger where it is longer; NULL: none (the shape, the word and line 2 in the
  * middle) */
 void       vibe_face_set_said        (VibeFace *self, const char *text);
-/* the last event, in the Now strip under the date ("Sent to Anna · 10:16"); NULL: none */
-void       vibe_face_set_note        (VibeFace *self, const char *note);
 /* the battery the Now strip shows, from UPower's DisplayDevice: the percentage rounded, and whether it charges;
  * FALSE when UPower gave none (no UPower, no battery), so a spoken status needs no D-Bus query of its own. It is
  * watched whether or not the face is shown. */

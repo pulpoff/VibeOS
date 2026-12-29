@@ -535,6 +535,156 @@ test_openai (void)
   server_stop (&s, thread);
 }
 
+/* the user's own ds4-server: no key asked for or sent, no thinking, and nothing that names the phone; and GLM, whose
+ * newest model always thinks: little, with room for the answer after it */
+static void
+test_ds4_and_glm (void)
+{
+  Server s = { 0 };
+  GThread *thread = server_start (&s, 0);
+  g_autofree char *url = g_strdup_printf ("http://127.0.0.1:%u/openai/v1", s.port);
+  g_autofree char *conf = g_strdup_printf ("[chat]\nprovider=ds4\nurl=%s\n", url);
+  g_autofree char *local = NULL, *keyed = NULL, *glm = NULL;
+  DictateRemote *remote;
+
+  write_conf (conf);
+  remote = dictate_remote_new (url);
+  local = ask (remote, "Hello.");
+  g_assert_cmpstr (local, ==, "Who would you like to call?");
+  assert_lacks (s.headers, "Authorization");
+  assert_anonymous (&s);
+  assert_has (s.body, "\"model\":\"deepseek-v4.1-flash\"");
+  assert_has (s.body, "\"thinking\":{\"type\":\"disabled\"}");
+  assert_has (s.body, "\"max_tokens\":400");
+  /* a proxy before it may want one */
+  g_free (conf);
+  conf = g_strdup_printf ("[chat]\nprovider=ds4\nurl=%s\nkey=mine\n", url);
+  write_conf (conf);
+  keyed = ask (remote, "Hello again.");
+  assert_has (s.headers, "Authorization=Bearer mine;");
+  dictate_remote_free (remote);
+
+  g_setenv ("VIBE_ZAI_URL", url, TRUE);
+  write_conf ("[chat]\nprovider=zai\nkey=zk-1\n");
+  remote = dictate_remote_new (url);
+  glm = ask (remote, "Hello.");
+  assert_has (s.headers, "Authorization=Bearer zk-1;");
+  assert_anonymous (&s);
+  assert_has (s.body, "\"model\":\"glm-5.4\"");
+  assert_has (s.body, "\"reasoning_effort\":\"low\"");
+  assert_has (s.body, "\"max_tokens\":4000");
+  assert_lacks (s.body, "\"thinking\"");
+  dictate_remote_free (remote);
+  g_unsetenv ("VIBE_ZAI_URL");
+  server_stop (&s, thread);
+}
+
+/* what is common to the beginnings of two bodies' messages, and whether that is all of the first's */
+static gboolean
+goes_on_from (const char *before, const char *after)
+{
+  const char *a = strstr (before, "\"messages\":["), *b = strstr (after, "\"messages\":[");
+  gsize n;
+
+  g_assert_nonnull (a);
+  g_assert_nonnull (b);
+  n = strlen (a) - strlen ("]}");
+  return !strncmp (a, b, n);
+}
+
+/* a server of the user's own keeps what it has read only while each request begins as the one before: the
+ * conversation only grows, its beginning can be read ahead, and Vibe's notes about the user wait for the next one */
+static void
+test_own_server_reads_once (void)
+{
+  Server s = { 0 };
+  GThread *thread = server_start (&s, 0);
+  g_autofree char *url = g_strdup_printf ("http://127.0.0.1:%u/openai/v1", s.port);
+  g_autofree char *conf = g_strdup_printf ("[chat]\nprovider=ds4\nurl=%s\n", url);
+  static const char TOOLS[] = "[{\"type\":\"function\",\"function\":{\"name\":\"get_time\"}}]";
+  g_autofree char *before = NULL;
+  DictateRemote *remote;
+
+  write_conf (conf);
+  remote = dictate_remote_new (url);
+  dictate_remote_reset (remote, "You are a test.");
+  dictate_remote_set_note (remote, "[Answer in Russian.]");
+  g_assert_true (dictate_remote_read_ahead (remote, TOOLS, NULL));
+  assert_has (s.body, "\"max_tokens\":1,");
+  assert_has (s.body, "\"prompt_cache_key\":\"1\"");
+  assert_has (s.body, "get_time");
+  assert_lacks (s.body, "\"role\":\"user\"");
+  before = g_strdup (s.body);
+  /* more questions than any other model is given: none of them goes, and none changes */
+  for (guint i = 0; i < 3 * DICTATE_REMOTE_HISTORY; i++)
+    {
+      g_autofree char *question = g_strdup_printf ("Question %u.", i);
+      g_autofree char *reply = ask (remote, question);
+
+      g_assert_true (goes_on_from (before, s.body));
+      g_free (before);
+      before = g_strdup (s.body);
+    }
+  assert_has (s.body, "Question 0.\\n\\n[Answer in Russian.]");
+  /* another language: what was asked before no longer says the old one */
+  dictate_remote_set_note (remote, "[Answer in German.]");
+  {
+    g_autofree char *reply = ask (remote, "And now?");
+  }
+  assert_lacks (s.body, "Russian");
+  assert_has (s.body, "And now?\\n\\n[Answer in German.]");
+  /* and it does not grow without end */
+  for (guint i = 0; i < 2 * DICTATE_REMOTE_HISTORY; i++)
+    {
+      g_autofree char *reply = ask (remote, "More.");
+    }
+  assert_lacks (s.body, "Question 0.");
+  assert_has (s.body, "You are a test.");
+  /* another session chosen in Settings: from the next question on */
+  g_assert_true (dictate_provider_set (dictate_provider_by_id ("ds4"), "session", "3", NULL));
+  {
+    g_autofree char *reply = ask (remote, "Here?");
+  }
+  assert_has (s.body, "\"prompt_cache_key\":\"3\"");
+  dictate_remote_free (remote);
+
+  /* nobody there: known at once */
+  g_assert_true (dictate_remote_is_there (url, NULL));
+  g_test_expect_message (NULL, G_LOG_LEVEL_WARNING, "agent: *");
+  g_assert_false (dictate_remote_is_there ("http://127.0.0.1:1/v1", NULL));
+  g_test_assert_expected_messages ();
+  server_stop (&s, thread);
+}
+
+static void
+test_own_server_memory (void)
+{
+  Server s = { 0 };
+  GThread *thread = server_start (&s, 0);
+  g_autofree char *url = g_strdup_printf ("http://127.0.0.1:%u/memory/v1", s.port);
+  g_autofree char *conf = g_strdup_printf ("[chat]\nprovider=ds4\nurl=%s\n", url);
+  g_autofree char *notes = NULL;
+
+  write_conf (conf);
+  for (int i = 0; i < DICTATE_MEMORY_EVERY - 1; i++)
+    dictate_memory_heard ("I like tea.", url);
+  dictate_memory_catch_up (url, NULL);
+  g_assert_cmpuint (s.noted, ==, 0);
+  dictate_memory_heard ("My name is Sam.", url);
+  dictate_memory_heard ("Thanks.", url);
+  dictate_memory_wait ();
+  g_assert_cmpuint (s.noted, ==, 0);
+  dictate_memory_catch_up (url, NULL);
+  g_assert_cmpuint (s.noted, ==, 1);
+  assert_has (s.body, "My name is Sam.");
+  notes = dictate_memory_notes ();
+  g_assert_cmpstr (notes, ==, "- Is called Sam\n- Likes tea");
+  dictate_memory_catch_up (url, NULL);
+  g_assert_cmpuint (s.noted, ==, 1);
+  dictate_memory_forget ();
+  server_stop (&s, thread);
+}
+
 /* vibe.conf: without it VibeOS's server; with it, only the provider it names has its key */
 static void
 test_config_file (void)
@@ -840,6 +990,9 @@ main (int argc, char **argv)
   g_test_add_func ("/remote/note", test_note);
   g_test_add_func ("/remote/claude", test_claude);
   g_test_add_func ("/remote/openai", test_openai);
+  g_test_add_func ("/remote/ds4-and-glm", test_ds4_and_glm);
+  g_test_add_func ("/remote/own-server-reads-once", test_own_server_reads_once);
+  g_test_add_func ("/remote/own-server-memory", test_own_server_memory);
   g_test_add_func ("/remote/config-file", test_config_file);
   g_test_add_func ("/remote/memory", test_memory);
   g_test_add_func ("/remote/warm-model", test_warm_model);

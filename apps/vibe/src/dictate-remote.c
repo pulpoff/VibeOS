@@ -25,9 +25,13 @@
 #include <string.h>
 
 #define REPLY_MAX 400           /* tokens: a spoken answer is a few sentences */
+#define THINKING_MAX 4000      /* and with the thoughts of a model that always thinks, which count as well */
 #define TIMEOUT_S 60            /* no answer from the server for this long: it is not there */
 #define TOO_MANY  429           /* libsoup has no name for it */
 #define RETRY_WAIT_MAX 6        /* s: a 429 asking for longer is not waited out */
+/* a server of the user's own keeps one conversation read, and goes on from it only while what it is sent begins as
+ * it did: there the oldest exchanges go seldom, many at once, and not one with each question */
+#define OWN_HISTORY (4 * DICTATE_REMOTE_HISTORY)
 #define WARM_TIMEOUT_S 5        /* the warm-up's: it only gets ahead of the first question, which asks again */
 #define WARM_WAIT_S 300         /* the network down (or the warm-up failed on it): the longest it waits for it, once */
 #define WARM_SETTLE_MS 1500     /* the network back: its names and routes a moment to settle before it is used */
@@ -208,12 +212,20 @@ without_screen (const char *content)
   return json_generator_to_data (generator, NULL);
 }
 
-static GBytes *chat_body (DictateRemote *self, JsonNode *tools);
+static GBytes *chat_body (DictateRemote *self, JsonNode *tools, guint n, gboolean ahead);
+
+/* a server of the user's own (ds4-server) */
+static gboolean
+own_server (DictateRemote *self)
+{
+  return self->provider && self->provider->own;
+}
 
 /* the request's body, the conversation as it is with the note after the newest question's words: in what is sent
  * only, so that no earlier question carries a note that is no longer true (the language before the user changed it).
  * Not to Claude, which refuses a conversation changed behind its thinking (as drop_old_screens): it has the system
- * prompt, which it follows */
+ * prompt, which it follows. Nor to a server of the user's own, where the note is kept with its question
+ * (dictate_remote_step ()): taken out again, all after it would be read anew */
 static GBytes *
 body_of (DictateRemote *self, gboolean claude, JsonNode *tool_list)
 {
@@ -222,7 +234,7 @@ body_of (DictateRemote *self, gboolean claude, JsonNode *tool_list)
   g_autofree char *words = NULL;
   GBytes *body;
 
-  for (guint i = self->messages->len; self->note && !claude && i > 0 && !question; i--)
+  for (guint i = self->messages->len; self->note && !claude && !own_server (self) && i > 0 && !question; i--)
     {
       JsonObject *message = json_node_get_object (self->messages->pdata[i - 1]);
 
@@ -238,7 +250,7 @@ body_of (DictateRemote *self, gboolean claude, JsonNode *tool_list)
       noted = g_strdup_printf ("%s\n\n%s", words, self->note);
       json_object_set_string_member (question, "content", noted);
     }
-  body = claude ? dictate_claude_body (self->model, self->messages, tools) : chat_body (self, tools);
+  body = claude ? dictate_claude_body (self->model, self->messages, tools) : chat_body (self, tools, self->messages->len, FALSE);
   if (question)
     json_object_set_string_member (question, "content", words);
   return body;
@@ -407,9 +419,45 @@ keep_newest (DictateRemote *self, guint exchanges)
     g_ptr_array_remove_range (self->messages, start, first - start);
 }
 
+/* the questions in the conversation */
+static guint
+questions (DictateRemote *self)
+{
+  guint n = 0;
+
+  for (guint i = 0; i < self->messages->len; i++)
+    if (!g_strcmp0 (json_object_get_string_member_with_default (json_node_get_object (self->messages->pdata[i]),
+                                                                "role", ""), "user"))
+      n++;
+  return n;
+}
+
+/* the note taken off the questions that kept it (a server of the user's own): it is no longer true */
+static void
+drop_notes (DictateRemote *self)
+{
+  g_autofree char *end = g_strconcat ("\n\n", self->note, NULL);
+
+  for (guint i = 0; i < self->messages->len; i++)
+    {
+      JsonObject *message = json_node_get_object (self->messages->pdata[i]);
+      const char *content = json_object_get_string_member_with_default (message, "content", NULL);
+
+      if (content && g_str_has_suffix (content, end)
+          && !g_strcmp0 (json_object_get_string_member_with_default (message, "role", ""), "user"))
+        {
+          g_autofree char *words = g_strndup (content, strlen (content) - strlen (end));
+
+          json_object_set_string_member (message, "content", words);
+        }
+    }
+}
+
 void
 dictate_remote_set_note (DictateRemote *self, const char *note)
 {
+  if (own_server (self) && self->note && g_strcmp0 (self->note, note))
+    drop_notes (self);
   g_free (self->note);
   self->note = note && *note ? g_strdup (note) : NULL;
 }
@@ -451,7 +499,7 @@ request (DictateRemote *self, const char *method, const char *url, GBytes *json)
           if (dictate_claude_has_fallbacks (self->model))
             soup_message_headers_replace (headers, "anthropic-beta", "server-side-fallback-2026-07-01");
         }
-      else
+      else if (key || !self->provider->own)
         {
           g_autofree char *bearer = g_strconcat ("Bearer ", key ? key : "", NULL);
 
@@ -617,7 +665,7 @@ call (DictateRemote *self, SoupMessage **msg, const char *method, const char *ur
       g_object_unref (in);
       if (self->provider && (status == SOUP_STATUS_UNAUTHORIZED || status == SOUP_STATUS_FORBIDDEN))
         {
-          g_autofree char *refused = g_strdup_printf (_("%s did not accept your key. Check the key in vibe.conf."),
+          g_autofree char *refused = g_strdup_printf (_("%s did not accept your key. Check it in Settings, under Chat model."),
                                                       self->provider->name);
           user_error (error, refused);
           return NULL;
@@ -625,8 +673,8 @@ call (DictateRemote *self, SoupMessage **msg, const char *method, const char *ur
       if (self->provider && (status == SOUP_STATUS_NOT_FOUND || status == SOUP_STATUS_BAD_REQUEST
                              || status == SOUP_STATUS_PAYMENT_REQUIRED))
         {
-          g_autofree char *refused = g_strdup_printf (_("%s did not take the question (error %u). Check the model "
-                                                        "in vibe.conf, and your account."),
+          g_autofree char *refused = g_strdup_printf (_("%s did not take the question (error %u). Test the connection "
+                                                        "in Settings, under Chat model."),
                                                       self->provider->name, status);
           user_error (error, refused);
           return NULL;
@@ -688,17 +736,17 @@ find_model (DictateRemote *self, GCancellable *cancellable, GError **error)
   JsonObject *root;
   JsonArray *data;
 
-  /* with the user's own account, the model is vibe.conf's */
+  /* with the user's own account, the model is the one chosen in the settings */
   if (self->provider)
     {
       g_autofree char *key = dictate_provider_key (self->provider);
 
       self->model = dictate_provider_model (self->provider);
-      if (key && self->model)
+      if ((key || self->provider->own) && self->model)
         return TRUE;
       g_clear_pointer (&self->model, g_free);
       {
-        g_autofree char *missing = g_strdup_printf (_("%s needs a key and a model in vibe.conf."),
+        g_autofree char *missing = g_strdup_printf (_("%s needs a key and a model. Add them in Settings, under Chat model."),
                                                     self->provider->name);
         user_error (error, missing);
       }
@@ -978,14 +1026,24 @@ add_picture_turn (JsonBuilder *b, GPtrArray *messages)
   json_builder_end_object (b);
 }
 
+/* the first `n` messages; `ahead`: only to be read (dictate_remote_read_ahead ()), with as good as no answer */
 static GBytes *
-chat_body (DictateRemote *self, JsonNode *tools)
+chat_body (DictateRemote *self, JsonNode *tools, guint n, gboolean ahead)
 {
   g_autoptr (JsonBuilder) b = json_builder_new ();
+  DictateThinking thinking = self->provider ? dictate_provider_thinking (self->provider, self->model)
+                                            : DICTATE_THINKING_DEFAULT;
+  g_autofree char *session = self->provider ? dictate_provider_session (self->provider) : NULL;
 
   json_builder_begin_object (b);
   json_builder_set_member_name (b, "model");
   json_builder_add_string_value (b, self->model);
+  /* whose conversation it is, for a server that keeps several (ds4-server --batched-session) */
+  if (session)
+    {
+      json_builder_set_member_name (b, "prompt_cache_key");
+      json_builder_add_string_value (b, session);
+    }
   json_builder_set_member_name (b, "stream");
   json_builder_add_boolean_value (b, TRUE);
   /* the token counts, in a last event of their own: for the log */
@@ -1003,9 +1061,22 @@ chat_body (DictateRemote *self, JsonNode *tools)
   else
     {
       json_builder_set_member_name (b, "max_tokens");
-      json_builder_add_int_value (b, REPLY_MAX);
+      json_builder_add_int_value (b, ahead ? 1 : thinking == DICTATE_THINKING_LOW ? THINKING_MAX : REPLY_MAX);
       json_builder_set_member_name (b, "temperature");
       json_builder_add_double_value (b, tools ? 0.3 : 0.7);
+    }
+  if (thinking == DICTATE_THINKING_OFF)
+    {
+      json_builder_set_member_name (b, "thinking");
+      json_builder_begin_object (b);
+      json_builder_set_member_name (b, "type");
+      json_builder_add_string_value (b, "disabled");
+      json_builder_end_object (b);
+    }
+  else if (thinking == DICTATE_THINKING_LOW)
+    {
+      json_builder_set_member_name (b, "reasoning_effort");
+      json_builder_add_string_value (b, "low");
     }
   if (tools)
     {
@@ -1016,9 +1087,10 @@ chat_body (DictateRemote *self, JsonNode *tools)
     }
   json_builder_set_member_name (b, "messages");
   json_builder_begin_array (b);
-  for (guint i = 0; i < self->messages->len; i++)
+  for (guint i = 0; i < n; i++)
     add_without_picture (b, self->messages->pdata[i]);
-  add_picture_turn (b, self->messages);
+  if (!ahead)
+    add_picture_turn (b, self->messages);
   json_builder_end_array (b);
   json_builder_end_object (b);
   return to_bytes (b);
@@ -1098,6 +1170,64 @@ event_piece (const char *json, gboolean *usage, int *prompt_tokens, int *complet
   return g_strdup (json_object_get_string_member (delta, "content"));
 }
 
+/* --- reading ahead */
+
+/* the first `n` messages and the tools sent to be read, and the answer let go */
+static gboolean
+read_first (DictateRemote *self, JsonNode *tools, guint n, GCancellable *cancellable, GError **error)
+{
+  g_autofree char *url = g_strconcat (self->base, "/chat/completions", NULL);
+  g_autoptr (GBytes) body = chat_body (self, tools, n, TRUE);
+  g_autoptr (SoupMessage) msg = NULL;
+  g_autoptr (GInputStream) in = call (self, &msg, "POST", url, body, cancellable, error);
+  gssize got;
+
+  if (!in)
+    return FALSE;
+  while ((got = g_input_stream_skip (in, 4096, cancellable, error)) > 0)
+    ;
+  return got == 0;
+}
+
+gboolean
+dictate_remote_is_there (const char *address, GCancellable *cancellable)
+{
+  DictateRemote *probe = remote_new (address, WARM_TIMEOUT_S);
+  g_autofree char *models = g_strconcat (probe->base, "/models", NULL);
+  g_autoptr (SoupMessage) msg = NULL;
+  g_autoptr (GError) error = NULL;
+  g_autoptr (GInputStream) in = call (probe, &msg, "GET", models, NULL, cancellable, &error);
+  /* a refusal is an answer too */
+  gboolean there = in || (msg && soup_message_get_status (msg) != SOUP_STATUS_NONE);
+
+  g_clear_object (&in);
+  dictate_remote_free (probe);
+  if (!there && !g_cancellable_is_cancelled (cancellable))
+    g_message ("agent: the server is not there: %s", error ? error->message : "no answer");
+  return there;
+}
+
+gboolean
+dictate_remote_read_ahead (DictateRemote *self, const char *tools, GCancellable *cancellable)
+{
+  g_autoptr (JsonNode) list = tools ? json_from_string (tools, NULL) : NULL;
+  g_autoptr (GError) error = NULL;
+  gint64 t0 = g_get_monotonic_time ();
+  gboolean read;
+
+  if (!own_server (self) || !self->messages->len)
+    return FALSE;
+  read = find_model (self, cancellable, &error)
+         /* what every conversation begins with, by itself first: the server can go back to where a request ended */
+         && read_first (self, list, 1, cancellable, &error)
+         && (self->messages->len == 1 || read_first (self, list, self->messages->len, cancellable, &error));
+  if (read)
+    g_debug ("agent: read ahead in %.0f ms", (g_get_monotonic_time () - t0) / 1000.0);
+  else if (!g_cancellable_is_cancelled (cancellable))
+    g_message ("agent: not read ahead: %s", error ? error->message : "no answer");
+  return read;
+}
+
 char *
 dictate_remote_reply (DictateRemote *self, const char *text, DictateBrainPiece piece, gpointer data,
                       GCancellable *cancellable, GError **error)
@@ -1131,15 +1261,18 @@ dictate_remote_step (DictateRemote *self, const char *text, const char *tools, D
   self->read = self->written = 0;
   self->read_ms = self->first_ms = self->total_ms = -1;
   *calls_out = NULL;
-  /* a model changed in vibe.conf is used from the next question on */
+  /* a model changed in the settings is used from the next question on */
   if (self->provider && text)
     g_clear_pointer (&self->model, g_free);
   if (!self->model && !find_model (self, cancellable, error))
     return NULL;
   if (text)
     {
-      add_message (self, "user", text);
-      keep_newest (self, DICTATE_REMOTE_HISTORY);
+      g_autofree char *noted = own_server (self) && self->note ? g_strdup_printf ("%s\n\n%s", text, self->note) : NULL;
+
+      add_message (self, "user", noted ? noted : text);
+      if (!own_server (self) || questions (self) > OWN_HISTORY)
+        keep_newest (self, DICTATE_REMOTE_HISTORY);
     }
   body = body_of (self, claude, tool_list);
   if (dictate_debuglog_active ())
