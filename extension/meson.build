@@ -284,6 +284,11 @@ if gjs.found()
   test('componentsync', find_program('tests/componentsync.sh'), args: [meson.current_source_dir()], timeout: 60)
 endif
 
+# the date menu's calendar built when it is shown, not at every lock and unlock (tests/lazy-calendar.sh)
+if gjs.found()
+  test('lazy-calendar', find_program('tests/lazy-calendar.sh'), args: [meson.current_source_dir()], timeout: 60)
+endif
+
 # the brightness kept through a start, a monitor change (a scale, a turn) and an idle dim, no level saved, never a
 # backlight at 0, over GNOME Shell's own BrightnessManager on a stand-in EDID-less panel (tests/brightness-keep.sh);
 # needs gjs, gresource and glib-compile-schemas, and an installed GNOME Shell of 49 or later to take its
