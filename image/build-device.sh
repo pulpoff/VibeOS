@@ -396,6 +396,12 @@ s10e)
 	grep -q 'softlockup_panic' "$P/boot/s10e/bootargs.env" || sed -i 's|\( panic=10\) |\1 softlockup_panic=1 |' "$P/boot/s10e/bootargs.env"
 	[ "$(grep -o ' panic=10 softlockup_panic=1 ' "$P/boot/s10e/bootargs.env" | wc -l)" = 1 ] ||
 		{ echo "bootargs.env: not one softlockup_panic=1 after panic=10" >&2; exit 1; }
+	# rt_group_sched=0: the S10e's kernel has CONFIG_RT_GROUP_SCHED, with which no thread outside the root cgroup may be
+	# real-time, root's own neither. rtkit was refused ("Failed to make ourselves RT: Operation not permitted"), and with
+	# it mutter's KMS thread, which hands every frame to the display, and PipeWire's (2026-12-29)
+	grep -q 'rt_group_sched=' "$P/boot/s10e/bootargs.env" || sed -i '/^s10e_args=/s|$| rt_group_sched=0|' "$P/boot/s10e/bootargs.env"
+	grep -q '^s10e_args=.* rt_group_sched=0\( \|$\)' "$P/boot/s10e/bootargs.env" ||
+		{ echo "bootargs.env: no rt_group_sched=0" >&2; exit 1; }
 	# UCM: S10e.conf with the Voice Call verb (VoiceCall.conf), which the card has only with the call's own PCMs
 	# (hw:,4 "Call Record" first: a kernel whose ABOX driver makes them, linux-beyond0lte's "the call's own PCMs"
 	# commit on); kernel #58 of 7.2.15-s10e-2 has HiFi alone, as with the stage's S10e.conf. exynos-callaudio-pw (the
@@ -614,8 +620,11 @@ s10e)
 	# a quarter of the clock they needed), 433 MHz from 2026-12-19 (the owner: the phone got hot while scrolling; tried
 	# on it, "feels fine"). input-boost.c's 5.7 ms of GPU per launcher frame at 572 MHz is about 8 ms at 433 on the same
 	# 156-572 MHz curve, inside the 16.7 ms of a 60 Hz frame (an estimate: the GPU's voltages are not exposed). The
-	# hold stays 1000 ms; panfrost is loaded by s10e-gpu-load
-	boost "[Unit]" "After=s10e-gpu-load.service" "[Service]" "Environment=INPUT_BOOST_GPU_HZ=433000000"
+	# hold stays 1000 ms; panfrost is loaded by s10e-gpu-load. The shell and the launcher ask for 384 of 1024 while
+	# touched (2026-12-29, input-boost.c has the figures): an A75 at 1.4 GHz, and no CPU floor, which every other
+	# thread would run at too. 512 missed no fewer refreshes to speak of and took the M4s more
+	boost "[Unit]" "After=s10e-gpu-load.service" "[Service]" "Environment=INPUT_BOOST_GPU_HZ=433000000" \
+		"Environment=\"INPUT_BOOST_TASKS=gnome-shell=384 vibeos-launcher=384\""
 	# the BCM4375's radio back to sleep 200 ms after the last frame (brcmfmac asks for 2 s), and while the screen is off
 	# with Wi-Fi still up (music or a download keeping the phone awake, gateway mode: s10e-minimal unloads Wi-Fi only
 	# before a sleep) every third beacon and the LAN's broadcast and multicast kept in the chip (2026-12-24)
@@ -701,6 +710,8 @@ poco)
 	# packet wakes the phone, owner 2026-11-27). Without it mac80211 deauthenticated at every suspend and the link
 	# came back ~4 s after each wake (C1, 2026-11-30)
 	install -D -m 644 "$T/poco/61-surya-wowlan.conf" "$P/usr/lib/NetworkManager/conf.d/61-surya-wowlan.conf"
+	# An 8 bpc screen buffer: the panels show no more, and the GPU fills it twice as fast (patches/mutter 0011)
+	install -D -m 644 "$T/poco/60-poco-scanout.conf" "$P/etc/environment.d/60-poco-scanout.conf"
 	# Its own Wi-Fi, Bluetooth and USB addresses (2026-12-22). The Wi-Fi's was NetworkManager's "stable" one, made from
 	# the machine-id and so new with every install, Bluetooth's bootmac's (from the machine-id too), and the USB
 	# gadget's random at every boot (the computer named its side anew each time). The modem keeps the factory Wi-Fi and

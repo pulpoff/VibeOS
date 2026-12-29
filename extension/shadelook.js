@@ -3,14 +3,16 @@
 //
 // A new device (or one whose kernel, Mesa, shell, extension or screen refresh changed since it was measured) starts
 // with the blur and times the shade's own animations: every stage paint while the shade opens or closes with the blur
-// showing, as the interval since the paint before. After SETTLED_OPENINGS openings (each followed by its closing) with
-// at least MIN_INTERVALS intervals in all, the 95th percentile of the intervals is compared with the refresh period:
-// within 1.2 periods the blur stays, over it the opaque look takes its place. The opaque look takes over only once two
-// shell sessions (two starts of the shell) have each measured over the limit: one slow measurement (a charger plugged
-// in, the device busy) keeps the blur and measures again at the next start, and a measurement within the limit
-// forgets an earlier slow one. The verdict and what it was measured on are kept in shade-look.json in the user's state
-// directory (deleting the file measures again), and `blur` changes only when a measurement ends: the shade takes it up
-// when it is next closed, never mid-animation.
+// showing, as the interval since the paint before, in whole refreshes: a frame is on the screen for one refresh or two,
+// never for one and a quarter, and a paint that ends a few milliseconds later than the one before it still makes its
+// refresh. After SETTLED_OPENINGS openings (each followed by its closing) with at least MIN_INTERVALS intervals in all,
+// the 95th percentile of the intervals is compared with the refresh period (60 Hz's on a faster panel): within 1.2
+// periods the blur stays, over it (one frame in twenty missed its refresh) the opaque look takes its place. The opaque
+// look takes over only once two shell sessions (two starts of the shell) have each measured over the limit: one slow
+// measurement (a charger plugged in, the device busy) keeps the blur and measures again at the next start, and a
+// measurement within the limit forgets an earlier slow one. The verdict and what it was measured on are kept in
+// shade-look.json in the user's state directory (deleting the file measures again), and `blur` changes only when a
+// measurement ends: the shade takes it up when it is next closed, never mid-animation.
 //
 // The environment variable VIBEOS_SHADE_SLOW_MS (the shell's, a number) holds every paint for that many milliseconds
 // while the shade animates with the blur, so that a fast device measures slow.
@@ -18,14 +20,15 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 import * as Config from 'resource:///org/gnome/shell/misc/config.js';
-import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {refreshRate} from './redraws.js';
 import {TABLET} from './units.js';
 
 const SETTLED_OPENINGS = 3;
 const MIN_INTERVALS = 30;
 const MIN_SESSION_FRAMES = 6;           // fewer paints in one animation: a flick that never went anywhere
 const BUDGET_MARGIN = 1.2;              // the 95th percentile may be 20 % over the refresh period
+const SLOWEST_PERIOD = 1000 / 60;       // ms: a faster panel does not lose the blur for what 60 Hz would hold
 const STATE_VERSION = 1;
 const OPAQUE_SESSIONS = 2;              // shell sessions that measure over the limit before the opaque look is kept
 
@@ -121,6 +124,9 @@ function shellSession() {
     return `${readText('/proc/sys/kernel/random/boot_id')}:${new Gio.Credentials().get_unix_pid()}`;
 }
 
+// how long the frame before stayed on the screen, from the time between two paints
+const wholeRefreshes = (interval, period) => Math.max(1, Math.round(interval / period)) * period;
+
 const percentile95 = values => {
     const sorted = [...values].sort((a, b) => a - b);
     return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
@@ -174,7 +180,7 @@ export class ShadeLook {
     }
 
     _refresh() {
-        return Math.round((Main.layoutManager.primaryMonitor?.refresh_rate || 60) * 100) / 100;
+        return Math.round(refreshRate() * 100) / 100;
     }
 
     _load() {
@@ -259,8 +265,9 @@ export class ShadeLook {
     _decide() {
         const refresh = this._refresh();
         const period = 1000 / refresh;
-        const limit = period * BUDGET_MARGIN;
-        const p95 = percentile95(this._intervals);
+        const limit = Math.max(period, SLOWEST_PERIOD) * BUDGET_MARGIN;
+        const paints95 = percentile95(this._intervals);
+        const p95 = percentile95(this._intervals.map(v => wholeRefreshes(v, period)));
         const frames = this._intervals.length;
         const mean = this._intervals.reduce((s, v) => s + v, 0) / frames;
         const fast = p95 <= limit;
@@ -272,7 +279,7 @@ export class ShadeLook {
         const blur = fast || failures.length < OPAQUE_SESSIONS;
         console.log(`shade blur: measured gpu=${this.key.gpu} mesa=${this.key.mesa} refresh=${refresh} Hz ` +
             `(${period.toFixed(1)} ms) intervals=${frames} openings=${this._openings} mean=${mean.toFixed(1)} ms ` +
-            `p95=${p95.toFixed(1)} ms limit=${limit.toFixed(1)} ms -> ${fast ? 'blur'
+            `p95=${p95.toFixed(1)} ms (between paints ${paints95.toFixed(1)}) limit=${limit.toFixed(1)} ms -> ${fast ? 'blur'
                 : blur ? `slow in ${failures.length} of ${OPAQUE_SESSIONS} sessions, keeping the blur until the next start`
                     : 'opaque'}` +
             `${this._slowMs ? ` (slow mode ${this._slowMs} ms)` : ''}`);

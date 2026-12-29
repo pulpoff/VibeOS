@@ -33,6 +33,8 @@
 #define REST_G 0.006
 #define REST_TICKS 60
 #define STILL 30            /* frames without a move: at rest, the idle poll takes over */
+#define SLEEP_POLLS 100     /* … and this many polls without one (10 s: on a table, not in a hand): the sensor goes
+                             * off, and nothing runs until parallax_touched () or a hold's end */
 #define RELEASE_MS 150      /* let go after a hold: from the held picture to the tilt's */
 #define TICK_US 16667       /* the filter's step, 1/60 s: its constants are per step, whatever the frame rate */
 #define TICK_MS 16          /* the timer that takes the steps, while the picture moves */
@@ -68,6 +70,7 @@ struct Parallax {
   bool        tv;           /* a TV's (parallax_for_tv): every decode in a thread, nothing kept */
   guint       keep_id;      /* the decode for the turned shape, waiting to start */
   bool        running;
+  bool        asleep;       /* running, but still for long: the sensor is off */
   char       *accel[3];
   char       *rate;
   AccelIio   *iio;         /* the IIO accelerometer's reader, while the parallax runs */
@@ -250,7 +253,7 @@ ssc_created (GObject *src, GAsyncResult *res, gpointer gen)
 static void
 ssc_start (Parallax *p)
 {
-  if (!p->use_ssc || p->ssc || !p->running)
+  if (!p->use_ssc || p->ssc || !p->running || p->asleep)
     return;
   if (ssc_owner && ssc_owner != p)
     return;                 /* one sensor: the other parallax has it */
@@ -426,7 +429,7 @@ set_rate (Parallax *p, int hz)
 {
   char v[16];
   if (p->iio)               /* a reading for each filter step while it moves, fewer at rest, none while held */
-    accel_iio_set_interval (p->iio, p->held ? 0 : G_USEC_PER_SEC / hz);
+    accel_iio_set_interval (p->iio, p->held || p->asleep ? 0 : G_USEC_PER_SEC / hz);
   int fd = p->rate ? open (p->rate, O_WRONLY) : -1;
   if (fd < 0)
     return;
@@ -594,7 +597,7 @@ follow (gpointer data)
 static void
 follow_start (Parallax *p)
 {
-  if (p->follow || !p->running || p->held || p->release_t)
+  if (p->follow || !p->running || p->asleep || p->held || p->release_t)
     return;
   if (p->idle) {
     g_source_remove (p->idle);
@@ -619,6 +622,37 @@ follow_stop (Parallax *p)
   }
 }
 
+/* the sensor off, with the idle poll that read it */
+static void
+sleep_still (Parallax *p)
+{
+  p->asleep = true;
+  ssc_stop (p);
+  set_rate (p, RATE_IDLE);
+  g_debug ("parallax: still, the sensor off until a touch");
+}
+
+/* … and on again. The phone may lie otherwise by now: its first reading is the new rest, so the picture does not jump */
+static void
+sleep_end (Parallax *p)
+{
+  if (!p->asleep)
+    return;
+  p->asleep = false;
+  p->have_g = false;
+  ssc_start (p);
+  set_rate (p, RATE_RUN);
+}
+
+void
+parallax_touched (Parallax *p)
+{
+  if (!p || !p->asleep)
+    return;
+  sleep_end (p);
+  follow_start (p);
+}
+
 static gboolean
 idle_poll (gpointer data)
 {
@@ -632,6 +666,12 @@ idle_poll (gpointer data)
     if (quantize (p))
       wake (p);
     follow_start (p);
+    return G_SOURCE_REMOVE;
+  }
+  /* (calm: the readings have settled; none at all, and the sensor hub is still being tried) */
+  if (++p->still >= STILL + SLEEP_POLLS && p->calm >= REST_TICKS) {
+    p->idle = 0;
+    sleep_still (p);
     return G_SOURCE_REMOVE;
   }
   return G_SOURCE_CONTINUE;
@@ -673,6 +713,7 @@ parallax_hold (Parallax *p, bool hold)
   }
   if (!p->running)
     return;
+  sleep_end (p);
   set_rate (p, RATE_RUN);
   p->from_ox = p->qx;               /* from the picture as it was held */
   p->from_oy = p->qy;
@@ -1130,6 +1171,7 @@ parallax_run (Parallax *p, bool run)
   if (!p || p->running == run || (!p->accel[0] && !p->use_ssc))
     return;                 /* a still picture has no sensor to follow */
   p->running = run;
+  p->asleep = false;
   p->still = 0;
   set_rate (p, run ? RATE_RUN : RATE_IDLE);
   if (run) {

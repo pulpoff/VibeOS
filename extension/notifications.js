@@ -19,6 +19,7 @@ import {_, pgettext} from './l10n.js';
 import {animate, animateSpring, Animator, bezier, clamp, FAST_OUT_LINEAR_IN, FAST_OUT_SLOW_IN, flingDismissing,
     lerp, Spring, VelocityTracker} from './motion.js';
 import {magnetic} from './magnetic.js';
+import {asPicture, wholePoints} from './redraws.js';
 import {RoundRect} from './roundrect.js';
 import {SpongyList, stretchUnmap} from './spongy.js';
 import {shadeLook} from './shellthemes.js';
@@ -382,8 +383,13 @@ class Row extends St.Widget {
         this._card.connect('clicked', () => this._stack.activate(this));
         this.add_child(this._card);
 
+        // cut to the card's height by a layer of its own: the stack squeezes the cards in every frame of a pull, and
+        // the content, a picture that only moves (redraws.js), would be drawn anew for a cut of its own
+        this._cut = new St.Widget({width: px(width), height: px(MIN_H)});
+        this.add_child(this._cut);
         this._content = new St.Widget({width: px(width), height: px(MIN_H)});
-        this.add_child(this._content);
+        this._cut.add_child(this._content);
+        asPicture(this._content, true);
         this._iconBox = new St.Widget({x: px(ICON_POS), y: px(ICON_POS), width: px(ICON), height: px(ICON)});
         this._content.add_child(this._iconBox);
 
@@ -532,6 +538,7 @@ class Row extends St.Widget {
         this._w = w;
         this.width = px(w);
         this._card.width = px(w);
+        this._cut.width = px(w);
         this._content.width = px(w);
         const top = this._visibleTop, bottom = this._visibleH;
         this._visibleH = -1;
@@ -715,6 +722,8 @@ class Row extends St.Widget {
         if (p === this.expandP)
             return;
         this.expandP = p;
+        // on its way its content changes size and shape in every frame
+        asPicture(this._content, p === 0 || p === 1);
         this._layoutContent();
     }
 
@@ -821,7 +830,7 @@ class Row extends St.Widget {
         this._card.set_position(0, px(top));
         this._card.set_size(px(this._w), px(bottom - top));
         this._shape.set_size(px(this._w), px(bottom - top));
-        this._content.set_clip(0, px(top), px(this._w), px(bottom - top));
+        this._cut.set_clip(0, px(top), px(this._w), px(bottom - top));
         this._applyCut();
     }
 
@@ -1119,6 +1128,8 @@ class Footer extends St.Widget {
         this._settings = settings;
         this._history = history;
         this._buttons = [history, clear, settings];
+        for (const button of this._buttons)
+            asPicture(button, true);
         this._miui = false;
         this._rowW = 0;
         this._skin = null;              // a sculpted look's (setSkin): its pill under Clear all, its glyphs
@@ -1751,6 +1762,7 @@ class NotificationStack extends St.Widget {
         // itself stays
         const amount = this._stretch.top || this._stretch.bottom;
         const dim = Math.max(bounds.end - this._stackY, 1);
+        const whole = wholePoints();
         for (const [actor, state] of this._layout) {
             const x = actor instanceof Row ? bounds.left : bounds.left - SIDE;
             const h = state.h * this._ratio;
@@ -1763,7 +1775,7 @@ class NotificationStack extends St.Widget {
                     k = (u1 - u0) / h;
                 y = this._stackY + u0;
             }
-            actor.set_position(px(x), px(y));
+            actor.set_position(whole(px(x)), whole(px(y)));
             if (actor.scale_y !== k) {
                 actor.set_pivot_point(0, 0);
                 actor.set_scale(1, k);

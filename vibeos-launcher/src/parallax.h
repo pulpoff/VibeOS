@@ -37,6 +37,9 @@ void      parallax_set_wake (Parallax *p, void (*wake) (void *data), void *data)
  * offsets in whole px of the fastest one, so `wake` is called only when a step moves that a px; at rest the sensor is
  * polled slowly. */
 void      parallax_run    (Parallax *p, bool run);
+/* A finger on the screen. Still for 10 s (on a table, in a stand) the parallax has its sensor off and runs nothing; this,
+ * a hold's end and parallax_run () start it again, from the way the phone lies then. */
+void      parallax_touched (Parallax *p);
 /* how the screen is turned (a wl_output transform): the tilt is taken on the screen's axes as it shows */
 void      parallax_set_transform (Parallax *p, int transform);
 /* the frame's step of the way back from a hold; true while it lasts (another frame is wanted) */

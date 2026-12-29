@@ -22,6 +22,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
 import {animate, Animator, clamp, FAST_OUT_SLOW_IN, fling, lerp, MIN_FLING_VELOCITY, Spring,
     VelocityTracker} from './motion.js';
+import {Behind} from './behind.js';
 import {NotificationStack} from './notifications.js';
 import {NotificationsPage} from './notifpage.js';
 import {Color, rgba, SHADE_PANEL, TabletShade, themed} from './palette.js';
@@ -103,12 +104,9 @@ export const Shade = GObject.registerClass({
         this._look = new ShadeLook();
         this._blurLook = this._look.blur;       // the look in use: taken from the measurement while the shade is shut
 
-        // behind: the blurred screen, then the shade panel tint (α 0.723 · f); drawn in whole frames while it shows
-        // (redraws.js)
-        this._blurLayer = new St.Widget({width: this.width, height: this.height});
-        this._blur = new Shell.BlurEffect({mode: Shell.BlurMode.BACKGROUND, radius: 0, brightness: 1});
-        this._blur.enabled = false;
-        this._blurLayer.add_effect(this._blur);
+        // behind: the blurred screen (behind.js), then the shade panel tint (α 0.723 · f); drawn in whole frames while
+        // it shows (redraws.js)
+        this._blurLayer = new Behind(this);
         this.add_child(this._blurLayer);
         this._tint = new St.Widget({width: this.width, height: this.height, opacity: 0});
         // the tint and the notification panel's scrim in the theme's colours as it changes (_fitLayout sets them first)
@@ -1002,28 +1000,14 @@ export const Shade = GObject.registerClass({
         let radius = expansionRadius * BLUR_INTERACTION + animationRadius * (1 - BLUR_INTERACTION);
         radius = Math.max(radius, blurOfRatio(notificationScrimAlpha(this._q) * f));
         radius *= 1 - this._mirror;
-        // on a TV no blur (the shade is scaled there), and no zoom of the windows behind: the phone's are in the group
+        // on a TV no blur (the shade is scaled there), and so no zoom of what is behind
         const blur = f > 0 && this._blurLook && this._tv === null ? Math.trunc(radius) : 0;
 
-        this._blur.enabled = blur > 0;
         wholeFrames(this, blur > 0);
-        if (blur > 0 && this._blur.radius !== blur)
-            this._blur.radius = blur;
 
         // the screen behind zooms out with the blur: 5 % over the launcher, 2.5 % over an app
         const zoom = 1 - ratioOfBlur(blur) * (this._statusBar?.overApp ? ZOOM_APP : ZOOM_LAUNCHER);
-        const group = global.window_group;
-        if (zoom === 1 || this._tv !== null) {
-            group.set_scale(1, 1);
-            group.set_translation(0, 0, 0);
-        } else {
-            // about the panel's centre: a stock shell's window group has no size of its own, so a relative pivot
-            // would be its top left corner
-            const m = Main.layoutManager.primaryMonitor;
-            group.set_pivot_point(0, 0);
-            group.set_scale(zoom, zoom);
-            group.set_translation((m.x + m.width / 2) * (1 - zoom), (m.y + m.height / 2) * (1 - zoom), 0);
-        }
+        this._blurLayer.setBlur(blur, zoom);
     }
 
     // A tablet's shade: the screen behind neither blurs nor zooms. An opaque scrim comes down from the top as a sheet
@@ -1082,7 +1066,7 @@ export const Shade = GObject.registerClass({
             this.set_position(monitor.x, monitor.y);
         }
         this.set_size(monitor.width, monitor.height);
-        this._blurLayer.set_size(monitor.width, monitor.height);
+        this._blurLayer.setBlur(0, 1);          // made again at the new size
         this._tint.set_size(monitor.width, monitor.height);
         this._scrim.width = monitor.width;
         this._fitLayout();
@@ -1215,7 +1199,5 @@ export const Shade = GObject.registerClass({
             this._statusBar.opacity = 255;
             this._statusBar.setLineHidden(false);
         }
-        global.window_group.set_scale(1, 1);
-        global.window_group.set_translation(0, 0, 0);
     }
 });

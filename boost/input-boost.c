@@ -18,6 +18,15 @@
  *   INPUT_BOOST_CPU        CPU floors while boosted, as "policy0=1324800 policy6=1209600" (kHz; default none)
  *   INPUT_BOOST_CPU_REST   their floors otherwise, the same way (default: as for the GPU, the lowest being
  *                          cpuinfo_min_freq)
+ *   INPUT_BOOST_TASKS      programs whose main thread asks for at least so much of a CPU while boosted, as
+ *                          "gnome-shell=384 vibeos-launcher=384" (of 1024, the biggest core at its full speed; default
+ *                          none). A policy's floor is for every thread on it, and does not say which core a thread
+ *                          gets. This is the scheduler's (uclamp, sched_setattr(2)): the clock goes up only while that
+ *                          thread runs, and a core too small for it is not its core. The S10e's shell ran its
+ *                          animations at 507 MHz, or on an A55, until the clock came up. Of some 650 refreshes in the
+ *                          same gestures 14 to 19 were missed without it, 3 to 10 at 384 and 3 to 5 at 512, for 168,
+ *                          172 and 184 mW of CPU by the energy model; with floors of 1.4 GHz under the A75s 12, and
+ *                          with 1.16 GHz under the A55s too 19 (2026-12-29)
  *   INPUT_BOOST_HOLD_MS    how long the boost outlasts the last event (default 1000)
  *   INPUT_BOOST_GPU_WHILE  runtime_status files: the GPU's floor stays up while any of them reads "active" (a camera)
  *   INPUT_BOOST_ALL_WHILE  runtime_status files: every floor stays up while all of them read "active" (a camera and
@@ -32,6 +41,7 @@
 #include <fcntl.h>
 #include <linux/input.h>
 #include <poll.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -40,12 +50,15 @@
 #include <string.h>
 #include <sys/inotify.h>
 #include <sys/ioctl.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
 #define MAX_DEVICES 16
 #define MAX_FLOORS 8
 #define MAX_WATCHED 8
+#define MAX_TASKS 8
+#define MAX_PIDS 4              /* of one name: the greeter's shell and the user's */
 #define STUCK_MS 10000          /* a contact with no event for this long is a lost release, not a finger */
 #define BUSY_POLL_MS 1000       /* how often the WHILE files are read, when there are any */
 #define LONG_BITS (8 * sizeof (unsigned long))
@@ -64,6 +77,13 @@ typedef struct {
 } Floor;
 
 typedef struct {
+  char name[16];                /* the main thread's, as /proc/PID/comm has it: 15 characters at most */
+  int min;                      /* what it asks for while boosted, of 1024 */
+  pid_t pids[MAX_PIDS];
+  int n_pids;
+} Task;
+
+typedef struct {
   int fd;
   char node[300];               /* /dev/input/eventN */
   bool touch;                   /* a touchscreen or a pen: boosted for as long as it reports contact */
@@ -77,6 +97,8 @@ typedef enum { KIND_NONE, KIND_KEYS, KIND_TOUCH } Kind;
 
 static Floor floors[MAX_FLOORS];
 static int n_floors;
+static Task tasks[MAX_TASKS];
+static int n_tasks;
 static Device devices[MAX_DEVICES];
 static int n_devices;
 static char gpu_while[MAX_WATCHED][256];
@@ -90,6 +112,7 @@ static int wait_s = 30;
 static const char *devfreq_dir = "/sys/class/devfreq";
 static const char *cpufreq_dir = "/sys/devices/system/cpu/cpufreq";
 static const char *input_dir = "/dev/input";
+static const char *proc_dir = "/proc";
 static volatile sig_atomic_t quit;
 
 static int64_t
@@ -245,6 +268,103 @@ add_cpus (void)
       snprintf (lowest, sizeof lowest, "0");
     snprintf (path, sizeof path, "%s/%s/scaling_min_freq", cpufreq_dir, policy);
     add_floor (path, khz, policy_value (rests, policy, rest, sizeof rest), lowest, false, false);
+    env += n;
+  }
+}
+
+/* sched_setattr(2)'s, by our own name: glibc 2.41 has a struct sched_attr, older ones have none */
+typedef struct {
+  uint32_t size, policy;
+  uint64_t flags;
+  int32_t nice;
+  uint32_t priority;
+  uint64_t runtime, deadline, period;
+  uint32_t util_min, util_max;
+} Attr;
+#define ATTR_RESET_ON_FORK 0x01
+#define ATTR_UTIL_MIN 0x20
+
+/* PID's main thread asks for at least MIN of 1024 while it runs; -1: for nothing of its own. What it starts asks for
+ * nothing (reset on fork, which stays on): the shell starts the apps, and one opened by the touch that boosts would
+ * have kept the clamp for as long as it runs. A policy that is not one of the fair ones is left alone */
+static bool
+clamp (pid_t pid, int min)
+{
+  Attr a = { .size = sizeof a };
+  if (syscall (SYS_sched_getattr, pid, &a, sizeof a, 0) != 0)
+    return false;
+  if (a.policy != SCHED_OTHER && a.policy != SCHED_BATCH)
+    return true;
+  a.size = sizeof a;
+  a.flags = ATTR_RESET_ON_FORK | ATTR_UTIL_MIN;
+  a.util_min = (uint32_t) min;
+  return syscall (SYS_sched_setattr, pid, &a, 0) == 0;
+}
+
+static bool
+is_named (pid_t pid, const char *name)
+{
+  char path[300], comm[32];
+  snprintf (path, sizeof path, "%s/%d/comm", proc_dir, (int) pid);
+  return read_str (path, comm, sizeof comm) && !strcmp (comm, name);
+}
+
+/* The processes of each task's name, as they are now */
+static void
+find_tasks (void)
+{
+  for (int i = 0; i < n_tasks; i++)
+    tasks[i].n_pids = 0;
+  DIR *d = n_tasks ? opendir (proc_dir) : NULL;
+  struct dirent *e;
+  while (d && (e = readdir (d))) {
+    pid_t pid = atoi (e->d_name);
+    for (int i = 0; pid > 0 && i < n_tasks; i++)
+      if (tasks[i].n_pids < MAX_PIDS && is_named (pid, tasks[i].name)) {
+        tasks[i].pids[tasks[i].n_pids++] = pid;
+        break;
+      }
+  }
+  if (d)
+    closedir (d);
+}
+
+/* The tasks' clamps for LEVEL: on with every floor, off otherwise. /proc is read through only at rest (hundreds of
+ * processes: some ms, at the clocks of a phone at rest), so a boost starts with the processes found before it; one that
+ * started since has its clamp from the next boost on */
+static void
+apply_tasks (Level level)
+{
+  if (level != LEVEL_ALL)
+    for (int i = 0; i < n_tasks; i++)
+      for (int k = 0; k < tasks[i].n_pids; k++)
+        if (is_named (tasks[i].pids[k], tasks[i].name))
+          clamp (tasks[i].pids[k], -1);
+  if (level != LEVEL_ALL) {
+    find_tasks ();
+    return;
+  }
+  static bool told;
+  for (int i = 0; i < n_tasks; i++)
+    for (int k = 0; k < tasks[i].n_pids; k++)
+      if (is_named (tasks[i].pids[k], tasks[i].name) && !clamp (tasks[i].pids[k], tasks[i].min) && !told) {
+        fprintf (stderr, WARNING "input-boost: %s: %s (a kernel without CONFIG_UCLAMP_TASK?)\n", tasks[i].name,
+                 strerror (errno));
+        told = true;
+      }
+}
+
+static void
+add_tasks (void)
+{
+  const char *env = getenv ("INPUT_BOOST_TASKS");
+  char name[16];
+  int n, min;
+  while (env && n_tasks < MAX_TASKS && sscanf (env, " %15[^= ]=%d%n", name, &min, &n) == 2) {
+    Task *t = &tasks[n_tasks++];
+    *t = (Task) { .min = min < 0 ? 0 : min > 1024 ? 1024 : min };
+    snprintf (t->name, sizeof t->name, "%s", name);
+    printf (NOTICE "input-boost: %s at least %d of 1024 while boosted\n", t->name, t->min);
     env += n;
   }
 }
@@ -434,7 +554,8 @@ configure (int wait)
   n_all_while = add_files (all_while, getenv ("INPUT_BOOST_ALL_WHILE"));
   add_gpu (wait);
   add_cpus ();
-  return n_floors > 0;
+  add_tasks ();
+  return n_floors > 0 || n_tasks > 0;
 }
 
 int
@@ -454,6 +575,8 @@ main (int argc, char **argv)
   }
   if (rest_only) {
     apply (LEVEL_REST, true);
+    find_tasks ();
+    apply_tasks (LEVEL_REST);
     printf (NOTICE "input-boost: the floors at rest\n");
     return 0;
   }
@@ -466,6 +589,8 @@ main (int argc, char **argv)
   int64_t last = 0;
   Level applied = busy_level ();
   apply (applied, true);
+  find_tasks ();
+  apply_tasks (applied);
   while (!quit) {
     bool down = false;
     for (int i = 0; i < n_devices; i++)
@@ -501,8 +626,10 @@ main (int argc, char **argv)
     if (level != applied) {
       applied = level;
       apply (level, false);
+      apply_tasks (level);
     }
   }
   apply (LEVEL_REST, false);
+  apply_tasks (LEVEL_REST);
   return 0;
 }

@@ -1,9 +1,10 @@
 # mutter: 51.0-3+gp1 and the mobile shell's mutter-mobile 51.1.mobile.22
 
-Nine patches to mutter 51, for a phone. The first five do nothing on a desktop; 0006 fixes a desktop's window too
+Eleven patches to mutter 51, for a phone. The first five do nothing on a desktop; 0006 fixes a desktop's window too
 (one maximized when it went fullscreen and the monitors changed before it came out), 0007 a crash any Wayland
 client could cause on any mutter, 0008 a critical any Wayland client asking for fullscreen before its first
-commit causes beside another window, and 0009 a crash 0005 brought in when an app closes its window.
+commit causes beside another window, and 0009 a crash 0005 brought in when an app closes its window. 0010 and 0011
+save GPU time: 0010 on an Adreno only, 0011 only where the device asks for it.
 
 | Patch | What it does |
 | --- | --- |
@@ -16,13 +17,15 @@ commit causes beside another window, and 0009 a crash 0005 brought in when an ap
 | `0007-wayland-a-toplevel-tag-for-a-toplevel-without-a-window-is-ignored.patch` | xdg-toplevel-tag (Wayland): a tag set on a toplevel that has no window just now (a modal dialog unmanaged with its parent) is ignored, as every xdg_toplevel request already does, instead of crashing the compositor and the session |
 | `0008-window-a-window-not-shown-yet-is-not-raised-as-it-goes-fullscreen.patch` | window: a window not shown yet (a Wayland client asking for fullscreen before its first commit) is not raised as it goes fullscreen: it is in no stack yet (no `meta_window_set_stack_position_no_sync` critical). Not shipped: in no build yet, and none is made for it alone; it rides the next `/opt/gnome-mobile` build made for another reason, with that build's phone boot check |
 | `0009-window-actor-wayland-don-t-sync-a-window-actor-that-is-torn-down.patch` | window actor (Wayland): 0005's sync is skipped once the window actor is destroyed; before, GNOME Shell crashed when an app closed its window (`image/test/mutter-close-test.sh`) |
+| `0010-stage-impl-on-adreno-repair-the-bounding-box-instead-of-using-the-stencil.patch` | stage: on an Adreno (GL vendor `freedreno`) a partial redraw of several rectangles paints their bounding box with a scissor. The stencil clip made the GPU load and store every tile of that box |
+| `0011-onscreen-native-an-8-bpc-buffer-for-a-panel-that-shows-no-more.patch` | onscreen (native): with `MUTTER_SCANOUT_8BPC=1` the screen's buffer is XRGB8888 before XRGB2101010, for a panel with 8 bits per color. Unset, nothing changes |
 
 `series` lists them in order. The build scripts take `0*.patch` from this folder in name order.
 
-0006 to 0009 are in neither build below yet. The next `/opt/gnome-mobile` takes them as they are (0006 and
+0006 to 0011 are in neither build below yet. The next `/opt/gnome-mobile` takes them as they are (0006 and
 0008 apply 159 lines further down; 0007's file is the same in both mutters). A Debian mutter build with them needs a version after
 51.0-3+gp1: [`image/build-mutter.sh`](../../image/build-mutter.sh) still names its build that, though its changelog
-line now lists 0001-0009.
+line now lists 0001-0011.
 
 The phones' shell crashes for want of 0009. On 12-19 a Mi Pad 5 with 1:0.2.5 crashed (SIGSEGV at address 0x18)
 as LibreOffice Writer closed, with the stack 0009 names: `meta_window_get_display` <- `surface_size_changed` <- ... <-
@@ -41,6 +44,24 @@ Each build lists the patches it applied, one file name a line, beside its librar
 checks it on the desk). The shell's extension follows Android apps' orientation tags only when the list beside the
 libmutter it runs on has 0007: a mutter without 0007 is crashed by a tag on a toplevel without a window, and the two
 builds below have no list, so they have no tags.
+
+## What 0010 and 0011 save
+
+A POCO X3 NFC (Adreno 618, 1080x2400 at 120 Hz), its own session, GNOME Shell's GPU time a frame, times the clock it
+ran at, in millions of cycles; the last two columns are two runs each, with the desktop started afresh:
+
+| Gesture | 0001-0005 | with 0010 | with 0010 and 0011 |
+| --- | --- | --- | --- |
+| a GTK 4 page scrolled | 2.0 | 0.63, 0.62 | 0.55, 0.52 |
+| the shade pulled | 2.9 | 3.1, 3.2 | 2.0, 1.9 |
+| quick settings opened | 3.1 | 3.1, 3.0 | 2.0, 1.9 |
+| back to the home screen | 1.6 | 1.6, 1.6 | 1.2, 1.2 |
+| the app drawer opened | 1.3 | 1.3, 1.3 | 1.0, 1.0 |
+
+0010 does nothing for a frame that is redrawn all over, as the shade's, the home screen's and the drawer's are. Small
+shapes far apart over and under translucent cards, where the stencil might have won, go from 2.74 to 1.58, and the buffer
+500 such redraws built up is pixel for pixel a full repaint of the scene. The POCO's device package sets 0011's variable
+(`image/poco/60-poco-scanout.conf`); a device with a 10-bit panel must not.
 
 ## Builds that carry them
 
@@ -63,7 +84,7 @@ with 0001, 0002, 0003 and 0005. The one the phones run in 1:0.2.5, in `vibeos-mo
 (from `gnome-mobile-20261117-0005.tar`), has 0001-0005: its `lib/libmutter-51.so.0.0.0` (build-id
 `0ddb0c84abd74166f8727b9ee8be6d4090757230`) exports 0004's two functions. It was built in the arm64 build chroot
 with gcc 16.2.0-4 and is ninja's output as it is (the build directory's RPATH, its symbols kept).
-[`image/build-mobile.sh`](../../image/build-mobile.sh) builds `/opt/gnome-mobile` from the tag with all nine:
+[`image/build-mobile.sh`](../../image/build-mobile.sh) builds `/opt/gnome-mobile` from the tag with all eleven:
 
     sudo image/build-mobile.sh OUT.tar      # mutter-mobile + gnome-shell-mobile 51.1.mobile.22 + patches
 

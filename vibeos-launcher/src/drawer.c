@@ -51,6 +51,7 @@
 
 #define SHEET_RGB            0x082D31     /* at SHEET_ALPHA over the blur */
 #define SHEET_ALPHA          0.54f
+#define SCRIM_RGB            0x404040     /* over the screen behind the sheet */
 #define HANDLE_RGB           0xDDE7E9
 #define SEARCH_RGB           0x121F21
 #define HINT_RGB             0xA2ADAF
@@ -111,9 +112,10 @@ static struct {
   /* a tablet's look: the shade's, as last read, and the one in use (taken up while the sheet is gone) */
   GFileMonitor *look_monitor;
   bool        look_read, look_blur, blur;
-  GfxTex     *backdrop;            /* this frame's screen behind, blurred: a tablet's sheet with the blur */
+  GfxTex     *backdrop;            /* this frame's screen behind, blurred: a tablet's sheet with the blur, a phone's */
   bool        backdrop_new;        /* a new blur: the sheet's picture is made again from it */
   GfxTex     *sheet_target;        /* the blur under the tint, at the blur's size: the sheet draws it in one quad */
+  float       sheet_scrim;         /* ... and under a phone's scrim, this strong */
   /* drawing */
   GfxTex     *search_icon;
   TextLayout *hint;
@@ -681,15 +683,15 @@ settle (float to, float v_px_ms)
   D.ms = ms;
   D.curve = aw > dp (FAST_FLING_PX_MS_DP) ? SPONGY_DECELERATE_QUINT : SPONGY_DECELERATE_CUBIC;
   D.settling = true;
-  if (open) {
-    if (D.overshot) {
-      spongy_edge_release (&D.bump, N.now);
-    } else {
-      /* the container's bump: at least 13 × 1000 px/s into its bottom edge */
-      float s = MIN (0, (1 - D.f) * D.sheet_h / (INTERP_COEFF * ms) + v_px_ms);
-      int v = MAX (MIN_ABSORB, abs ((int) lroundf (s * FLING_VELOCITY_MULTIPLIER)));
-      spongy_edge_absorb (&D.bump, v, N.now);
-    }
+  if (open && !D.overshot) {
+    /* the container's bump: at least 13 × 1000 px/s into its bottom edge */
+    float s = MIN (0, (1 - D.f) * D.sheet_h / (INTERP_COEFF * ms) + v_px_ms);
+    int v = MAX (MIN_ABSORB, abs ((int) lroundf (s * FLING_VELOCITY_MULTIPLIER)));
+    spongy_edge_absorb (&D.bump, v, N.now);
+  } else {
+    /* an over-drag's stretch springs back, whichever way the sheet goes: closing without this it stayed held, and
+     * the launcher drew every frame until the drawer was next opened */
+    spongy_edge_release (&D.bump, N.now);
   }
   D.overshot = false;
   wl_schedule (N.wl);
@@ -1194,6 +1196,13 @@ target (GfxTex **t, int w, int h)
   return *t;
 }
 
+/* the scrim over the screen behind: 0.4 from half open */
+static float
+scrim_alpha (void)
+{
+  return CLAMP ((D.f - 0.1f) / 0.4f, 0, 1) * 0.40f;
+}
+
 /* Offscreen passes, before the screen's: a tablet's sheet picture from a new blur, the list and the container when
  * they are stretched */
 void drawer_prepare (void);
@@ -1202,13 +1211,17 @@ drawer_prepare (void)
 {
   if (D.f <= 0)
     return;
-  if (D.backdrop && (D.backdrop_new || !D.sheet_target)) {
+  float scrim = N.tablet ? 0 : scrim_alpha ();     /* (a tablet's sheet shows the screen without it) */
+  if (D.backdrop && (D.backdrop_new || !D.sheet_target || scrim != D.sheet_scrim)) {
     int w = D.backdrop->w, h = D.backdrop->h;
     gfx_pass_begin (target (&D.sheet_target, w, h), (GfxColor) { 0, 0, 0, 1 });
     gfx_image_opaque (D.backdrop, 0, 0, w, h);
-    gfx_rect (0, 0, w, h, 0, GFX_RGBA (TAB_TINT_RGB, TAB_TINT_ALPHA));
+    if (scrim > 0)
+      gfx_rect (0, 0, w, h, 0, GFX_RGBA (SCRIM_RGB, scrim));
+    gfx_rect (0, 0, w, h, 0, N.tablet ? GFX_RGBA (TAB_TINT_RGB, TAB_TINT_ALPHA) : GFX_RGBA (SHEET_RGB, SHEET_ALPHA));
     gfx_pass_end ();
     D.backdrop_new = false;
+    D.sheet_scrim = scrim;
   }
   bool list_stretched = D.list_top_amount + D.list_bottom_amount != 0;
   if (list_stretched) {
@@ -1238,8 +1251,8 @@ sheet_scale (void)
 bool
 drawer_cover (float r[4])
 {
-  if (!N.tablet || D.f <= 0)
-    return false;
+  if ((!N.tablet && !D.backdrop) || D.f <= 0)
+    return false;                  /* (a phone's sheet with no blur behind it is see-through) */
   float top = roundf (sheet_top ()) + dp (SHEET_RADIUS_DP), k = sheet_scale ();
   float cx = N.W / 2.0f, cy = N.H / 2.0f;
   float x0 = cx + (D.sx - cx) * k, x1 = cx + (D.sx + D.sw - cx) * k;
@@ -1257,9 +1270,9 @@ drawer_draw (void)
 {
   if (D.f <= 0)
     return;
-  float scrim = CLAMP ((D.f - 0.1f) / 0.4f, 0, 1) * 0.40f;
+  float scrim = scrim_alpha ();
   if (scrim > 0)
-    gfx_rect (0, 0, N.W, N.H, 0, (GfxColor) { 0x40 / 255.f, 0x40 / 255.f, 0x40 / 255.f, scrim });
+    gfx_rect (0, 0, N.W, N.H, 0, GFX_RGBA (SCRIM_RGB, scrim));
   float top = roundf (sheet_top ());
   if (top >= N.H)
     return;
@@ -1269,12 +1282,24 @@ drawer_draw (void)
   gfx_save ();
   if (scale != 1)
     gfx_scale (scale, scale, N.W / 2.0f, N.H / 2.0f);   /* the apps view and its header, about their centre */
-  if (N.tablet && D.backdrop) {
+  if (D.backdrop && D.sheet_target) {
     /* the blurred screen as it is behind the sheet: its rect on the screen, through this frame's scale */
     float h = N.H - top + r, cx = N.W / 2.0f, cy = N.H / 2.0f;
     float x0 = cx + (D.sx - cx) * scale, x1 = cx + (D.sx + D.sw - cx) * scale;
     float y0 = cy + (top - cy) * scale, y1 = cy + (top + h - cy) * scale;
-    gfx_image_uv (D.sheet_target, D.sx, top, D.sw, h, x0 / N.W, y0 / N.H, x1 / N.W, y1 / N.H, r, 1);
+    if (!N.tablet && scale == 1) {
+      /* a phone's: its corners' rows, and all below them, most of the screen, written over what is there. That takes
+       * the GPU half the time of a rounded rect blended over it */
+      gfx_save ();
+      gfx_clip (0, top, N.W, top + r);
+      gfx_image_uv (D.sheet_target, 0, top, N.W, 2 * r, 0, top / N.H, 1, (top + 2 * r) / N.H, r, 1);
+      gfx_restore ();
+      gfx_occlude (0, 0, N.W, top + r);
+      gfx_image_opaque (D.sheet_target, 0, 0, N.W, N.H);
+      gfx_occlude (0, 0, 0, 0);
+    } else {
+      gfx_image_uv (D.sheet_target, D.sx, top, D.sw, h, x0 / N.W, y0 / N.H, x1 / N.W, y1 / N.H, r, 1);
+    }
   } else if (N.tablet)
     gfx_rect (D.sx, top, D.sw, N.H - top + r, r, GFX_RGBA (TAB_SHEET_RGB, 1));
   else

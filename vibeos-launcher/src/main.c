@@ -52,14 +52,14 @@ static struct {
   GSettings  *fonts;              /* vibeos.Interface for the font picked; NULL without its key */
   guint       font_id;            /* the texts again in the font picked, once no tile is held */
   GfxTex     *home_target, *bg_target;
-  /* a tablet's drawer sheet: the blur it shows, and what it is a blur of. The screen behind the open sheet keeps still
-   * (the wallpaper holds while the drawer shows), so a scroll through the list blurs nothing again. What changes in
-   * the home behind it meanwhile (the clock's minute, an icon arriving), under a blur of σ 51 px, waits for the next
-   * change of these */
-  GfxTex     *sheet_blur;
-  float       sheet_key[9];
-  guint       wallpaper_gen, sheet_wallpaper;   /* each wallpaper loaded (a set, a picture, the light or dark one) */
-  guint       sheet_layers;       /* … and its layers' textures (a TV's come in after it shows: parallax_for_tv) */
+  /* The screen behind blurred, for the whole screen and for a tablet's drawer sheet, and what they are blurs of. The
+   * screen behind the open drawer keeps still (the wallpaper holds while it shows), so a scroll through the list
+   * blurs nothing again. What changes in the home behind it meanwhile (the clock's minute, an icon arriving) waits
+   * for the next change of these */
+  GfxTex     *back_blur, *sheet_blur;
+  float       back_key[10];
+  guint       wallpaper_gen, back_wallpaper;    /* each wallpaper loaded (a set, a picture, the light or dark one) */
+  guint       back_layers;        /* … and its layers' textures (a TV's come in after it shows: parallax_for_tv) */
 
   int         touch;              /* the finger being followed, or -1 */
   Owner       owner;
@@ -846,13 +846,18 @@ on_frame (gpointer data, gint64 time)
   }
   GfxTex *blurred = NULL, *sheet = NULL;
   bool sheet_new = false;
-  float key[9] = { sheet_sigma, zoom, scale, stretch, nav_home_alpha (), nav_home_ty (), N.W, N.H, sharp_home };
-  if (sheet_sigma > 0 && A.sheet_blur && A.sheet_wallpaper == A.wallpaper_gen &&
-      A.sheet_layers == parallax_generation (A.par) && !memcmp (key, A.sheet_key, sizeof key))
-    sheet = A.sheet_blur;          /* the same picture behind as last frame */
-  else
-    A.sheet_blur = NULL;
-  if (radius >= 1 || (sheet_sigma > 0 && !sheet)) {
+  float key[10] = { sheet_sigma, zoom, scale, stretch, nav_home_alpha (), nav_home_ty (), N.W, N.H, sharp_home,
+                    radius };
+  /* the same picture behind as last frame: its blurs are still there */
+  bool same = A.back_wallpaper == A.wallpaper_gen && A.back_layers == parallax_generation (A.par) && !home_moving &&
+              !memcmp (key, A.back_key, sizeof key);
+  if (!same)
+    A.back_blur = A.sheet_blur = NULL;
+  if (radius >= 1)
+    blurred = A.back_blur;
+  if (sheet_sigma > 0)
+    sheet = A.sheet_blur;
+  if ((radius >= 1 && !blurred) || (sheet_sigma > 0 && !sheet)) {
     /* the wallpaper and home at half size, blurred with σ = 0.57735·r + 0.5, as the reference blurs a radius r; and
      * for a tablet's drawer, with the σ its sheet shows them at */
     gfx_pass_begin (target (&A.bg_target, N.W / 2, N.H / 2), (GfxColor) { 0, 0, 0, 1 });
@@ -866,17 +871,20 @@ on_frame (gpointer data, gint64 time)
     float offset;
     if (radius >= 1) {
       blur_params (0.57735f * radius + 0.5f, &levels, &offset);
-      blurred = gfx_blur (A.bg_target, levels, offset, 0);
+      blurred = A.back_blur = gfx_blur (A.bg_target, levels, offset, 0);
     }
-    if (sheet_sigma > 0 && !sheet) {
+    if (sheet_sigma > 0) {
       blur_params (sheet_sigma, &levels, &offset);
       sheet = A.sheet_blur = gfx_blur (A.bg_target, levels, offset, 1);
-      sheet_new = true;
-      memcpy (A.sheet_key, key, sizeof key);
-      A.sheet_wallpaper = A.wallpaper_gen;
-      A.sheet_layers = parallax_generation (A.par);
     }
+    sheet_new = true;
+    memcpy (A.back_key, key, sizeof key);
+    A.back_wallpaper = A.wallpaper_gen;
+    A.back_layers = parallax_generation (A.par);
   }
+  /* a phone's sheet is the blur behind it, tinted (a drag's home is sharp over the blur: the sheet lies over that) */
+  if (!N.tablet && f > 0 && !sharp_home)
+    sheet = blurred;
   drawer_set_backdrop (sheet, sheet_new);
   drawer_prepare ();
 
@@ -969,6 +977,7 @@ on_touch (gpointer data, WlTouchType type, int id, double x, double y, guint32 t
 {
   if (!A.ready)
     return;
+  parallax_touched (A.par);
   double t = event_ms (time);
   N.now = MAX (N.now, t);
   if (type == WL_TOUCH_UP && id == A.touch) {

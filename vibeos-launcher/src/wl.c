@@ -88,11 +88,16 @@ struct Wl {
   bool               configured;
 
   /* the frame clock */
-  struct wl_callback *frame_cb;
+  struct {
+    struct wl_callback *cb;
+    guint64             frame;                 /* the one it is for */
+  } waiting[2];                                /* the frames committed and not on the screen yet, the older first */
+  int                n_waiting;
   guint64            frames;                   /* committed so far */
-  guint64            cb_frame;                 /* the one frame_cb is for */
   bool               wanted;
   guint              idle_id;
+  GSource           *ahead;                    /* draws the second of them */
+  gint64             drawn_at, drawn_for;      /* the last frame: begun, and the vsync it was drawn for (ns) */
   gint64             last_presented;           /* ns, CLOCK_MONOTONIC */
   gint64             refresh;                  /* ns */
 
@@ -452,16 +457,27 @@ static const struct wp_presentation_feedback_listener feedback_listener = {
   feedback_sync_output, feedback_presented, feedback_discarded,
 };
 
+/* ---- the frame clock --------------------------------------------------------------------------------------------- *
+ * The compositor's callback for a frame draws the next one. It comes once the frame is composited, which waits for the
+ * GPU to have drawn it: a frame whose drawing and compositing together take just over a refresh then holds the next one
+ * up by a whole one, and an animation runs at half the panel's rate. So where the callback is not back a refresh after
+ * its frame was begun, the next frame is begun without it: two on their way at most, the GPU at work on one while the
+ * other is composited. A frame that is on the screen in time never has another on its way with it. */
+static void pace (Wl *wl);
+
 static void
 frame_done (void *data, struct wl_callback *cb, uint32_t time)
 {
   Wl *wl = data;
+  int i = wl->n_waiting > 1 && wl->waiting[1].cb == cb;
+  guint64 frame = wl->waiting[i].frame;
   wl_callback_destroy (cb);
-  wl->frame_cb = NULL;
+  if (i == 0)
+    wl->waiting[0] = wl->waiting[1];
+  wl->n_waiting--;
   if (wl->cb->shown)
-    wl->cb->shown (wl->data, wl->cb_frame);
-  if (wl->wanted)
-    draw (wl);
+    wl->cb->shown (wl->data, frame);
+  pace (wl);
 }
 
 static const struct wl_callback_listener frame_listener = { frame_done };
@@ -470,10 +486,11 @@ void
 wl_frame_requested (Wl *wl)
 {
   wl->frames++;
-  if (!wl->frame_cb) {
-    wl->frame_cb = wl_surface_frame (wl->surface);
-    wl_callback_add_listener (wl->frame_cb, &frame_listener, wl);
-    wl->cb_frame = wl->frames;
+  if (wl->n_waiting < (int) G_N_ELEMENTS (wl->waiting)) {
+    struct wl_callback *cb = wl_surface_frame (wl->surface);
+    wl_callback_add_listener (cb, &frame_listener, wl);
+    wl->waiting[wl->n_waiting].cb = cb;
+    wl->waiting[wl->n_waiting++].frame = wl->frames;
   }
   if (wl->presentation) {
     struct wp_presentation_feedback *f = wp_presentation_feedback (wl->presentation, wl->surface);
@@ -485,17 +502,50 @@ static void
 draw (Wl *wl)
 {
   wl->wanted = false;
-  if (wl->width > 0 && wl->height > 0)
-    wl->cb->frame (wl->data, next_vsync (wl));
+  if (wl->width <= 0 || wl->height <= 0)
+    return;
+  /* behind a frame still on its way, a refresh later; and no two frames for the same one */
+  gint64 at = next_vsync (wl) + (wl->n_waiting ? wl->refresh : 0);
+  if (at <= wl->drawn_for && wl->drawn_for - at < 2 * wl->refresh)
+    at = wl->drawn_for + wl->refresh;
+  wl->drawn_at = now_ns ();
+  wl->drawn_for = at;
+  wl->cb->frame (wl->data, at);
 }
+
+/* the frame that is wanted: now, a refresh after the last one was begun, or when a callback is back */
+static void
+pace (Wl *wl)
+{
+  if (!wl->wanted || wl->n_waiting == (int) G_N_ELEMENTS (wl->waiting))
+    return;
+  gint64 due = wl->drawn_at + wl->refresh;
+  /* (a callback a little early is on time) */
+  if (wl->n_waiting && now_ns () < due - wl->refresh / 4) {
+    g_source_set_ready_time (wl->ahead, due / 1000);
+    return;
+  }
+  g_source_set_ready_time (wl->ahead, -1);
+  draw (wl);
+}
+
+static gboolean
+ahead_dispatch (GSource *source, GSourceFunc func, gpointer data)
+{
+  g_source_set_ready_time (source, -1);
+  pace (data);
+  return G_SOURCE_CONTINUE;
+}
+
+static GSourceFuncs ahead_funcs = { .dispatch = ahead_dispatch };
 
 static gboolean
 draw_idle (gpointer data)
 {
   Wl *wl = data;
   wl->idle_id = 0;
-  if (wl->wanted && !wl->frame_cb)
-    draw (wl);
+  if (!wl->n_waiting)
+    pace (wl);
   return G_SOURCE_REMOVE;
 }
 
@@ -503,10 +553,11 @@ void
 wl_schedule (Wl *wl)
 {
   wl->wanted = true;
-  /* a frame is on screen and its callback pending: that callback draws the next; otherwise the clock has stopped,
-   * so start it now */
-  if (!wl->frame_cb && !wl->idle_id && wl->configured)
+  /* none on its way: the clock has stopped, so start it now. One: its callback draws, or a refresh after it began */
+  if (!wl->n_waiting && !wl->idle_id && wl->configured)
     wl->idle_id = g_idle_add_full (G_PRIORITY_HIGH_IDLE, draw_idle, wl, NULL);
+  else if (wl->n_waiting == 1)
+    g_source_set_ready_time (wl->ahead, (wl->drawn_at + wl->refresh) / 1000);
 }
 
 guint64
@@ -1113,6 +1164,10 @@ wl_open (const char *app_id, const char *output, const WlCallbacks *cb, gpointer
   wl->scale = 1;
   wl->buffer_scale = 1;
   wl->refresh = 16666667;
+  wl->ahead = g_source_new (&ahead_funcs, sizeof (GSource));
+  g_source_set_callback (wl->ahead, NULL, wl, NULL);
+  g_source_set_priority (wl->ahead, G_PRIORITY_HIGH_IDLE);
+  g_source_attach (wl->ahead, NULL);
   wl->outputs = g_ptr_array_new_with_free_func (output_free);
   wl->windowed = g_getenv ("VIBEOS_WINDOWED") != NULL;
   wl->fullscreen_on = g_strdup (output);
@@ -1205,8 +1260,10 @@ wl_close (Wl *wl)
     g_source_destroy (wl->source);
     g_source_unref (wl->source);
   }
-  if (wl->frame_cb)
-    wl_callback_destroy (wl->frame_cb);
+  for (int i = 0; i < wl->n_waiting; i++)
+    wl_callback_destroy (wl->waiting[i].cb);
+  g_source_destroy (wl->ahead);
+  g_source_unref (wl->ahead);
   if (wl->ti)
     zwp_text_input_v3_destroy (wl->ti);
   if (wl->ti_manager)
