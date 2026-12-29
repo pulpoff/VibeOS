@@ -1,6 +1,6 @@
 # VibeOS's own builds of Debian packages, which the VibeOS archive carries (the source changes are in the VibeOS source,
-# patches/). VibeOS images held these packages instead (WebKitGTK up to 0.1.6, ModemManager still), and a hold keeps
-# VibeOS's next build out too; the package that installs this file lifts that hold on the packages named here
+# patches/). VibeOS images held these packages instead (WebKitGTK up to 0.1.6, ModemManager up to 0.3.1), and a hold
+# keeps VibeOS's next build out too; the package that installs this file lifts that hold on the packages named here
 # (vibeos-unhold-builds). apt takes a version pattern's "*" only at its end: a regular expression between slashes
 # matches a build's suffix on any base version.
 #

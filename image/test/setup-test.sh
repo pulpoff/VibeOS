@@ -291,13 +291,15 @@ GONE=$(awk '{print $2}' "$W/pkgs-before.txt" | while read -r p; do grep -q " $p 
 [ -z "$GONE" ] && ok "nothing removed" || bad "removed: $GONE"
 grep -q "^hi" "$W/pkgs-after.txt" && ok "held: $(grep '^hi' "$W/pkgs-after.txt" | cut -d' ' -f3 | tr '\n' ' ')"
 # the holds: every package of debs/ held but the device package, VibeOS's builds of system packages (+vibeosN) and
-# its own packages (1:0.1.*), which the VibeOS archive updates, the fingerprint stack, and the Debian packages a
-# one-zip added (/etc/vibeos/zip-nohold.list); with OLD, a hold its setup left on such a package is gone
+# its own packages (1:0.1.*), which the VibeOS archive updates, the fingerprint stack, ModemManager's +suryaN builds,
+# which the archive updates too, and the Debian packages a one-zip added (/etc/vibeos/zip-nohold.list); with OLD, a
+# hold its setup left on such a package is gone
 NH=$M/etc/vibeos/zip-nohold.list
 want() {	# P V: hi (held) or ii
 	case $1=$2 in
 	vibeos-device-*|*+vibeos[0-9]*|*=1:0.1.*) echo ii ;;
 	libfprint-2-2=*+surya[0-9]*|qsee-supplicant=*|vibeos-fingerprint-qsee=*|fprintd=*|libpam-fprintd=*) echo ii ;;
+	modemmanager=*+surya[0-9]*|libmm-glib0=*+surya[0-9]*|gir1.2-modemmanager-1.0=*+surya[0-9]*) echo ii ;;
 	*) if [ -f "$NH" ] && grep -qxF "$1" "$NH"; then echo ii; else echo hi; fi ;;
 	esac
 }
@@ -316,7 +318,11 @@ if [ -n "${RELDEBS:-}" ]; then
 	n=0
 	for f in "$RELDEBS"/*.deb; do
 		p=$(dpkg-deb -f "$f" Package) v=$(dpkg-deb -f "$f" Version)
-		case $p=$v in vibeos-device-*|*+vibeos[0-9]*) w=ii ;; *) w=hi ;; esac	# the 0.1.8 setup's rule
+		case $p=$v in	# the 0.1.8 setup's rule, but for ModemManager's builds, held until 0.3.1
+		vibeos-device-*|*+vibeos[0-9]*) w=ii ;;
+		modemmanager=*+surya[0-9]*|libmm-glib0=*+surya[0-9]*|gir1.2-modemmanager-1.0=*+surya[0-9]*) w=ii ;;
+		*) w=hi ;;
+		esac
 		awk -v p="$p" -v w="$w" '$1 == w && ($2 == p || $2 == p ":arm64") {f = 1} END {exit !f}' "$W/pkgs-after.txt" ||
 			{ bad "$p $v (the release's): $(awk -v p="$p" '$2 == p || $2 == p ":arm64" {print $1}' "$W/pkgs-after.txt"), not $w as the 0.1.8 setup had it"; n=1; }
 	done

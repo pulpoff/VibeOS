@@ -11,7 +11,9 @@
 #      with it); a VibeOS build of a system package (a version with +vibeosN) and VibeOS's own packages (epoch 1,
 #      versions 0.1.x: 1:0.1.*), which the VibeOS archive updates; the fingerprint stack (the POCO's: libfprint-2-2
 #      +suryaN, qsee-supplicant, vibeos-fingerprint-qsee, fprintd, libpam-fprintd), which follows the archives,
-#      VibeOS's and Debian's; and what a one-zip lists in /etc/vibeos/zip-nohold.list (the Debian packages it adds
+#      VibeOS's and Debian's; ModemManager's +suryaN builds, which the VibeOS archive updates and pins
+#      (archive/vibeos-builds.pref: held here, after the archive's package had lifted the holds, a new install never
+#      got the next build); and what a one-zip lists in /etc/vibeos/zip-nohold.list (the Debian packages it adds
 #      because the system image lacks them), which follow Debian's
 #   4. one reboot, so the units its maintainer script enabled start
 # /var/lib/vibeos/device/result says "ok" or "failed: why"; the log is /var/log/vibeos-device-setup.log. The debs
@@ -40,6 +42,7 @@ run() {
 		vibeos-device-*) ;;
 		*+vibeos[0-9]*|*=1:0.1.*) FREE="$FREE $p" ;;
 		libfprint-2-2=*+surya[0-9]*|qsee-supplicant=*|vibeos-fingerprint-qsee=*|fprintd=*|libpam-fprintd=*) FREE="$FREE $p" ;;
+		modemmanager=*+surya[0-9]*|libmm-glib0=*+surya[0-9]*|gir1.2-modemmanager-1.0=*+surya[0-9]*) FREE="$FREE $p" ;;
 		*) if grep -qxF "$p" /etc/vibeos/zip-nohold.list 2>/dev/null; then FREE="$FREE $p"; else HOLD="$HOLD $p"; fi ;;
 		esac
 		log "  $p $v"
