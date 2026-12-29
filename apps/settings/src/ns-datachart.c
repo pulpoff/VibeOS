@@ -8,6 +8,8 @@
  * line glowing. */
 #include "ns-datachart.h"
 
+#include "ns-still.h"
+
 #include <math.h>
 #include <vibeos.h>
 
@@ -241,12 +243,11 @@ draw (GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer data)
 GtkWidget *
 ns_data_chart_new (void)
 {
-  GtkWidget *area = gtk_drawing_area_new ();
+  Chart *c = g_new0 (Chart, 1);
+  GtkWidget *area = ns_still_new (draw, c);
   gtk_widget_add_css_class (area, "ns-data-chart");
   gtk_widget_set_hexpand (area, TRUE);
-  Chart *c = g_new0 (Chart, 1);
   g_object_set_data_full (G_OBJECT (area), "ns-chart", c, (GDestroyNotify) chart_free);
-  gtk_drawing_area_set_draw_func (GTK_DRAWING_AREA (area), draw, c, NULL);
   return area;
 }
 

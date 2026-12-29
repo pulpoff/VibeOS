@@ -8,6 +8,7 @@
 #include "ns-pages.h"
 #include "ns-parallax.h"
 #include "ns-ssh.h"
+#include "ns-still.h"
 #include "ns-ui.h"
 
 #include <fcntl.h>
@@ -1552,9 +1553,8 @@ ns_page_battery (GtkWidget *row, gpointer data)
   gtk_widget_set_visible (ch->mah, FALSE);
   gtk_box_append (GTK_BOX (line), ch->mah);
   gtk_box_append (GTK_BOX (head), line);
-  ch->bar = gtk_drawing_area_new ();
+  ch->bar = ns_still_new (charge_bar_draw, ch);
   gtk_widget_add_css_class (ch->bar, "ns-battery-bar");
-  gtk_drawing_area_set_draw_func (GTK_DRAWING_AREA (ch->bar), charge_bar_draw, ch, NULL);
   gtk_box_append (GTK_BOX (head), ch->bar);
   ch->state = gtk_label_new ("");
   gtk_label_set_xalign (GTK_LABEL (ch->state), 0);
