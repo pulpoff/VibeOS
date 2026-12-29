@@ -17,8 +17,16 @@
 // rim; gunmetal), over the look's own near black, the light warm (Business) or cyan (Space), the figure in the look's
 // colour and weight. Its pictures are baked when the look is chosen and as the screen turns, never at a plug-in: a
 // screen of another size than baked for has the plain ring that time.
+//
+// On a GPU that needs more than about half a frame for the light at the screen's full size (the Galaxy S9's Mali-G72
+// takes 9.2 ms a frame for it at its top 572 MHz, on its 1080 x 2220 screen), it is drawn at half the size each way,
+// a quarter of the pixels, and stretched to the screen, smoothed: the light is soft, so it looks much the same. At
+// full size there, a few seconds of it leave the S9's next deep sleep hanging (a reset by the sleep guard), so this is
+// the S9's own form, not only a speed-up. VIBEOS_CHARGE_LIGHT=full or =half in the shell's environment chooses either.
 import Clutter from 'gi://Clutter';
 import Cogl from 'gi://Cogl';
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import GObject from 'gi://GObject';
 import St from 'gi://St';
 
@@ -53,7 +61,8 @@ const LOOK_LIGHT = {
 const DECLARATIONS = `
 uniform vec4 bounds;   // the effect's texture in actor coordinates: x, y, width, height
 uniform vec4 geo;      // the ring's centre x and y, its radius, the beam's length (all in device pixels)
-uniform vec4 anim;     // the time in seconds, the intensity 0..1, over a look's plate (1: the light only), unused
+uniform vec4 anim;     // the time in seconds, the intensity 0..1, over a look's plate (1: the light only), the
+                       // drawing's size against the screen's (1, or 2 at half size: device pixels per texel)
 uniform vec4 light;    // the light's colour (the blue), and
 uniform vec4 hot;      // its white-hot core's
 float hash(float n) {
@@ -62,7 +71,7 @@ float hash(float n) {
 `;
 
 const CODE = `
-vec2 p = (bounds.xy + cogl_tex_coord_in[0].xy * bounds.zw) * ${SCALE.toFixed(4)};
+vec2 p = (bounds.xy + cogl_tex_coord_in[0].xy * bounds.zw) * ${SCALE.toFixed(4)} * anim.w;
 vec2 c = geo.xy;
 float R = geo.z;
 float t = anim.x;
@@ -111,6 +120,34 @@ col = clamp(col, 0.0, 1.0) * anim.y;
 cogl_color_out = anim.z > 0.5 ? vec4(col, max(col.r, max(col.g, col.b))) : vec4(col, 1.0);
 `;
 
+// The SoCs whose GPU needs over half a frame for the light at the screen's size (see the head): the device tree's
+// compatibles
+const HALF_SIZE_SOCS = ['samsung,exynos9810'];
+
+// 2 (half the size each way) on such a GPU, 1 elsewhere; VIBEOS_CHARGE_LIGHT=full or =half chooses
+function lightDivisor() {
+    const env = GLib.getenv('VIBEOS_CHARGE_LIGHT');
+    if (env === 'full' || env === 'half')
+        return env === 'half' ? 2 : 1;
+    try {
+        const [, bytes] = Gio.File.new_for_path('/sys/firmware/devicetree/base/compatible').load_contents(null);
+        const compatibles = new TextDecoder().decode(bytes).split('\0');
+        return compatibles.some(c => HALF_SIZE_SOCS.includes(c)) ? 2 : 1;
+    } catch (e) {
+        return 1;
+    }
+}
+
+// the half-size drawing stretched to the screen: drawn as it is (a plain offscreen copy), smoothed rather than with
+// the nearest texel, which Clutter picks at a whole-number scale of the screen
+const SmoothStretch = GObject.registerClass(
+class SmoothStretch extends Clutter.OffscreenEffect {
+    vfunc_paint_target(node, paintContext) {
+        this.get_pipeline()?.set_layer_filters(0, Cogl.PipelineFilter.LINEAR, Cogl.PipelineFilter.LINEAR);
+        super.vfunc_paint_target(node, paintContext);
+    }
+});
+
 // a css colour of [r, g, b] or [r, g, b, a]
 const rgbaOf = ([r, g, b, a = 1]) => `rgba(${r}, ${g}, ${b}, ${a})`;
 
@@ -136,9 +173,18 @@ export class MiuiCharge {
         this._glow = new Clutter.Actor({background_color: new Cogl.Color({red: 0, green: 0, blue: 0, alpha: 255})});
         this._effect = new ChargeEffect();
         this._glow.add_effect(this._effect);
+        // the shader runs once a pixel of what it covers: at half size it covers a quarter of the screen's, in a
+        // stretched holder's own offscreen copy
+        this._div = lightDivisor();
+        this._holder = null;
+        if (this._div > 1) {
+            this._holder = new Clutter.Actor({scale_x: this._div, scale_y: this._div});
+            this._holder.add_effect(new SmoothStretch());
+            this._holder.add_child(this._glow);
+        }
         this._number = new St.Label({text: ''});
         this._sign = new St.Label({text: '%'});
-        this.actor.add_child(this._glow);
+        this.actor.add_child(this._holder ?? this._glow);
         this.actor.add_child(this._number);
         this.actor.add_child(this._sign);
         this._anim = null;
@@ -225,7 +271,11 @@ export class MiuiCharge {
         this._w = parent?.width || this.actor.width;
         this._h = parent?.height || this.actor.height;
         this.actor.set_size(this._w, this._h);
-        this._glow.set_size(this._w, this._h);
+        const gw = Math.ceil(this._w / this._div), gh = Math.ceil(this._h / this._div);
+        this._holder?.set_size(gw, gh);
+        this._glow.set_size(gw, gh);
+        if (this._holder)
+            log(`vibeos: the charging light drawn at half size (${gw} x ${gh}), stretched`);
         this._placed = false;
         // the look's, if its pictures are for this screen
         const skinned = !!this._skin && this._bakedFor === `${this._w}x${this._h}` &&
@@ -238,7 +288,7 @@ export class MiuiCharge {
             s.visible = skinned;
         this._color(skinned ? this._skin.name : 'vibeos');
         this._layout(Math.round(percent));
-        this._effect.setBounds(parent?.x ?? 0, parent?.y ?? 0, this._w, this._h);
+        this._effect.setBounds((parent?.x ?? 0) / this._div, (parent?.y ?? 0) / this._div, gw, gh);
         this.actor.show();
         this._set(0, 0);
         this._anim = new Animator(this.actor, (delta, seconds) => {
@@ -279,7 +329,7 @@ export class MiuiCharge {
     }
 
     _set(seconds, intensity) {
-        this._effect.set_uniform_float('anim', 4, [seconds, intensity, this._skinned ? 1 : 0, 0]);
+        this._effect.set_uniform_float('anim', 4, [seconds, intensity, this._skinned ? 1 : 0, this._div]);
         this._number.opacity = this._sign.opacity = Math.round(255 * intensity);
         // the look's plate and coin come and go with the light
         if (this._skinned)
