@@ -38,7 +38,6 @@ void       dictate_orb_set_engine (DictateOrb *self, DictateEngine *engine);
 void       dictate_orb_set_look  (DictateOrb *self, DictateOrbLook look, const char *initials);
 /* the initials are a call ringing: named "AK calling", not only "AK" (the stage sets it with its call label) */
 void       dictate_orb_set_calling (DictateOrb *self, gboolean calling);
-DictateOrbLook dictate_orb_get_look (DictateOrb *self);
 void       dictate_orb_set_small (DictateOrb *self, gboolean small);
 /* the orb as a control in a bar: a fixed 48 dp square (the drawing shrinks to fit), which no bubble makes smaller */
 void       dictate_orb_set_compact (DictateOrb *self, gboolean compact);

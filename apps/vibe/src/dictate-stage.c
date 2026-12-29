@@ -915,12 +915,6 @@ dictate_stage_clear_past (DictateStage *self)
   follow (self);
 }
 
-gboolean
-dictate_stage_has_past (DictateStage *self)
-{
-  return gtk_widget_get_first_child (self->past) != NULL;
-}
-
 /* --- a series' dots */
 
 GtkWidget *
