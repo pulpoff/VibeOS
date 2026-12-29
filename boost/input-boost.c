@@ -36,6 +36,7 @@
  *   INPUT_BOOST_WAIT_S     how long the start waits for the GPU's devfreq, whose driver may load after us (default 30)
  * "input-boost --rest" puts the floors at rest and ends: the unit's ExecStopPost=, for a daemon that crashed or was
  * killed while boosted (a clean stop has put them there already, and a second time changes nothing). */
+#define _GNU_SOURCE	/* SCHED_BATCH (sched.h) */
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
