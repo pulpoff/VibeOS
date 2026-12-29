@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-shell\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-24 04:17+0100\n"
+"POT-Creation-Date: 2026-12-28 11:05+0100\n"
 "PO-Revision-Date: 2026-11-24 19:46+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: French\n"
@@ -376,6 +376,12 @@ msgstr "Autoriser %s à utiliser le microphone ?"
 msgid "%s wants to connect"
 msgstr "%s veut se connecter"
 
+#. TRANSLATORS: the power menu's question before "Restart to recovery": a restart into the phone's recovery
+#. (TWRP or LineageOS Recovery), the tool that installs and repairs the system, not VibeOS
+#: pairdialog.js
+msgid "Restart to recovery?"
+msgstr "Redémarrer en recovery ?"
+
 #. TRANSLATORS: a Bluetooth device asks to connect to one of the phone's services; %s is its name
 #: pairdialog.js
 #, javascript-format
@@ -470,6 +476,16 @@ msgstr "Pas maintenant"
 msgid "Turn on"
 msgstr "Activer"
 
+#. TRANSLATORS: under "Restart to recovery?"; %s is the recovery's name, TWRP or LineageOS Recovery
+#: pairdialog.js
+#, javascript-format
+msgid "The phone restarts into %s."
+msgstr "Le téléphone redémarre dans %s."
+
+#: pairdialog.js powermenu.js
+msgid "Restart"
+msgstr "Redémarrer"
+
 #: pairdialog.js
 msgid ""
 "It needs the password of another account, which the tablet cannot ask for "
@@ -523,7 +539,6 @@ msgstr "Déverrouillez le téléphone pour répondre."
 msgid "Tap to try again."
 msgstr "Appuyez pour réessayer."
 
-#. the panel at its tallest: two rows of buttons, their labels one line
 #: powermenu.js
 msgid "Power off"
 msgstr "Éteindre"
@@ -532,9 +547,11 @@ msgstr "Éteindre"
 msgid "Lockdown"
 msgstr "Verrouiller"
 
+#. TRANSLATORS: the power menu's restart into the phone's recovery (TWRP or LineageOS Recovery), under a
+#. round button: a short label on one line
 #: powermenu.js
-msgid "Restart"
-msgstr "Redémarrer"
+msgid "Restart to recovery"
+msgstr "Démarrer en recovery"
 
 #: qs.js
 msgid "Wi-Fi"

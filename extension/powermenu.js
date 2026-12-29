@@ -8,17 +8,18 @@
 // set (the lock screen at once, its notifications kept off it until the next unlock), Power off and Restart
 // (logind's: gnome-session 51 has only its dialog's Shutdown and Reboot, no RequestShutdown/RequestReboot any more).
 // Emergency is left out: nothing here can place an emergency call. Between them, this device's own: Android, a restart
-// into the LineageOS it dual-boots with, the way its device package writes in /etc/vibeos/android (a plain restart
-// comes back here):
-//   reboot=<mode>   logind's restart with this reboot parameter, the kernel's reboot mode ("android" on the Galaxy
-//                   S10e; "recovery" on the S20 FE, whose recovery partition holds LineageOS's boot image)
-//   helper=<path>   a program run through pkexec instead, for a device that also has to set the bootloader message
-//                   in misc (the Tab S5e, the POCO X3); its polkit action lets the active session run it
-// A device without the file (no Android beside VibeOS) has no Android item.
+// into the LineageOS it dual-boots with (a plain restart comes back here), and after Restart, Restart to recovery, a
+// restart into the phone's recovery (TWRP, LineageOS Recovery), LineageOS's advanced restart's Recovery as one item.
+// Each is there where the device package says how, in /etc/vibeos/android and /etc/vibeos/recovery (restarts.js); a
+// device without the file has no such item. Restart to recovery asks first, in the shell's alert dialog (pairdialog.js:
+// "Restart to recovery?", "The phone restarts into TWRP.", Cancel or Restart), and is not there while the lock screen
+// is (LineageOS leaves it out on a secure one; the dialog would be under any): the lock screen coming up takes the
+// question away.
 //
-// Power off, Restart and Android end the session: the menu goes at once, under the end cover (endcover.js), black with
-// the boot splash's logo over everything and taking every touch and key, and the system is asked once it is on the
-// panel. The cover stays until the shell goes; when the system says no, it goes and the shell is usable again.
+// Power off, Restart, Android and a confirmed Restart to recovery end the session: the menu (or the question) goes at
+// once, under the end cover (endcover.js), black with the boot splash's logo over everything and taking every touch
+// and key, and the system is asked once it is on the panel. The cover stays until the shell goes; when the system says
+// no, it goes and the shell is usable again.
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Shell from 'gi://Shell';
@@ -30,9 +31,11 @@ import {EndCover} from './endcover.js';
 import {VectorIcon} from './icons.js';
 import {_} from './l10n.js';
 import {animate, bezier, LINEAR} from './motion.js';
+import {Dialog} from './pairdialog.js';
 import {Color, cogl, rgba, themed} from './palette.js';
 import {PowerMenuSkin} from './powermenuskin.js';
 import {skinOf} from './qsskin.js';
+import {ANDROID_CONF, RECOVERY_CONF, readRestart} from './restarts.js';
 import {shadeLook, watchShadeLook} from './shellthemes.js';
 import {AndroidText} from './text.js';
 import {HEIGHT, px, WIDTH} from './units.js';
@@ -76,7 +79,10 @@ function itemLabel(text, colour = Color.onSurface) {
 }
 
 // every item's icon (_build), for a sculpted look's coins baked ahead
-const ICONS = ['ic_lock_lockdown_round', 'ic_lock_power_off_round', 'ic_android', 'ic_restart_round'];
+const ICONS = ['ic_lock_lockdown_round', 'ic_lock_power_off_round', 'ic_android', 'ic_restart_round',
+    'ic_lock_restart_recovery'];
+// what the recovery's confirmation calls it where the device package names none
+const RECOVERY_NAME = 'TWRP';
 
 function shapeStyle(color, radius) {
     return `background-color: ${rgba(color)}; border-radius: ${px(radius).toFixed(2)}px;`;
@@ -108,37 +114,24 @@ async function runHelper(helper) {
         throw new Error(`${helper}: exit status ${proc.get_exit_status()}`);
 }
 
-const ANDROID_CONF = '/etc/vibeos/android';
-
-// the Android item's action, or null without one
-function androidRestart() {
-    let conf;
-    try {
-        const [, bytes] = GLib.file_get_contents(ANDROID_CONF);
-        conf = new TextDecoder().decode(bytes);
-    } catch {
-        return null;
-    }
-    const keys = {};
-    for (const line of conf.split('\n')) {
-        const m = line.match(/^\s*(reboot|helper)\s*=\s*(\S+)\s*$/);
-        if (m)
-            keys[m[1]] = m[2];
-    }
-    if (keys.helper)
-        return () => runHelper(keys.helper);
-    return keys.reboot ? () => logind('Reboot', keys.reboot) : null;
+// what a restart restarts.js read does
+function restartAction(restart) {
+    return restart.helper ? () => runHelper(restart.helper) : () => logind('Reboot', restart.reboot);
 }
 
 export class PowerMenu {
-    // secure(): a PIN or pattern is set; lockdown(): lock now
-    constructor({secure, lockdown}) {
+    // secure(): a PIN or pattern is set; lockdown(): lock now; keyguard: keyguard.js's Keyguard ('changed', showing)
+    constructor({secure, lockdown, keyguard}) {
         this._secure = secure;
         this._lockdown = lockdown;
+        this._keyguard = keyguard;
         this._closing = false;
         this._grab = null;
         this._anim = null;
+        this._question = null;
         this._cover = new EndCover();
+        // the lock screen coming up takes Restart to recovery's question away: it would wait under it, its grab held
+        keyguard.connectObject('changed', () => keyguard.showing && this._question?.close(), this);
 
         this.layer = new St.Widget({visible: false});
         // the dim, which a tap closes the menu on
@@ -170,12 +163,15 @@ export class PowerMenu {
         this._skin?.destroy();
         this._skin = null;
         if (skin) {
-            // the panel at its tallest: two rows of buttons, their labels one line
+            // the panel at its tallest: two rows of buttons (three where this device's own items make five), their
+            // labels one line
+            const most = 3 + (readRestart(ANDROID_CONF) ? 1 : 0) + (readRestart(RECOVERY_CONF) ? 1 : 0);
+            const rows = Math.max(2, Math.ceil(most / COLUMNS));
             const sample = itemLabel(_('Power off'));
             const cellH = BUTTON + LABEL_GAP + sample.textHeight;
             sample.destroy();
             this._skin = new PowerMenuSkin(this.layer, skin, {button: BUTTON, panelW: PAD + COLUMNS * (BUTTON + PAD),
-                panelH: PAD + 2 * (cellH + PAD), radius: CORNER, icons: ICONS});
+                panelH: PAD + rows * (cellH + PAD), radius: CORNER, icons: ICONS});
         }
         this._panel.style = this._skin ? null : shapeStyle(Color.surfaceContainerLow, CORNER);
     }
@@ -187,6 +183,8 @@ export class PowerMenu {
     open() {
         if (this.layer.visible || this._cover.showing)
             return;
+        // the menu again over its question: the question goes
+        this._question?.close();
         this._build();
         this.layer.show();
         this._grab = Main.pushModal(this.layer, {actionMode: Shell.ActionMode.SYSTEM_MODAL});
@@ -243,15 +241,37 @@ export class PowerMenu {
         this._cover.end(ask);
     }
 
+    // Restart to recovery's question, once the menu is gone: Restart ends the session (@ask) as the menu's items do,
+    // the cover up in the frame of the tap, the question going under it; Cancel (or Escape) leaves the phone as it was
+    _confirmRecovery(name, ask) {
+        this._question?.close();
+        const question = new Dialog({kind: 'recovery', name: name ?? RECOVERY_NAME}, answer => {
+            if (this._question === question)
+                this._question = null;
+            if (answer === 'yes')
+                this._cover.end(ask);
+        });
+        this._question = question;
+        question.show();
+    }
+
     _build() {
         const items = [];
         if (this._secure())
             items.push([_('Lockdown'), 'ic_lock_lockdown_round', () => this._lockdown()]);
         items.push([_('Power off'), 'ic_lock_power_off_round', () => logind('PowerOff'), true]);
-        const android = androidRestart();
+        const android = readRestart(ANDROID_CONF);
         if (android)
-            items.push(['Android', 'ic_android', android, true]);
+            items.push(['Android', 'ic_android', restartAction(android), true]);
         items.push([_('Restart'), 'ic_restart_round', () => logind('Reboot'), true]);
+        const recovery = this._keyguard.showing ? null : readRestart(RECOVERY_CONF);
+        if (recovery) {
+            const ask = restartAction(recovery);
+            /* TRANSLATORS: the power menu's restart into the phone's recovery (TWRP or LineageOS Recovery), under a
+               round button: a short label on one line */
+            items.push([_('Restart to recovery'), 'ic_lock_restart_recovery',
+                () => this._confirmRecovery(recovery.name, ask)]);
+        }
 
         const skin = this._skin;
         const labels = items.map(([label]) => itemLabel(label, skin ? skin.skin.text.label : Color.onSurface));
@@ -323,8 +343,11 @@ export class PowerMenu {
     }
 
     destroy() {
+        this._keyguard.disconnectObject(this);
         this._unwatchSkin();
         this._skin?.destroy();
+        this._question?.destroy();
+        this._question = null;
         this.closeNow();
         this._cover.destroy();
         this.layer.destroy();

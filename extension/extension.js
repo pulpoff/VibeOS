@@ -351,6 +351,7 @@ export default class VibeosExtension extends Extension {
         this._powerMenu = new PowerMenu({
             secure: () => this._keyguard._secure,
             lockdown: () => this._keyguard.lockdown(),
+            keyguard: this._keyguard,
         });
         Main.layoutManager.addTopChrome(this._powerMenu.layer);
         overWindows(this._powerMenu.layer);

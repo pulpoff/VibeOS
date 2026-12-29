@@ -1571,6 +1571,25 @@ nabu) A=helper=/usr/local/sbin/vibeos-boot-android	# qbootctl -s a (slot a: Line
 *)    A= ;;
 esac
 [ -z "$A" ] || { install -d "$P/etc/vibeos"; echo "$A" > "$P/etc/vibeos/android"; chmod 644 "$P/etc/vibeos/android"; log "/etc/vibeos/android: $A"; }
+# /etc/vibeos/recovery: the power menu's Restart to recovery (extension/restarts.js; no file, no menu item), lines
+# reboot=ARG or helper=PATH as above, name=WORDS (what its confirmation calls the recovery, TWRP where none) and
+# unless=PATH (no item where PATH is). Only where the device tree's reboot-mode maps "recovery" to what the boot
+# loader reads and the recovery partition holds a recovery: S-Boot's INFORM3 recovery magic on the Galaxys (the S10e's
+# and S9's 0x12345674, the S20 FE's 0x12345604, syscon-reboot-mode), the PMIC's PON reason 1 on the POCO (qcom-pon,
+# which ABL takes to RECOVERY). Not the Tab S5e (U-Boot and LineageOS Recovery share its RECOVERY) nor the Xiaomi
+# Pad 5 (A/B: its TWRP is started from fastboot)
+case $DEV in
+s10e)    R="reboot=recovery
+unless=/etc/vibeos/android" ;;	# RECOVERY: LineageOS Recovery or TWRP beside U-Boot in BOOT (the one-zip install,
+				# whose zip-remove.list takes /etc/vibeos/android out); U-Boot itself on the dual boot
+s20)     R="reboot=recovery
+name=LineageOS Recovery" ;;	# RECOVERY keeps LineageOS Recovery, the way back (above)
+poco)    R="reboot=recovery
+name=LineageOS Recovery" ;;	# U-Boot in BOOT, LineageOS's recovery in RECOVERY (since 2026-11-23)
+starlte) R=reboot=recovery ;;	# U-Boot in BOOT, TWRP 3.7.0 in RECOVERY (the S9's zip installs from it)
+*)       R= ;;
+esac
+[ -z "$R" ] || { install -d "$P/etc/vibeos"; echo "$R" > "$P/etc/vibeos/recovery"; chmod 644 "$P/etc/vibeos/recovery"; log "/etc/vibeos/recovery: $(echo "$R" | tr '\n' ' ')"; }
 # Files the system image's packages own that this package ships too (the device's plymouthd.conf, the POCO's
 # UCM, the S5e's libssc): diverted in preinst, so that dpkg lets this package have them and an upgrade of the
 # other package writes its own to PATH.vibeos-distrib. Not renamed: the device zip has already put this
