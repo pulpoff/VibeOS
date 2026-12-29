@@ -6,6 +6,7 @@
  *   provider=ds4
  *   [ds4]
  *   url=http://192.168.1.20:8000/v1
+ *   session=2
  *   [zai]
  *   key=...
  *   model=glm-5.4
@@ -61,11 +62,15 @@ char                  *dictate_provider_url     (const DictateProvider *provider
 char                  *dictate_provider_key     (const DictateProvider *provider);
 /* the model chosen for it, else the provider's default, else NULL */
 char                  *dictate_provider_model   (const DictateProvider *provider);
+/* which of the conversations a server of the user's own keeps ready is this phone's: "1" (as none was chosen) to
+ * "8"; NULL for a company's. It goes with every request, so that the phone comes back to the same one */
+#define DICTATE_PROVIDER_SESSIONS 8
+char                  *dictate_provider_session (const DictateProvider *provider);
 /* has what it needs to be asked: a model, and a key unless it is the user's own server */
 gboolean               dictate_provider_ready   (const DictateProvider *provider);
 /* Vibe chats with it from the next question on; NULL: with VibeOS's server */
 gboolean               dictate_provider_choose  (const DictateProvider *provider, GError **error);
-/* its "key", "model" or "url" kept; NULL or "" removes it */
+/* its "key", "model", "url" or "session" kept; NULL or "" removes it */
 gboolean               dictate_provider_set     (const DictateProvider *provider, const char *name,
                                                  const char *value, GError **error);
 /* an address as a person types it on a phone, made an API's base, or NULL when it is none: "192.168.1.20" is

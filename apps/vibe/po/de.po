@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-dictate\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-28 23:46+0200\n"
+"POT-Creation-Date: 2026-12-29 01:44+0200\n"
 "PO-Revision-Date: 2026-11-24 16:47+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: German\n"
@@ -220,6 +220,20 @@ msgstr ""
 #: src/dictate-chat-page.c
 msgid "Paste the API key"
 msgstr "API-Schlüssel einfügen"
+
+#. TRANSLATORS: a session is a place in the server's memory, where a phone's conversation is kept ready
+#: src/dictate-chat-page.c
+msgid "Session"
+msgstr "Sitzung"
+
+#: src/dictate-chat-page.c
+msgid ""
+"Your server keeps one conversation ready for each number. Give every phone "
+"its own, so that none has to wait while another's is read again."
+msgstr ""
+"Dein Server hält für jede Nummer eine Unterhaltung bereit. Gib jedem Telefon "
+"eine eigene, damit keines warten muss, während die eines anderen neu gelesen "
+"wird."
 
 #: src/dictate-chat-page.c
 msgid "Not tested"

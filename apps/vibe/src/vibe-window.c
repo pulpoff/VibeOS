@@ -20,6 +20,7 @@
  * dictate_calls_may_announce ()), and then Agent listens once for what to do, whether or not the window is on the
  * screen; a window made only for that (never shown) closes once the call has stopped ringing and all is quiet. */
 #include "vibe-window.h"
+#include "dictate-chat-page.h"
 #include "dictate-vision.h"
 #include "dictate-calls.h"
 #include "dictate-cues.h"
@@ -5528,6 +5529,9 @@ on_top_changed (VibeosPageStack *pages, Window *self)
   /* the lesson waits while a page is over the face, and goes on when it goes */
   if (self->lesson)
     band_update (self);
+  /* another chat model or session chosen in Settings, or one tested: it reads the conversation's beginning now */
+  if (depth == 1 && self->talk && dictate_talk_get_state (self->talk) == DICTATE_TALK_IDLE && dictate_chat_changed ())
+    dictate_talk_prepare (self->talk, dictate_engine_get_language (self->engine));
   /* back from Settings to the face: said, as going home is, and the face's text no longer "Settings" (a11y-r9
    * P2-3); a lesson says its own line as it goes on, and a call or a turn is not talked over */
   if (back_to_face && !self->going_home && face_shown (self) && !self->lesson && !self->ringing && !self->call_on

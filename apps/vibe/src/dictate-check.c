@@ -265,6 +265,7 @@ question (Check *c, const char *words, JsonNode *tools)
   g_autoptr (JsonNode) root = NULL;
   DictateThinking thinking = dictate_provider_thinking (c->provider, c->model);
   gboolean openai = g_str_equal (c->provider->id, "openai");
+  g_autofree char *session = dictate_provider_session (c->provider);
   gsize length;
   char *text;
 
@@ -274,6 +275,12 @@ question (Check *c, const char *words, JsonNode *tools)
   json_builder_begin_object (b);
   json_builder_set_member_name (b, "model");
   json_builder_add_string_value (b, c->model);
+  /* in this phone's own session: another phone's is not pushed out for a test */
+  if (session)
+    {
+      json_builder_set_member_name (b, "prompt_cache_key");
+      json_builder_add_string_value (b, session);
+    }
   json_builder_set_member_name (b, "stream");
   json_builder_add_boolean_value (b, TRUE);
   json_builder_set_member_name (b, "stream_options");

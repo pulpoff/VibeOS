@@ -104,6 +104,14 @@ assert_key (const char *id, const char *expected)
   g_assert_cmpstr (key, ==, expected);
 }
 
+static void
+assert_session (const DictateProvider *provider, const char *expected)
+{
+  g_autofree char *session = dictate_provider_session (provider);
+
+  g_assert_cmpstr (session, ==, expected);
+}
+
 /* chosen and set in Settings: each provider keeps its own, a file written by hand is taken over, and only the user can
  * read it */
 static void
@@ -129,6 +137,12 @@ test_settings (void)
   assert_key ("claude", "ck");
   assert_key ("zai", "zk");
   assert_key ("ds4", NULL);
+  assert_session (ds4, "1");
+  g_assert_true (dictate_provider_set (ds4, "session", "2", &error));
+  assert_session (ds4, "2");
+  g_assert_true (dictate_provider_set (ds4, "session", "99", &error));
+  assert_session (ds4, "1");
+  assert_session (zai, NULL);
   g_assert_cmpint (g_stat (path, &st), ==, 0);
   g_assert_cmpint (st.st_mode & 0777, ==, 0600);
   g_assert_false (dictate_provider_set (zai, "key", "two\nlines", NULL));
