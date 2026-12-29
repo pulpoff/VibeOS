@@ -2,30 +2,57 @@
 
 Vibe chats with VibeOS's own model server. That needs no account and there is nothing to set up.
 
-If you would rather use your own account with another company, write the file
-`~/.config/vibeos/vibe.conf`. There is no setting for this in the app.
+To use another, open Vibe's **Settings**, then **Chat model**, and tap one:
 
-```ini
-[chat]
-provider=claude
-key=sk-ant-your-key
-model=claude-opus-5-5
-```
+| Vibe chats with | What it asks for |
+|---|---|
+| My own server | the address of a computer running `ds4-server` (below) |
+| GLM | a Z.ai API key |
+| DeepSeek | a DeepSeek API key, then a model |
+| OpenAI | an OpenAI API key, then a model |
+| Claude | an Anthropic API key |
 
-| `provider` | Company | Make a key at | `model` |
-|---|---|---|---|
-| `claude` | Anthropic | platform.claude.com | optional, `claude-opus-5-5` if left out |
-| `openai` | OpenAI | platform.openai.com | required |
-| `deepseek` | DeepSeek | platform.deepseek.com | required |
-| `zai` | Z.ai (GLM) | z.ai | required |
-
-The file holds your key, so keep it to yourself: `chmod 600 ~/.config/vibeos/vibe.conf`.
-
-A change is used from your next question. To go back to VibeOS, delete the file, or set `provider=vibeos`.
+Your next question goes to the one with the check mark. Each keeps its own key, address and model, so you can go back
+and forth. To go back to VibeOS, tap **VibeOS**.
 
 With your own account, what you ask Vibe, and what it reads on the phone to answer, goes to that company, which
 bills you for it. The company is never sent the phone's VibeOS device ID. Web searches still go through VibeOS's
 server.
+
+For GLM, use a key for Z.ai's standard API, which is billed by use. The GLM Coding Plan has another address and is only
+for the tools Z.ai lists, so Vibe does not use it.
+
+## DeepSeek V4.1 Flash 1214 on your own Mac
+
+`ds4-server` from [ds4-m1](https://github.com/ivp5/ds4-m1) runs the model on a Mac with an M1 Max and 64 GB.
+
+1. On the Mac, in Terminal, start it and leave it open:
+
+   ```sh
+   ~/ds4-m1/m1max/ds4-server --host 0.0.0.0 --port 8000 --ctx 100000
+   ```
+
+2. On the phone, on the same network, tap **My own server** and type the Mac's address, such as `192.168.1.20`.
+   Port 8000 is used if you give none.
+
+`ds4-server` has no password, and what Vibe reads goes to it unencrypted, so do this only on a network you trust.
+Otherwise start it without `--host`, which keeps it to the Mac itself, and reach it through a tunnel or an HTTPS proxy
+of your own; a proxy's address and key can be typed in the same places.
+
+## Testing the connection
+
+**Test connection** asks the server the way Vibe does, and shows four results:
+
+| Result | What was checked |
+|---|---|
+| Server | something answers at the address, and takes the key |
+| Model | it is a model server, and has the model Vibe is to use |
+| Replies | a short question is answered piece by piece, in the protocol Vibe reads, up to its end |
+| Uses the phone's tools | the model calls a tool when asked to, which Vibe needs to call, write or look things up |
+
+Only fixed test words are sent, nothing of yours. With a company's model, the test costs a few tokens.
+
+## The coding agent
 
 The coding agent that writes your apps is separate: choose it in Vibe's settings, under **Development**, once Vibe
 Dev mode is on.

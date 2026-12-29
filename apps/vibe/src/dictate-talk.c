@@ -259,7 +259,7 @@ find_brain (DictateTalk *self)
 
   /* the user's own account, where vibe.conf names one (dictate-provider.h) */
   if (provider)
-    return g_strdup (dictate_provider_url (provider));
+    return dictate_provider_url (provider);
 
   if (dictate_brain_is_remote (chosen) || (*chosen && g_file_test (chosen, G_FILE_TEST_IS_REGULAR)))
     return g_steal_pointer (&chosen);
