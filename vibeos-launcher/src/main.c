@@ -969,6 +969,7 @@ on_touch (gpointer data, WlTouchType type, int id, double x, double y, guint32 t
 {
   if (!A.ready)
     return;
+  parallax_touched (A.par);
   double t = event_ms (time);
   N.now = MAX (N.now, t);
   if (type == WL_TOUCH_UP && id == A.touch) {
