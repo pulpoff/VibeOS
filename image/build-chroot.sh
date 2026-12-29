@@ -1,7 +1,8 @@
 #!/bin/sh
-# build-chroot.sh DIR: the arm64 Debian sid chroot that build-mutter.sh and build-mobile.sh compile in (qemu-user
-# binfmt on a PC): buildd essentials, mutter's and gnome-shell's build dependencies, patchelf, and Debian's source
-# index (apt-get source). The archives and SNAPSHOT are base/archive.sh's. Run as root; about 20 minutes.
+# build-chroot.sh DIR: the arm64 Debian sid chroot that build-mutter.sh and build-mobile.sh compile in (natively on an
+# arm64 machine, with qemu-user binfmt on a PC): buildd essentials, mutter's and gnome-shell's build dependencies,
+# patchelf, and Debian's source index (apt-get source). The archives and SNAPSHOT are base/archive.sh's. Run as root;
+# about 20 minutes on a PC.
 set -eu
 D=${1:?DIR (new)}
 [ "$(id -u)" = 0 ] || { echo "run as root (sudo)" >&2; exit 1; }
@@ -9,7 +10,7 @@ T=$(cd "$(dirname "$0")" && pwd)
 [ ! -f "$T/local.conf" ] || . "$T/local.conf"
 . "$T/base/archive.sh"
 [ ! -e "$D" ] || { echo "$D exists" >&2; exit 1; }
-[ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] || { echo "no qemu-aarch64 binfmt (apt install qemu-user-static)" >&2; exit 1; }
+[ "$(uname -m)" = aarch64 ] || [ -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ] || { echo "no qemu-aarch64 binfmt (apt install qemu-user-static)" >&2; exit 1; }
 KT=$(mktemp -d /tmp/vibeos-keys.XXXXXX); trap 'rm -rf "${KT:?}"' EXIT
 make_keyrings "$KT"
 mkdir -p "$(dirname "$D")"
