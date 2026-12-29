@@ -104,8 +104,13 @@ thumb_done (GObject *src, GAsyncResult *res, gpointer data)
 {
   g_autoptr (GdkTexture) t = g_task_propagate_pointer (G_TASK (res), NULL);
   GtkWidget *pic = GTK_WIDGET (src);
-  if (t)
-    gtk_picture_set_paintable (GTK_PICTURE (pic), GDK_PAINTABLE (t));
+  if (!t)
+    return;
+  gtk_picture_set_paintable (GTK_PICTURE (pic), GDK_PAINTABLE (t));
+  /* the preview covers the card's plate */
+  GtkWidget *frame = gtk_widget_get_parent (pic);
+  if (frame)
+    gtk_widget_remove_css_class (frame, "ns-blank");
 }
 
 /* ---- the grid ---- */
@@ -179,6 +184,7 @@ card_new (const char *dir, const char *name)
   GtkWidget *frame = gtk_overlay_new ();
   gtk_widget_set_overflow (frame, GTK_OVERFLOW_HIDDEN);
   gtk_widget_add_css_class (frame, "ns-parallax-thumb");
+  gtk_widget_add_css_class (frame, "ns-blank");
   /* A picture is as tall as its paintable's shape makes it at the card's width: every card holds one of the
    * preview's shape, an empty one until the preview is read (and for Off), so that all are the same height */
   g_autoptr (GdkPaintable) blank = gdk_paintable_new_empty (THUMB_W, THUMB_H);
