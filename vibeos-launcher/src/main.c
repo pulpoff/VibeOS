@@ -1068,6 +1068,9 @@ on_touch (gpointer data, WlTouchType type, int id, double x, double y, guint32 t
       if (A.moved)
         press_up ();
       if (vertical) {
+        /* the finger is no longer the home's: a stretch it caught springs back, else it stayed held, and the launcher
+         * drew every frame until the next touch */
+        home_touch_cancel (t);
         if (y < A.down_y) {
           A.owner = OWNER_DRAWER;
           drawer_drag_begin (A.down_y, y, t);
