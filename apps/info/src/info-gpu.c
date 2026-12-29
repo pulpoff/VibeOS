@@ -3,6 +3,7 @@
 #include "info-socdb.h"
 #include "info-sysfs.h"
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -16,6 +17,8 @@ info_gpu_free (InfoGpu *gpu)
   g_free (gpu->card);
   g_free (gpu->devfreq);
   g_free (gpu->governor);
+  g_free (gpu->maker);
+  g_free (gpu->name);
   g_free (gpu);
 }
 
@@ -93,6 +96,78 @@ find_devfreq (InfoGpu *gpu)
     gpu->devfreq = g_strdup_printf ("/sys/class/devfreq/%s", fallback);
 }
 
+/* the id at the start of a pci.ids line: four hex digits, then the two spaces before the name; -1 for another line */
+static gint64
+pci_id (const char *s)
+{
+  for (int i = 0; i < 4; i++)
+    if (!g_ascii_isxdigit (s[i]))
+      return -1;
+  return s[4] == ' ' ? (gint64) g_ascii_strtoull (s, NULL, 16) : -1;
+}
+
+/* the name a GPU is sold under: pci.ids puts it in brackets after the chip's ("CometLake-S GT2 [UHD Graphics 630]",
+ * "Navi 23 [Radeon RX 6600/6600 XT/6600M]"); a name without them is the name */
+static char *
+sold_as (const char *name)
+{
+  const char *open = strrchr (name, '[');
+  size_t n = strlen (name);
+
+  if (open && n && name[n - 1] == ']' && name + n - 1 > open + 1)
+    return g_strndup (open + 1, name + n - 2 - open);
+  return g_strdup (name);
+}
+
+/* a GPU on PCI (a computer's): its maker's and its own names in pci.ids (Debian's pci.ids, pciutils' list), by the
+ * ids the kernel shows. A vendor's line is "8086  Intel Corporation", its devices' follow it a tab in, "\t9bc8  ..."
+ * (two tabs: the boards built with it). Read as a file, a line at a time: nothing opens the GPU */
+static void
+pci_names (InfoGpu *gpu)
+{
+  static const char *const lists[] = { "/usr/share/misc/pci.ids", "/usr/share/hwdata/pci.ids" };
+  gint64 vendor, device;
+
+  if (!gpu->device || !info_read_intf (&vendor, "%s/vendor", gpu->device)
+      || !info_read_intf (&device, "%s/device", gpu->device))
+    return;   /* not on PCI: a SoC's GPU, named by the SoC table */
+  for (guint i = 0; i < G_N_ELEMENTS (lists); i++)
+    {
+      g_autofree char *path = info_path (lists[i]);
+      FILE *f = fopen (path, "re");
+      char *line = NULL;
+      size_t size = 0;
+      gboolean in_vendor = FALSE;
+
+      if (!f)
+        continue;
+      while (getline (&line, &size, f) > 0)
+        {
+          g_strchomp (line);
+          if (!line[0] || line[0] == '#')
+            continue;
+          if (line[0] != '\t')
+            {
+              if (in_vendor)
+                break;   /* the next vendor: the device is not in the list */
+              if (pci_id (line) == vendor)
+                {
+                  in_vendor = TRUE;
+                  gpu->maker = g_strdup (g_strstrip (line + 4));
+                }
+            }
+          else if (in_vendor && line[1] != '\t' && pci_id (line + 1) == device)
+            {
+              gpu->name = sold_as (g_strstrip (line + 5));
+              break;
+            }
+        }
+      free (line);
+      fclose (f);
+      return;   /* the first list there is the one */
+    }
+}
+
 InfoGpu *
 info_gpu_read (void)
 {
@@ -114,6 +189,8 @@ info_gpu_read (void)
     }
   if (!gpu->devfreq)
     find_devfreq (gpu);
+  if (gpu->card)
+    pci_names (gpu);
   info_gpu_refresh (gpu);
   return gpu;
 }

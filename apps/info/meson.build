@@ -21,13 +21,11 @@ core = static_library('info-core', 'src/info-sysfs.c', 'src/info-table.c', 'src/
                       dependencies: [gio, m])
 
 gtk = dependency('gtk4', version: '>= 4.14')
-# OpenGL's names for the GPU (GTK's own GL loader)
-epoxy = dependency('epoxy')
 resources = gnome.compile_resources('info-resources', 'src/info.gresource.xml', source_dir: ['src', 'data'])
-executable('vibeos-info', 'src/info-main.c', 'src/info-window.c', 'src/info-tab-strip.c', 'src/info-pager.c',
-           'src/info-env.c', 'src/info-bus.c', resources,
-           link_with: core, install: true,
-           dependencies: [gio, m, gtk, epoxy, dependency('vibeos-1'), dependency('spongy-gtk-1')])
+info_exe = executable('vibeos-info', 'src/info-main.c', 'src/info-window.c', 'src/info-tab-strip.c',
+                      'src/info-pager.c', 'src/info-env.c', 'src/info-bus.c', resources,
+                      link_with: core, install: true,
+                      dependencies: [gio, m, gtk, dependency('vibeos-1'), dependency('spongy-gtk-1')])
 
 unit = configuration_data({'bindir': bindir})
 configure_file(input: 'data/vibeos.Info.service.in', output: 'vibeos.Info.service',
@@ -53,3 +51,5 @@ test('info-bus', executable('test-info-bus', 'tests/test-info-bus.c', 'src/info-
                             link_with: core, dependencies: [gio, m],
                             c_args: ['-DINFO_RELEASE_DELAY_MS=400', '-DINFO_CLOSE_WAIT_S=2']),
      env: test_env, timeout: 60)
+# no GPU work of its own: no GL, EGL or Vulkan loader linked, no context, device or GL area made (info-env.h)
+test('info-no-gpu', find_program('python3'), args: [files('tests/test-info-no-gpu.py'), info_exe])

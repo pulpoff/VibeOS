@@ -103,9 +103,6 @@ info_state_refresh (InfoState *state, InfoTab tab)
 void
 info_env_clear (InfoEnv *env)
 {
-  g_free (env->gl_vendor);
-  g_free (env->gl_renderer);
-  g_free (env->gl_version);
   g_free (env->gtk_version);
   g_free (env->vibeos_release);
   g_free (env->accel_orientation);
@@ -297,17 +294,19 @@ percent_text (int value)
 }
 
 static void
-gpu_rows (InfoTable *t, InfoState *state, const InfoEnv *env, const InfoSoc *soc)
+gpu_rows (InfoTable *t, InfoState *state, const InfoSoc *soc)
 {
   InfoGpu *gpu = state->gpu;
   const char *vendor = info_socdb_gpu_vendor (gpu->driver);
   g_autofree char *renderer = NULL, *max = gpu->max_hz > 0 ? info_format_clock (gpu->max_hz / 1000) : NULL;
-  const char *name = env->gl_renderer ? env->gl_renderer : soc ? soc->gpu : NULL;
+  /* the SoC's own GPU by the table, before PCI's names: the Galaxy S22's Xclipse 920 sits on an emulated PCI function
+   * with a Van Gogh's ids */
+  const char *name = soc && soc->gpu ? soc->gpu : gpu->name;
 
   info_table_group (t, "gpu", _("GPU"));
-  info_table_add (t, INFO_ITEM_ROW, "gpu.vendor", _("GPU vendor"), vendor ? vendor : env->gl_vendor);
+  info_table_add (t, INFO_ITEM_ROW, "gpu.vendor", _("GPU vendor"), vendor ? vendor : gpu->maker);
   if (name && max)
-    /* TRANSLATORS: the GPU and its highest clock: "Mali-G76 (Panfrost) @ 702 MHz" */
+    /* TRANSLATORS: the GPU and its highest clock: "Mali-G76 MP12 @ 702 MHz" */
     renderer = g_strdup_printf (_("%s @ %s"), name, max);
   else
     renderer = g_strdup (name);
@@ -420,7 +419,7 @@ info_tab_soc (InfoState *state, const InfoPrefs *prefs, const InfoEnv *env)
   info_table_take (t, INFO_ITEM_ROW, "governor", _("Scaling governor"), governors (cpu));
   info_table_take (t, INFO_ITEM_ROW, "features", _("Features"), info_cpu_features (cpu));
   if (prefs->gpu)
-    gpu_rows (t, state, env, soc);
+    gpu_rows (t, state, soc);
   return t;
 }
 

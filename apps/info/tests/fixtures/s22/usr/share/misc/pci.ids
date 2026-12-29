@@ -1,0 +1,22 @@
+#
+#	List of PCI ID's: a few lines of pciutils' list (https://pci-ids.ucw.cz), its format kept: a vendor, its devices
+#	a tab in, the boards built with each two tabs in
+#
+
+1002  Advanced Micro Devices, Inc. [AMD/ATI]
+	163f  VanGogh [AMD Custom GPU 0405]
+		1002 0123  A board with a [bracketed] name
+	73ff  Navi 23 [Radeon RX 6600/6600 XT/6600M]
+	9bc8  A device of another maker with the same id
+10de  NVIDIA Corporation
+	1f82  TU117 [GeForce GTX 1650]
+8086  Intel Corporation
+	9b41  CometLake-U GT2 [UHD Graphics]
+		1028 09be  Latitude 5410
+	9bc8  CometLake-S GT2 [UHD Graphics 630]
+		1028 09a4  OptiPlex 3080
+	9bca  Comet Lake UHD Graphics
+
+# List of known device classes, subclasses and programming interfaces
+C 03  Display controller
+	00  VGA compatible controller

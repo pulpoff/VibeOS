@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-info\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-26 23:40+0100\n"
+"POT-Creation-Date: 2026-12-28 10:40+0100\n"
 "PO-Revision-Date: 2026-12-17 21:36+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: Polish\n"
@@ -275,14 +275,6 @@ msgstr "Wersja jądra"
 #: src/info-tab-device.c
 msgid "GTK version"
 msgstr "Wersja GTK"
-
-#: src/info-tab-device.c
-msgid "OpenGL ES"
-msgstr "OpenGL ES"
-
-#: src/info-tab-device.c
-msgid "OpenGL"
-msgstr "OpenGL"
 
 #. TRANSLATORS: whether the user can act as root (sudo): the original's "Root access"
 #: src/info-tab-device.c
@@ -739,7 +731,7 @@ msgstr "GPU"
 msgid "GPU vendor"
 msgstr "Producent GPU"
 
-#. TRANSLATORS: the GPU and its highest clock: "Mali-G76 (Panfrost) @ 702 MHz"
+#. TRANSLATORS: the GPU and its highest clock: "Mali-G76 MP12 @ 702 MHz"
 #: src/info-tabs.c
 #, c-format
 msgid "%s @ %s"
