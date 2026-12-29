@@ -41,7 +41,9 @@ awk '/^Checksums-Sha256:/ { s = 1; next } /^[^ ]/ { s = 0 } s { print $1 "  " C 
 
 [ "$(LC_ALL=C ls "$P" | grep '\.patch$')" = "$(cat "$P/series")" ] && echo "ok: series lists the patch files in order" ||
 	{ echo "FAIL: series and the patch files differ"; FAILS=$((FAILS + 1)); }
-[ "$(tail -1 "$P/series")" = "$FIX" ] || { echo "FAIL: $FIX is not the last patch"; exit 1; }
+grep -q -x -F "$FIX" "$P/series" || { echo "FAIL: series has no $FIX"; exit 1; }
+BEFORE=$(awk -v f="$FIX" '$0 == f { exit } { print }' "$P/series")
+AFTER=$(awk -v f="$FIX" 's { print } $0 == f { s = 1 }' "$P/series")
 
 # unpack NAME DIR: mutter-mobile or Debian's 51.0-3 with Debian's own patches, into DIR
 unpack() {
@@ -95,7 +97,7 @@ for src in mobile debian; do
 	S=$W/$src; W_=$S/src/compositor/meta-window-actor-wayland.c
 	unpack $src "$S"
 	check "meta_window_actor_dispose() marks the actor destroyed, then drops the window, then disposes the children" premise
-	apply "$S" $(grep -v -x -F "$FIX" "$P/series") || { FAILS=$((FAILS + 1)); continue; }
+	apply "$S" $BEFORE || { FAILS=$((FAILS + 1)); continue; }
 	echo "  ok: 0001-0008 apply"
 	check "0005's size-changed handler asks the window for its display" reaches
 	! guarded && echo "  ok: without 0009 it does so after the window is gone too" ||
@@ -103,5 +105,9 @@ for src in mobile debian; do
 	apply "$S" "$FIX" || { FAILS=$((FAILS + 1)); continue; }
 	echo "  ok: 0009 applies on top"
 	check "with 0009 the handler returns before that once the window actor is destroyed" guarded
+	[ -n "$AFTER" ] || continue
+	apply "$S" $AFTER || { FAILS=$((FAILS + 1)); continue; }
+	echo "  ok: the patches after 0009 apply on top"
+	check "with them it still does" guarded
 done
 [ $FAILS = 0 ] && echo "all ok" || { echo "$FAILS failed"; exit 1; }

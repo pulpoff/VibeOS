@@ -1,0 +1,100 @@
+From: pulpoff <40654959+pulpoff@users.noreply.github.com>
+Subject: [PATCH] onscreen/native: An 8 bpc buffer for a panel that shows no more
+
+mutter takes a 10 bpc buffer for the screen wherever the plane reads one.
+KMS says which formats the plane reads, not how many bits the panel shows.
+On a panel with 8 bits per color the other 2 are dropped on the way to it,
+and an Adreno 6xx takes twice as long to fill a 10 bpc pixel.
+
+With MUTTER_SCANOUT_8BPC=1 in its environment mutter tries XRGB8888 and
+XBGR8888 first. Without it nothing changes. Mesa's allow_rgb10_configs does
+not do this: mutter makes the screen's buffers itself and asks the plane for
+the format, not EGL.
+
+For mutter-mobile 51.1.mobile.22 with 0001-0010.
+---
+--- a/src/backends/native/meta-onscreen-native.c
++++ b/src/backends/native/meta-onscreen-native.c
+@@ -2646,6 +2646,11 @@ static const uint32_t alphaless_10bpc_formats[] = {
+   GBM_FORMAT_BGRX1010102,
+ };
+ 
++static const uint32_t alphaless_8bpc_formats[] = {
++  GBM_FORMAT_XRGB8888,
++  GBM_FORMAT_XBGR8888,
++};
++
+ static const uint32_t default_formats[] = {
+   GBM_FORMAT_ARGB2101010,
+   GBM_FORMAT_ABGR2101010,
+@@ -2661,6 +2666,29 @@ static const uint32_t default_formats[] = {
+   GBM_FORMAT_ARGB8888,
+ };
+ 
++/* The formats to try first for a buffer that is scanned out. KMS says which
++ * formats a plane reads, not how many bits the panel shows: on a panel with 8
++ * bits per color the 2 more of a 10 bpc buffer are dropped on the way, and a
++ * GPU may take twice as long to fill it (an Adreno 6xx does). The device's
++ * configuration knows its panel and says so with MUTTER_SCANOUT_8BPC=1. */
++static const uint32_t *
++get_preferred_scanout_formats (size_t *n_formats)
++{
++  static int prefer_8bpc = -1;
++
++  if (prefer_8bpc == -1)
++    prefer_8bpc = g_strcmp0 (g_getenv ("MUTTER_SCANOUT_8BPC"), "1") == 0;
++
++  if (prefer_8bpc)
++    {
++      *n_formats = G_N_ELEMENTS (alphaless_8bpc_formats);
++      return alphaless_8bpc_formats;
++    }
++
++  *n_formats = G_N_ELEMENTS (alphaless_10bpc_formats);
++  return alphaless_10bpc_formats;
++}
++
+ static gboolean
+ choose_onscreen_egl_config (CoglOnscreen  *onscreen,
+                             EGLConfig     *out_config,
+@@ -2675,9 +2703,13 @@ choose_onscreen_egl_config (CoglOnscreen  *onscreen,
+   MetaCrtcKms *crtc_kms = META_CRTC_KMS (onscreen_native->crtc);
+   MetaKmsPlane *kms_plane = meta_crtc_kms_get_assigned_primary_plane (crtc_kms);
+   EGLint attrs[COGL_MAX_EGL_CONFIG_ATTRIBS];
++  const uint32_t *preferred_formats;
++  size_t n_preferred_formats;
+ 
+   g_return_val_if_fail (META_IS_KMS_PLANE (kms_plane), FALSE);
+ 
++  preferred_formats = get_preferred_scanout_formats (&n_preferred_formats);
++
+   cogl_display_egl_determine_attributes (COGL_DISPLAY_EGL (cogl_display),
+                                          attrs);
+ 
+@@ -2688,8 +2720,8 @@ choose_onscreen_egl_config (CoglOnscreen  *onscreen,
+       meta_renderer_native_choose_gbm_format (kms_plane,
+                                               renderer_egl,
+                                               attrs,
+-                                              alphaless_10bpc_formats,
+-                                              G_N_ELEMENTS (alphaless_10bpc_formats),
++                                              preferred_formats,
++                                              n_preferred_formats,
+                                               "surface",
+                                               out_config,
+                                               error))
+@@ -2807,9 +2839,13 @@ create_bos_gbm (CoglOnscreen  *onscreen,
+ 
+   if (!should_be_sharable)
+     {
++      const uint32_t *preferred_formats;
++      size_t n_preferred_formats;
++
++      preferred_formats = get_preferred_scanout_formats (&n_preferred_formats);
+       choose_gbm_format (kms_plane,
+-                         alphaless_10bpc_formats,
+-                         G_N_ELEMENTS (alphaless_10bpc_formats),
++                         preferred_formats,
++                         n_preferred_formats,
+                          &gbm_format);
+     }
+ 
