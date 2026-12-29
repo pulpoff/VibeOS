@@ -9,6 +9,8 @@
 
 /* `path` scaled to w × h: cover crops the middle out of a picture of another shape, else it is stretched */
 GdkPixbuf *image_load          (const char *path, int w, int h, gboolean cover);
+/* its px as a texture takes them, w × 4 bytes a row (g_free): any thread's work, the upload being the renderer's own */
+guint8    *image_bgra          (GdkPixbuf *pb);
 GfxTex    *image_texture       (GdkPixbuf *pb);
 
 /* the theme's file for an icon name at px, or NULL; the theme is org.gnome.desktop.interface icon-theme */

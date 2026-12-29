@@ -39,6 +39,8 @@
 #define PIECE_TILE 16       /* texels: a layer is drawn as the tiles of it that are not clear (pieces.h) */
 /* a tablet's layers for the turned screen are decoded this long after its first (parallax_keep_turned) */
 #define KEEP_DELAY_S 5
+/* the first decode's layers side by side, at most: each holds ≈ 50 MB until its texture is made */
+#define DECODE_THREADS 4
 
 typedef struct {
   char   *file;
@@ -876,6 +878,56 @@ decode_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancel
   g_task_return_boolean (task, TRUE);
 }
 
+/* one layer of the first decode, all the way to the px its texture is made of */
+typedef struct {
+  const char *file;
+  int         bw, bh;       /* asked for */
+  int         w, h;         /* got */
+  guint8     *bgra;
+  GArray     *pieces;
+} FirstLayer;
+
+static void
+first_layer (gpointer data, gpointer unused)
+{
+  FirstLayer *f = data;
+  g_autoptr (GdkPixbuf) pb = image_load (f->file, f->bw, f->bh, TRUE);
+  if (!pb)
+    return;
+  f->w = gdk_pixbuf_get_width (pb);
+  f->h = gdk_pixbuf_get_height (pb);
+  f->bgra = image_bgra (pb);
+  f->pieces = layer_pieces (pb);
+}
+
+/* The layers for the screen's first size, decoded side by side: the home waits for them, and one after another they
+ * took a POCO X3 1.8 s of every start. Only the textures are made here, on the renderer's own thread. */
+static void
+decode_first (Parallax *p, int w, int h)
+{
+  guint n = p->layers->len;
+  g_autofree FirstLayer *f = g_new0 (FirstLayer, n);
+  GThreadPool *pool = g_thread_pool_new (first_layer, NULL, MIN (DECODE_THREADS, g_get_num_processors ()), FALSE, NULL);
+  for (guint i = 0; i < n; i++) {
+    Layer *l = p->layers->pdata[i];
+    f[i].file = l->file;
+    layer_size (p, l, w, h, &f[i].bw, &f[i].bh);
+    g_thread_pool_push (pool, &f[i], NULL);
+  }
+  g_thread_pool_free (pool, FALSE, TRUE);     /* (waits for every layer) */
+  for (guint i = 0; i < n; i++) {
+    Layer *l = p->layers->pdata[i];
+    gfx_tex_free (l->tex);
+    gfx_tex_free (l->kept);
+    l->kept = NULL;
+    l->tex = f[i].bgra ? gfx_tex_from_bgra (f[i].w, f[i].h, f[i].bgra, f[i].w * 4) : NULL;
+    g_free (f[i].bgra);
+    g_clear_pointer (&l->pieces, g_array_unref);
+    g_clear_pointer (&l->kept_pieces, g_array_unref);
+    l->pieces = f[i].pieces;
+  }
+}
+
 /* the layers decoded for the new shape are in: they take over, and the old ones are kept for a turn back */
 static void
 decode_done (GObject *source, GAsyncResult *res, gpointer data)
@@ -1004,20 +1056,7 @@ parallax_resize (Parallax *p, int w, int h, double scale)
   }
   if (first && !p->tv) {
     gint64 t0 = g_get_monotonic_time ();
-    for (guint i = 0; i < p->layers->len; i++) {
-      Layer *l = p->layers->pdata[i];
-      int bw, bh;
-      layer_size (p, l, w, h, &bw, &bh);
-      GdkPixbuf *pb = image_load (l->file, bw, bh, TRUE);
-      gfx_tex_free (l->tex);
-      gfx_tex_free (l->kept);
-      l->kept = NULL;
-      l->tex = pb ? image_texture (pb) : NULL;
-      g_clear_pointer (&l->pieces, g_array_unref);
-      g_clear_pointer (&l->kept_pieces, g_array_unref);
-      l->pieces = layer_pieces (pb);
-      g_clear_object (&pb);
-    }
+    decode_first (p, w, h);
     p->tex_w = w;
     p->tex_h = h;
     p->kept_w = p->kept_h = 0;

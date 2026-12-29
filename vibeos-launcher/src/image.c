@@ -32,8 +32,8 @@ image_load (const char *path, int w, int h, gboolean cover)
   return copy;
 }
 
-GfxTex *
-image_texture (GdkPixbuf *pb)
+guint8 *
+image_bgra (GdkPixbuf *pb)
 {
   int w = gdk_pixbuf_get_width (pb), h = gdk_pixbuf_get_height (pb);
   int n = gdk_pixbuf_get_n_channels (pb), stride = gdk_pixbuf_get_rowstride (pb);
@@ -51,9 +51,15 @@ image_texture (GdkPixbuf *pb)
       d[3] = a;
     }
   }
-  GfxTex *t = gfx_tex_from_bgra (w, h, bgra, w * 4);
-  g_free (bgra);
-  return t;
+  return bgra;
+}
+
+GfxTex *
+image_texture (GdkPixbuf *pb)
+{
+  int w = gdk_pixbuf_get_width (pb), h = gdk_pixbuf_get_height (pb);
+  g_autofree guint8 *bgra = image_bgra (pb);
+  return gfx_tex_from_bgra (w, h, bgra, w * 4);
 }
 
 /* ---- the icon theme ------------------------------------------------------------------------------------------- */
