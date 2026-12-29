@@ -337,6 +337,67 @@ on_legal (VibeosListRow *row, VibeosSheet *sheet)
   vibeos_sheet_push (sheet, _("Legal"), sections_page (vibeos_legal, about_of (GTK_WIDGET (row))->legal));
 }
 
+/* `icon` at `scale`, by the window's own renderer, so that it looks as GTK would draw it, and in memory, to outlive the
+ * window; NULL if it cannot be */
+static GdkTexture *
+icon_texture (GtkWidget *widget, GdkPaintable *icon, double scale)
+{
+  GtkNative *native = gtk_widget_get_native (widget);
+  GskRenderer *renderer = native ? gtk_native_get_renderer (native) : NULL;
+  int size = (int) ceil (ICON_SIZE * scale - 0.01);
+  GtkSnapshot *snapshot;
+  g_autoptr (GskRenderNode) node = NULL;
+  g_autoptr (GdkTexture) drawn = NULL;
+  g_autoptr (GdkTextureDownloader) downloader = NULL;
+  g_autoptr (GBytes) bytes = NULL;
+  gsize stride;
+
+  if (!renderer || size < 1)
+    return NULL;
+  snapshot = gtk_snapshot_new ();
+  gtk_snapshot_scale (snapshot, (float) scale, (float) scale);
+  gdk_paintable_snapshot (icon, GDK_SNAPSHOT (snapshot), ICON_SIZE, ICON_SIZE);
+  if (!(node = gtk_snapshot_free_to_node (snapshot))
+      || !(drawn = gsk_renderer_render_texture (renderer, node, &GRAPHENE_RECT_INIT (0, 0, size, size))))
+    return NULL;
+  downloader = gdk_texture_downloader_new (drawn);
+  bytes = gdk_texture_downloader_download_bytes (downloader, &stride);
+  return gdk_memory_texture_new (size, size, GDK_MEMORY_DEFAULT, bytes, stride);
+}
+
+/* the app's icon, drawn once and shown as a texture: GTK draws a vector icon's paths and blurs again in each frame
+ * the sheet moves, 30 ms of a Galaxy S10e's processor for Vibe's, so its sheet came up at 14 frames a second */
+static void
+icon_bake (GtkWidget *image)
+{
+  /* the last one drawn: an app has one icon here */
+  static char *kept_key;
+  static GdkTexture *kept;
+  const char *name = g_object_get_data (G_OBJECT (image), "vibeos-about-icon");
+  GtkNative *native = gtk_widget_get_native (image);
+  GdkSurface *surface = native ? gtk_native_get_surface (native) : NULL;
+  double scale = surface ? gdk_surface_get_scale (surface) : gtk_widget_get_scale_factor (image);
+  g_autoptr (GtkIconPaintable) icon =
+    gtk_icon_theme_lookup_icon (gtk_icon_theme_get_for_display (gtk_widget_get_display (image)), name, NULL,
+                                ICON_SIZE, (int) ceil (scale), gtk_widget_get_direction (image), 0);
+  g_autoptr (GFile) file = gtk_icon_paintable_get_file (icon);
+  g_autofree char *uri = file ? g_file_get_uri (file) : NULL;
+  /* by its file: another icon pack has another */
+  g_autofree char *key = g_strdup_printf ("%s %s %.4f", name, uri ? uri : "", scale);
+
+  if (g_strcmp0 (key, kept_key) != 0)
+    {
+      GdkTexture *texture = icon_texture (image, GDK_PAINTABLE (icon), scale);
+
+      if (!texture)
+        return;
+      g_set_object (&kept, texture);
+      g_object_unref (texture);
+      g_set_str (&kept_key, key);
+    }
+  gtk_image_set_from_paintable (GTK_IMAGE (image), GDK_PAINTABLE (kept));
+}
+
 /* the first page: the app, then the rows, in libadwaita's groups (its website; its issues; credits and legal) */
 static GtkWidget *
 main_page (VibeosSheet *sheet, const VibeosAboutInfo *info)
@@ -351,6 +412,9 @@ main_page (VibeosSheet *sheet, const VibeosAboutInfo *info)
   GtkWidget *row;
 
   gtk_image_set_pixel_size (GTK_IMAGE (icon), ICON_SIZE);
+  g_object_set_data_full (G_OBJECT (icon), "vibeos-about-icon", g_strdup (info->icon_name), g_free);
+  g_signal_connect (icon, "realize", G_CALLBACK (icon_bake), NULL);
+  g_signal_connect (icon, "notify::scale-factor", G_CALLBACK (icon_bake), NULL);
   gtk_widget_add_css_class (icon, "vibeos-about-icon");
   gtk_box_append (GTK_BOX (box), icon);
 
