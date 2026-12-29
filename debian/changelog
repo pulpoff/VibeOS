@@ -1,4 +1,4 @@
-vibeos (1:0.3.2~rc1) unstable; urgency=medium
+vibeos (1:0.3.2~rc2) unstable; urgency=medium
 
   * The battery's time left comes from how the phone is really used,
     mostly asleep, as Android tells it: from the last day on battery, or
@@ -34,13 +34,25 @@ vibeos (1:0.3.2~rc1) unstable; urgency=medium
     frames a second (66 to 79 before), and the Galaxy S10e keeps the blur
     instead of turning the shade opaque.
   * GNOME Shell no longer crashes when an app's GTK 3 window closes
-    (vibeos-mobile-shell 51.1.mobile.22-1+vibeos2), and on the POCO X3 NFC
+    (vibeos-mobile-shell 51.1.mobile.22-1+vibeos3), and on the POCO X3 NFC
     it spends less of the graphics processor on every frame, with the
     device package's update.
   * On the Galaxy S10 family, GNOME Shell and the home screen get a share
     of a fast core while the screen is touched, and the display's and the
     sound's threads can run in real time again, so animations stall less,
     with the device package's update.
+  * Settings' Wallpaper and style page scrolls at 109 to 117 frames a
+    second on the POCO X3 NFC's 120 Hz screen (48 to 65 before). Only the
+    chosen card has a ring now; on the Business and Space themes every
+    card had a faint one.
+  * Unlocking the phone no longer stalls for about a tenth of a second:
+    the date menu's calendar, hidden on a phone, is built when it is
+    shown, not anew at every lock and unlock.
+  * GNOME Shell no longer crashes back to the login screen now and then
+    while apps are busy: VibeOS's memory clean-up after a gesture no
+    longer looks through the shell's timers to find its own.
+  * The About sheet opens smoothly in every app, Vibe's too: its icon is
+    drawn once, not again in every frame of the sheet's movement.
   * A phone whose updater has kept ModemManager back since its install
     gets VibeOS's newer build with this update, and new installs no
     longer hold it.
@@ -48,7 +60,7 @@ vibeos (1:0.3.2~rc1) unstable; urgency=medium
     quarter of the pixels, so the phone's next deep sleep no longer hangs
     after it.
 
- -- pulpoff <pashkovsky@gmail.com>  Tue, 29 Dec 2026 22:10:36 +0100
+ -- pulpoff <pashkovsky@gmail.com>  Tue, 29 Dec 2026 23:51:38 +0100
 
 vibeos (1:0.3.1) unstable; urgency=medium
 
