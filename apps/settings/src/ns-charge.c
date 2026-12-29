@@ -8,6 +8,7 @@
  * tinted green, and nothing where UPower knew nothing (it marks "unknown" when it starts again after the phone was
  * off). It reads the history again every minute while it is shown. */
 #include "ns-charge.h"
+#include "ns-still.h"
 
 #include <glib/gi18n.h>
 #include <math.h>
@@ -400,10 +401,9 @@ ns_charge_history_new (void)
   c->box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 6);
   g_object_set_data_full (G_OBJECT (c->box), "ns-charge", c, (GDestroyNotify) charge_free);
 
-  c->area = gtk_drawing_area_new ();
+  c->area = ns_still_new (draw, c);
   gtk_widget_add_css_class (c->area, "ns-sub");
   gtk_drawing_area_set_content_height (GTK_DRAWING_AREA (c->area), 220);
-  gtk_drawing_area_set_draw_func (GTK_DRAWING_AREA (c->area), draw, c, NULL);
   gtk_box_append (GTK_BOX (c->box), c->area);
 
   c->empty = small_label (_("Charge history appears after some use"), 0);
