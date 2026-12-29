@@ -102,7 +102,6 @@ void        dictate_stage_split_reply    (const char *reply, char **headline, ch
 /* the earlier exchanges, above: `note` is what became of it ("Not carried out", "Sent"), or NULL */
 void        dictate_stage_add_past       (DictateStage *self, const char *said, const char *reply, const char *note);
 void        dictate_stage_clear_past     (DictateStage *self);
-gboolean    dictate_stage_has_past       (DictateStage *self);
 
 /* the dots of a series of steps, for the bar (the introduction, a recording): the step now wide, the ones done in the
  * primary colour */
