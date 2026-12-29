@@ -50,6 +50,8 @@ struct _Win {
   VibeosLayout *layout;
   guint         timer, interval;
   gboolean      gl_read;
+  gboolean      estimating;             /* the battery's time left asked for, not answered yet */
+  gint64        estimated;              /* when it last was (monotonic, µs), 0: never */
 };
 
 static const VibeosAboutSection about_credits[] = {
@@ -599,6 +601,39 @@ update_activity (Win *win)
     win->timer = g_timeout_add (interval, on_tick, win);
 }
 
+/* The battery's time left on how the phone is used (vibeos-battery.h: UPower's history, a few ms in a thread),
+ * asked for at the start and then once a minute at most while the Battery tab shows: it moves by the hour. Each
+ * answer holds the window. */
+#define ESTIMATE_EVERY_US (60 * G_USEC_PER_SEC)
+
+static void
+on_estimate (GObject *source, GAsyncResult *result, gpointer data)
+{
+  g_autoptr(GtkWidget) window = data;
+  Win *win = g_object_get_data (G_OBJECT (window), "info-win");
+  VibeosBatteryEstimate estimate;
+  gboolean known = vibeos_battery_estimate_finish (result, &estimate, NULL);
+
+  if (!win)
+    return;
+  win->estimating = FALSE;
+  info_env_set_battery (&win->env, known ? &estimate : NULL);
+  if (win->current == INFO_TAB_BATTERY && visible (win))
+    refresh (win);
+}
+
+static void
+estimate_battery (Win *win)
+{
+  gint64 now = g_get_monotonic_time ();
+
+  if (win->estimating || (win->estimated && now - win->estimated < ESTIMATE_EVERY_US))
+    return;
+  win->estimating = TRUE;
+  win->estimated = now;
+  vibeos_battery_estimate_async (NULL, on_estimate, g_object_ref (win->window));
+}
+
 static void
 refresh (Win *win)
 {
@@ -606,6 +641,8 @@ refresh (Win *win)
 
   if (win->current == INFO_TAB_ABOUT)
     return;
+  if (win->current == INFO_TAB_BATTERY)
+    estimate_battery (win);
   info_state_refresh (win->state, win->current);
   info_bus_read (win->bus, &win->env);
   /* (the screen turns, or the window moves to another) */
@@ -779,6 +816,8 @@ info_window_new (GtkApplication *app)
   win->state = info_state_new ();
   info_env_read_versions (&win->env);
   win->bus = info_bus_new (G_CALLBACK (on_bus_changed), win);
+  /* (for the report too, which has the Battery tab in it) */
+  estimate_battery (win);
   win->current = -1;
 
   win->bar = vibeos_top_bar_new (_("Info"));

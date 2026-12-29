@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-info\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-17 22:09+0100\n"
+"POT-Creation-Date: 2026-12-26 23:40+0100\n"
 "PO-Revision-Date: 2026-12-17 21:36+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: Hebrew\n"
@@ -500,6 +500,11 @@ msgstr "זמן עד לטעינה מלאה"
 msgid "Time left"
 msgstr "זמן שנותר"
 
+#. TRANSLATORS: the time the battery lasts if it goes on being used as it is this moment
+#: src/info-tab-power.c
+msgid "At the current rate"
+msgstr "בקצב הנוכחי"
+
 #: src/info-tab-power.c
 msgid "Other batteries"
 msgstr "סוללות נוספות"
@@ -944,7 +949,6 @@ msgstr ""
 "\"מידע\" קורא את מה שהוא מציג ישירות מהמערכת; שום דבר לא יוצא מהמכשיר, אלא "
 "אם משתפים דוח."
 
-#. the report shared at once (where the original has its online validation), and the menu
 #: src/info-window.c
 msgid "Share report"
 msgstr "שיתוף הדוח"
@@ -976,6 +980,8 @@ msgstr ""
 msgid "About Info"
 msgstr "מידע על האפליקציה"
 
+#. the menu (Share report is in it and on the About tab): libvibeos's ⋮, as large and in the same place as in the
+#. * other apps
 #: src/info-window.c
 msgid "More options"
 msgstr "אפשרויות נוספות"

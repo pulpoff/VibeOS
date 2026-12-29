@@ -111,6 +111,7 @@ info_env_clear (InfoEnv *env)
   g_free (env->accel_orientation);
   g_free (env->accel_tilt);
   g_free (env->light_unit);
+  g_free (env->battery_left);
   memset (env, 0, sizeof *env);
 }
 

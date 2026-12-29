@@ -65,6 +65,12 @@ on_local_options (GApplication *app, GVariantDict *options, gpointer data)
   info_prefs_load (&prefs, path);
   state = info_state_new ();
   info_env_read_versions (&env);
+  {
+    VibeosBatteryEstimate estimate;
+
+    if (vibeos_battery_estimate_sync (&estimate, NULL, NULL))
+      info_env_set_battery (&env, &estimate);
+  }
   /* a second sample of /proc/stat for the load */
   g_usleep (G_USEC_PER_SEC / 4);
   info_state_refresh (state, INFO_TAB_SOC);

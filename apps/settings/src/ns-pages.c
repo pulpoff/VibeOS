@@ -1276,35 +1276,29 @@ charge_mah_got (GObject *src, GAsyncResult *res, gpointer page)
   g_object_unref (page);
 }
 
+/* The level and what the battery is doing. On battery, the time it lasts is libvibeos's estimate from the phone's
+ * own use, asleep most of the time (vibeos-battery.h), said as Android's page says it: "Until about 14:30", "About 1
+ * day 4 h left". UPower's TimeToEmpty is the drain of the moment, with the screen on and Settings open: a fraction
+ * of what the charge lasts. The time to full is UPower's: a charge's rate holds. */
 static void
 charge_got (GObject *src, GAsyncResult *res, gpointer page)
 {
   Charge *ch = g_object_get_data (page, "charge");
-  g_autoptr (GVariant) v = g_dbus_connection_call_finish (G_DBUS_CONNECTION (src), res, NULL);
-  g_autoptr (GVariant) props = NULL;
-  if (v)
-    g_variant_get (v, "(@a{sv})", &props);
-  double p = 0;
-  guint32 st = 0;
-  gint64 empty = 0, full = 0;
-  if (props) {
-    g_variant_lookup (props, "Percentage", "d", &p);
-    g_variant_lookup (props, "State", "u", &st);
-    g_variant_lookup (props, "TimeToEmpty", "x", &empty);
-    g_variant_lookup (props, "TimeToFull", "x", &full);
-  }
+  VibeosBatteryEstimate e = { 0 };
+  gboolean known = vibeos_battery_estimate_finish (res, &e, NULL);
+  double p = known ? e.percent : 0;
   g_autofree char *big = g_strdup_printf ("%.0f", p);
   gtk_label_set_text (GTK_LABEL (ch->big), big);
   ch->level = p;
   gtk_widget_queue_draw (ch->bar);
-  g_autofree char *left = duration (empty);
-  g_autofree char *tofull = duration (full);
+  g_autofree char *left = known ? vibeos_battery_format_left (e.seconds_left, NULL) : NULL;
+  g_autofree char *tofull = known ? duration (e.time_to_full) : NULL;
   /* TRANSLATORS: %s is a time ("1 h 20 min") */
-  g_autofree char *say = st == 1 ? (tofull ? g_strdup_printf (_("Charging • full in %s"),
-                                                              tofull) : g_strdup (_("Charging")))
-                       : st == 4 ? g_strdup (_("Fully charged"))
-                       : left ? g_strdup_printf (_("About %s left"), left) : g_strdup (_("On battery"));
-  gtk_label_set_text (GTK_LABEL (ch->state), props ? say : _("No battery information"));
+  g_autofree char *say = e.state == VIBEOS_BATTERY_CHARGING
+                         ? (tofull ? g_strdup_printf (_("Charging • full in %s"), tofull) : g_strdup (_("Charging")))
+                         : e.state == VIBEOS_BATTERY_FULL ? g_strdup (_("Fully charged"))
+                         : left ? g_steal_pointer (&left) : g_strdup (_("On battery"));
+  gtk_label_set_text (GTK_LABEL (ch->state), known ? say : _("No battery information"));
   g_object_unref (page);
 }
 
@@ -1563,12 +1557,7 @@ ns_page_battery (GtkWidget *row, gpointer data)
   gtk_box_append (GTK_BOX (c), head);
   g_autoptr (GTask) mah = g_task_new (NULL, NULL, charge_mah_got, g_object_ref (page));
   g_task_run_in_thread (mah, charge_mah_read);
-  g_autoptr (GDBusConnection) bus = g_bus_get_sync (G_BUS_TYPE_SYSTEM, NULL, NULL);
-  if (bus)
-    g_dbus_connection_call (bus, "org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice",
-                            "org.freedesktop.DBus.Properties", "GetAll",
-                            g_variant_new ("(s)", "org.freedesktop.UPower.Device"), G_VARIANT_TYPE ("(a{sv})"),
-                            G_DBUS_CALL_FLAGS_NONE, 3000, NULL, charge_got, g_object_ref (page));
+  vibeos_battery_estimate_async (NULL, charge_got, g_object_ref (page));
 
   /* No "Show battery percentage" (org.gnome.desktop.interface show-battery-percentage): the status bar's battery
    * (statusbar.js paintBattery) has no number in it yet. It needs the level drawn into the battery's body when the

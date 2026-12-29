@@ -46,7 +46,7 @@ test_s10e (void)
   InfoEnv env = { .px_width = 1080, .px_height = 2280, .width_mm = 62, .height_mm = 131, .scale = 2.5,
                   .refresh_mhz = 60000, .proxy = TRUE, .has_accel = TRUE, .has_light = TRUE, .has_proximity = TRUE,
                   .has_compass = TRUE, .accel_orientation = "normal", .light_unit = "lux", .light_level = 6,
-                  .heading = 300.27 };
+                  .heading = 300.27, .battery_left = (char *) "15 h" };
   g_autoptr(InfoTable) soc = info_tab_soc (state, &prefs, &env);
   g_autoptr(InfoTable) device = info_tab_device (state, &prefs, &env);
   g_autoptr(InfoTable) system = info_tab_system (state, &prefs, &env);
@@ -111,8 +111,19 @@ test_s10e (void)
   g_assert_cmpstr (value (battery, "full"), ==, "2283 mAh (76%)");
   g_assert_cmpstr (value (battery, "charge"), ==, "1257 mAh");
   g_assert_cmpstr (value (battery, "cycles"), ==, "438");
+  /* the time left on how the phone is used (the window's estimate), and the driver's at the drain of the moment */
   g_assert_cmpstr (label (battery, "time"), ==, "Time left");
-  g_assert_cmpstr (value (battery, "time"), ==, "2 h 14 min");
+  g_assert_cmpstr (value (battery, "time"), ==, "15 h");
+  g_assert_cmpstr (label (battery, "time-now"), ==, "At the current rate");
+  g_assert_cmpstr (value (battery, "time-now"), ==, "2 h 14 min");
+  /* with no estimate (none yet, or UPower not there), only the drain of the moment's, under its own name */
+  {
+    InfoEnv bare = { 0 };
+    g_autoptr(InfoTable) alone = info_tab_battery (state, &prefs, &bare);
+
+    g_assert_null (info_table_find (alone, "time"));
+    g_assert_cmpstr (value (alone, "time-now"), ==, "2 h 14 min");
+  }
   g_assert_null (info_table_find (battery, "peripherals"));
 
   g_assert_cmpstr (value (thermal, "battery"), ==, "29.0 °C");

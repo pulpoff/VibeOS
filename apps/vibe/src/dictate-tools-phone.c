@@ -26,6 +26,7 @@
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <time.h>
+#include <vibeos-battery.h>
 
 #define DBUS_TIMEOUT_MS 4000
 /* EDS's wait for a book or calendar to go online: none, its cache answers at once. EDS reads (guint32) -1 as no wait
@@ -498,53 +499,96 @@ get_time (JsonObject *args, ToolRun *run, GError **error)
 
 static char *fact_duration (gint64 seconds);
 
+/* the time left as the model is told it, rounded as the estimate allows (vibeos_battery_round): "15 h", "2 h 30 min",
+ * "1 day 4 h", "less than 15 min", "more than 2 days" */
+static char *
+left_text (gint64 seconds)
+{
+  gint64 r = vibeos_battery_round (seconds);
+
+  if (seconds < 15 * 60)
+    return g_strdup ("less than 15 min");
+  if (r >= 2 * 24 * 3600)
+    return g_strdup ("more than 2 days");
+  if (r >= 24 * 3600)
+    return r > 24 * 3600 ? g_strdup_printf ("1 day %d h", (int) (r / 3600 - 24)) : g_strdup ("1 day");
+  return duration_text (r);
+}
+
+/* when a time left under two days ends, for the model: "14:30 today", "04:00 tomorrow", "09:00 Sunday" */
+static char *
+until_text (gint64 seconds)
+{
+  static const char *const days[] = { NULL, "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday",
+                                      "Sunday" };
+  g_autoptr (GDateTime) now = g_date_time_new_now_local ();
+  g_autoptr (GDateTime) end = g_date_time_add_seconds (now, (double) vibeos_battery_round (seconds));
+  g_autofree char *clock = g_date_time_format (end, "%H:%M");
+  g_autoptr (GDate) today = g_date_new_dmy (g_date_time_get_day_of_month (now), g_date_time_get_month (now),
+                                            g_date_time_get_year (now));
+  g_autoptr (GDate) that_day = g_date_new_dmy (g_date_time_get_day_of_month (end), g_date_time_get_month (end),
+                                               g_date_time_get_year (end));
+  int apart = g_date_days_between (today, that_day);
+
+  return g_strdup_printf ("%s %s", clock, apart == 0 ? "today" : apart == 1 ? "tomorrow"
+                                                                 : days[g_date_time_get_day_of_week (end)]);
+}
+
+/* The level and the state from UPower, and the time left from how the phone is used, asleep most of the day, as the
+ * battery page says it (libvibeos's estimate from UPower's history, vibeos-battery.h). UPower's TimeToEmpty is the
+ * drain of the moment, with the screen on and Vibe working: told as such, for "if I keep using it like this". */
 static JsonNode *
 get_battery (JsonObject *args, ToolRun *run, GError **error)
 {
-  g_autoptr (GVariant) props = dbus_properties (G_BUS_TYPE_SYSTEM, "org.freedesktop.UPower",
-                                                "/org/freedesktop/UPower/devices/DisplayDevice",
-                                                "org.freedesktop.UPower.Device", run, error);
+  VibeosBatteryEstimate e;
   g_autoptr (JsonBuilder) b = json_builder_new ();
-  double percent = 0;
-  guint32 state = 0;
-  gint64 to_empty = 0, to_full = 0;
-  gboolean present = FALSE;
+  int percent;
 
-  if (!props)
+  if (!vibeos_battery_estimate_sync (&e, tool_run_cancellable (run), error))
     return NULL;
-  g_variant_lookup (props, "Percentage", "d", &percent);
-  g_variant_lookup (props, "State", "u", &state);
-  g_variant_lookup (props, "TimeToEmpty", "x", &to_empty);
-  g_variant_lookup (props, "TimeToFull", "x", &to_full);
-  g_variant_lookup (props, "IsPresent", "b", &present);
-  if (!present)
+  if (!e.present)
     {
       tool_error (error, "This device has no battery.");
       return NULL;
     }
+  percent = (int) (e.percent + 0.5);
   json_builder_begin_object (b);
-  add_int (b, "percent", (gint64) (percent + 0.5));
-  /* UPower: 1 charging, 2 discharging, 4 full, 5 pending charge */
-  add_bool (b, "charging", state == 1);
-  if (state == 4)
+  add_int (b, "percent", percent);
+  add_bool (b, "charging", e.state == VIBEOS_BATTERY_CHARGING);
+  if (e.state == VIBEOS_BATTERY_FULL)
     add_bool (b, "full", TRUE);
-  if (state == 1 && to_full > 0)
+  if (e.state == VIBEOS_BATTERY_CHARGING && e.time_to_full > 0)
     {
-      g_autofree char *t = duration_text (to_full);
+      g_autofree char *t = duration_text (e.time_to_full);
       add_string (b, "time_to_full", t);
     }
-  else if (state == 2 && to_empty > 0)
+  else if (e.seconds_left > 0)
     {
-      g_autofree char *t = duration_text (to_empty);
+      g_autofree char *t = left_text (e.seconds_left);
       add_string (b, "time_left", t);
+      if (vibeos_battery_round (e.seconds_left) < 2 * 24 * 3600)
+        {
+          g_autofree char *until = until_text (e.seconds_left);
+          add_string (b, "lasts_until", until);
+        }
+      add_string (b, "time_left_based_on",
+                  e.weight >= 1 ? "how the phone was used on battery over the last day"
+                  : e.weight > 0 ? "how the phone was used on battery so far, and a typical day mostly asleep"
+                                 : "a typical day, mostly asleep");
+      if (e.time_to_empty > 0)
+        {
+          g_autofree char *now = duration_text (e.time_to_empty);
+          add_string (b, "time_left_if_used_like_now", now);
+        }
     }
   {
-    g_autofree char *left = state == 2 && to_empty > 0 ? fact_duration (to_empty) : NULL;
-    g_autofree char *fact = state == 4 ? g_strdup_printf (_("%d %%, full"), (int) (percent + 0.5))
-                            : state == 1 ? g_strdup_printf (_("%d %%, charging"), (int) (percent + 0.5))
+    gint64 r = vibeos_battery_round (e.seconds_left);
+    g_autofree char *left = e.seconds_left > 0 && r < 2 * 24 * 3600 ? fact_duration (r) : NULL;
+    g_autofree char *fact = e.state == VIBEOS_BATTERY_FULL ? g_strdup_printf (_("%d %%, full"), percent)
+                            : e.state == VIBEOS_BATTERY_CHARGING ? g_strdup_printf (_("%d %%, charging"), percent)
                             /* TRANSLATORS: the battery's level, and the time it lasts on it: "40 %, about 3 h left" */
-                            : left ? g_strdup_printf (_("%d %%, about %s left"), (int) (percent + 0.5), left)
-                                   : g_strdup_printf (_("%d %%"), (int) (percent + 0.5));
+                            : left ? g_strdup_printf (_("%d %%, about %s left"), percent, left)
+                                   : g_strdup_printf (_("%d %%"), percent);
     tool_run_fact (run, _("Battery"), fact);
   }
   return finish (b);

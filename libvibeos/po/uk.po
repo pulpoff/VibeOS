@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: libvibeos-1\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-20 01:05+0100\n"
+"POT-Creation-Date: 2026-12-26 23:36+0100\n"
 "PO-Revision-Date: 2026-11-25 22:34+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: Ukrainian\n"
@@ -80,6 +80,71 @@ msgstr "Повідомити про проблему"
 #, c-format
 msgid "About %s"
 msgstr "Про додаток «%s»"
+
+#. TRANSLATORS: a battery's time left, under a quarter of an hour
+#: vibeos-battery.c
+msgid "Less than 15 min"
+msgstr "Менше 15 хв"
+
+#. TRANSLATORS: a battery's time left, in minutes
+#: vibeos-battery.c
+#, c-format
+msgid "%d min"
+msgstr "%d хв"
+
+#. TRANSLATORS: a battery's time left, in hours and minutes; then in hours
+#: vibeos-battery.c
+#, c-format
+msgid "%d h %d min"
+msgstr "%d год %d хв"
+
+#: vibeos-battery.c
+#, c-format
+msgid "%d h"
+msgstr "%d год"
+
+#. TRANSLATORS: a battery's time left, one day and some hours; then one day
+#: vibeos-battery.c
+#, c-format
+msgid "1 day %d h"
+msgstr "1 день %d год"
+
+#: vibeos-battery.c
+msgid "1 day"
+msgstr "1 день"
+
+#. TRANSLATORS: a battery's time left, two days or more
+#: vibeos-battery.c
+msgid "More than 2 days"
+msgstr "Понад 2 дні"
+
+#. TRANSLATORS: what the battery page says when it may be empty within a quarter of an hour
+#: vibeos-battery.c
+msgid "Less than 15 min left"
+msgstr "Залишилося менше 15 хв"
+
+#. TRANSLATORS: when the battery will run out: %s is a time of day ("14:30", "2:30 PM"), today; then
+#. * tomorrow
+#: vibeos-battery.c
+#, c-format
+msgid "Until about %s tomorrow"
+msgstr "Приблизно до %s завтра"
+
+#: vibeos-battery.c
+#, c-format
+msgid "Until about %s"
+msgstr "Приблизно до %s"
+
+#. TRANSLATORS: %s is a battery's time left of a day or more ("1 day 4 h")
+#: vibeos-battery.c
+#, c-format
+msgid "About %s left"
+msgstr "Залишилося приблизно %s"
+
+#. TRANSLATORS: what the battery page says when it lasts two days or more
+#: vibeos-battery.c
+msgid "More than 2 days left"
+msgstr "Залишилося понад 2 дні"
 
 #: vibeos-menu.c
 msgid "About"

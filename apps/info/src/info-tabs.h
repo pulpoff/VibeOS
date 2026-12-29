@@ -49,7 +49,10 @@ typedef struct {
   /* UPower's battery (its DisplayDevice): what the power_supply files may not say */
   gboolean upower;
   double   up_energy_rate;        /* W */
-  gint64   up_time_to_empty, up_time_to_full;   /* seconds, 0: not known */
+  gint64   up_time_to_empty, up_time_to_full;   /* seconds, 0: not known; to empty at the drain of the moment */
+  /* the time the battery lasts on how the phone is used, asleep most of the day (libvibeos's estimate from UPower's
+   * history, info-env.h): "15 h"; NULL when not known or not on battery */
+  char    *battery_left;
 } InfoEnv;
 
 typedef struct {
