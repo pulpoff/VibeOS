@@ -25,11 +25,18 @@ void           dictate_remote_set_network_monitor (GNetworkMonitor *monitor);
 void           dictate_remote_reset       (DictateRemote *self, const char *system);
 void           dictate_remote_set_system  (DictateRemote *self, const char *system);
 /* a line after the newest question's words in every request from now on ("[Answer in Russian.]"), never kept in the
- * conversation (not to Claude: see body_of); NULL: none */
+ * conversation (not to Claude: see body_of), but by a server of the user's own: there it stays with its question
+ * until another note takes its place, so that the conversation only grows. NULL: none */
 void           dictate_remote_set_note    (DictateRemote *self, const char *note);
 /* the exchanges the model is given at most, the newest: older ones are dropped as each question comes
  * (DICTATE_TALK_HISTORY) */
 #define DICTATE_REMOTE_HISTORY 12
+/* a server of the user's own reads the system prompt, the tools and the conversation so far now, so that the next
+ * question is only its own words to read (half a minute for the prompt and the tools on an M1 Max). Waits for it, so
+ * whether the server is there at all is asked first, with a short timeout (dictate_remote_is_there ()). FALSE when
+ * it was not done, or not such a server */
+gboolean       dictate_remote_is_there    (const char *address, GCancellable *cancellable);
+gboolean       dictate_remote_read_ahead  (DictateRemote *self, const char *tools, GCancellable *cancellable);
 /* the last question and what followed it dropped */
 void           dictate_remote_forget_turn (DictateRemote *self);
 void           dictate_remote_forget_reply (DictateRemote *self);

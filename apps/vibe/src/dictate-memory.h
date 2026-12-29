@@ -9,7 +9,7 @@
  * (The conversation itself is dictate-history.h's.) */
 #pragma once
 
-#include <glib.h>
+#include <gio/gio.h>
 
 G_BEGIN_DECLS
 
@@ -19,6 +19,9 @@ G_BEGIN_DECLS
 char *dictate_memory_notes       (void);
 /* the user said this, to be taken into the notes; `address` is the model's server, asked when it is time */
 void  dictate_memory_heard       (const char *said, const char *address);
+/* a server of the user's own is not asked in the middle of a conversation, which it would have to read again after:
+ * what the user said waits for this, before the next conversation. Writes the notes when it is time, and waits */
+void  dictate_memory_catch_up    (const char *address, GCancellable *cancellable);
 /* what has not been taken in yet is dropped: the conversation was cleared */
 void  dictate_memory_drop_pending (void);
 /* all of it, the notes too */
