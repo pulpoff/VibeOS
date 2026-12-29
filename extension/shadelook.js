@@ -4,8 +4,8 @@
 // A new device (or one whose kernel, Mesa, shell, extension or screen refresh changed since it was measured) starts
 // with the blur and times the shade's own animations: every stage paint while the shade opens or closes with the blur
 // showing, as the interval since the paint before. After SETTLED_OPENINGS openings (each followed by its closing) with
-// at least MIN_INTERVALS intervals in all, the 95th percentile of the intervals is compared with the refresh period:
-// within 1.2 periods the blur stays, over it the opaque look takes its place. The opaque look takes over only once two
+// at least MIN_INTERVALS intervals in all, the 95th percentile of the intervals is compared with the refresh period
+// (60 Hz's on a faster panel): within 1.2 periods the blur stays, over it the opaque look takes its place. The opaque look takes over only once two
 // shell sessions (two starts of the shell) have each measured over the limit: one slow measurement (a charger plugged
 // in, the device busy) keeps the blur and measures again at the next start, and a measurement within the limit
 // forgets an earlier slow one. The verdict and what it was measured on are kept in shade-look.json in the user's state
@@ -18,14 +18,15 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 import * as Config from 'resource:///org/gnome/shell/misc/config.js';
-import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
+import {refreshRate} from './redraws.js';
 import {TABLET} from './units.js';
 
 const SETTLED_OPENINGS = 3;
 const MIN_INTERVALS = 30;
 const MIN_SESSION_FRAMES = 6;           // fewer paints in one animation: a flick that never went anywhere
 const BUDGET_MARGIN = 1.2;              // the 95th percentile may be 20 % over the refresh period
+const SLOWEST_PERIOD = 1000 / 60;       // ms: a faster panel does not lose the blur for what 60 Hz would hold
 const STATE_VERSION = 1;
 const OPAQUE_SESSIONS = 2;              // shell sessions that measure over the limit before the opaque look is kept
 
@@ -174,7 +175,7 @@ export class ShadeLook {
     }
 
     _refresh() {
-        return Math.round((Main.layoutManager.primaryMonitor?.refresh_rate || 60) * 100) / 100;
+        return Math.round(refreshRate() * 100) / 100;
     }
 
     _load() {
@@ -259,7 +260,7 @@ export class ShadeLook {
     _decide() {
         const refresh = this._refresh();
         const period = 1000 / refresh;
-        const limit = period * BUDGET_MARGIN;
+        const limit = Math.max(period, SLOWEST_PERIOD) * BUDGET_MARGIN;
         const p95 = percentile95(this._intervals);
         const frames = this._intervals.length;
         const mean = this._intervals.reduce((s, v) => s + v, 0) / frames;

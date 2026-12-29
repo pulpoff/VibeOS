@@ -5,9 +5,8 @@
 // own lengths.
 import GLib from 'gi://GLib';
 
-import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-
 import {FlagFile} from './flagfile.js';
+import {refreshRate} from './redraws.js';
 
 const BURST_GAP_MS = 100;
 const MIN_FRAMES = 5;                   // fewer: a cursor blink, a clock tick
@@ -83,7 +82,7 @@ export class FrameLog {
         this._burst = null;
         if (!b || b.paints.length < MIN_FRAMES)
             return;
-        const refresh = 1000 / (Main.layoutManager.primaryMonitor?.refresh_rate || 60);
+        const refresh = 1000 / refreshRate();
         const sorted = [...b.intervals].sort((x, y) => x - y);
         const mean = sorted.reduce((s, v) => s + v, 0) / sorted.length;
         const p95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))];
