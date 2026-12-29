@@ -1,3 +1,55 @@
+vibeos (1:0.3.2~rc1) unstable; urgency=medium
+
+  * The battery's time left comes from how the phone is really used,
+    mostly asleep, as Android tells it: from the last day on battery, or
+    from the phone's own sleep draw until there is enough of it. Settings,
+    Info and Vibe say it; Info also shows the drain of the moment as "At
+    the current rate".
+  * Settings' brightness slider in Display stands where the shade's does,
+    and follows it as you move the shade's slider, as the adaptive
+    brightness changes it and as the brightness keys do.
+  * Where the phone has no light sensor, or not yet (the Galaxy S22 until
+    its sensors start), adaptive brightness changes nothing, and the
+    screen is as bright as the slider says.
+  * Info no longer asks the graphics processor for its name. Opening Info
+    could hang the Galaxy S22's GPU. The GPU's name comes from VibeOS's
+    table of chips, and the System tab has no OpenGL row.
+  * Vibe chats with the model you choose in its Settings, under Chat
+    model: GLM, DeepSeek, OpenAI, Claude, or DeepSeek on a computer of
+    your own through ds4-server, with a test of the connection. VibeOS's
+    own server stays the default. A server of your own reads each
+    conversation only once, and each phone can keep a session of its own
+    there.
+  * The power menu has Restart to recovery after Restart. It asks first,
+    and restarts the phone into its recovery (TWRP or LineageOS Recovery)
+    on the Galaxy S10, S10e and S10+, the S20 FE and the POCO X3 NFC, with
+    their device packages' update. It is never shown on the lock screen.
+  * The home screen's app drawer opens, scrolls and closes at 117 to 120
+    frames a second on the POCO X3 NFC's 120 Hz screen (73 to 106
+    before), and the home screen draws nothing while the phone lies
+    still: after 10 s without movement, the wallpaper follows a tilt
+    again after the next touch.
+  * The top shade's blur takes about a quarter less of the graphics
+    processor's time: the POCO X3 NFC pulls the shade at 110 to 115
+    frames a second (66 to 79 before), and the Galaxy S10e keeps the blur
+    instead of turning the shade opaque.
+  * GNOME Shell no longer crashes when an app's GTK 3 window closes
+    (vibeos-mobile-shell 51.1.mobile.22-1+vibeos2), and on the POCO X3 NFC
+    it spends less of the graphics processor on every frame, with the
+    device package's update.
+  * On the Galaxy S10 family, GNOME Shell and the home screen get a share
+    of a fast core while the screen is touched, and the display's and the
+    sound's threads can run in real time again, so animations stall less,
+    with the device package's update.
+  * A phone whose updater has kept ModemManager back since its install
+    gets VibeOS's newer build with this update, and new installs no
+    longer hold it.
+  * On the Galaxy S9, the charging animation's light is drawn at a
+    quarter of the pixels, so the phone's next deep sleep no longer hangs
+    after it.
+
+ -- pulpoff <pashkovsky@gmail.com>  Tue, 29 Dec 2026 22:10:36 +0100
+
 vibeos (1:0.3.1) unstable; urgency=medium
 
   * Location: an app that needs the phone's position while Location is off
