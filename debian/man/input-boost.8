@@ -29,6 +29,11 @@ CPU floors while boosted, as "policy0=1324800 policy6=1209600" (kHz; default non
 .B INPUT_BOOST_CPU_REST
 Their floors otherwise, the same way (default: as for the GPU, the lowest being cpuinfo_min_freq).
 .TP
+.B INPUT_BOOST_TASKS
+Programs whose main thread asks the scheduler for at least so much of a CPU while boosted, as
+"gnome-shell=384 vibeos-launcher=384" (of 1024, the biggest core at its full speed; default none). What they start
+does not ask for it. Needs a kernel with CONFIG_UCLAMP_TASK.
+.TP
 .B INPUT_BOOST_HOLD_MS
 How long the boost outlasts the last event (default 1000). A finger that rests on the screen holds it, for 10 s at most without an event.
 .TP

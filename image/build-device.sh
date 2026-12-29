@@ -614,8 +614,11 @@ s10e)
 	# a quarter of the clock they needed), 433 MHz from 2026-12-19 (the owner: the phone got hot while scrolling; tried
 	# on it, "feels fine"). input-boost.c's 5.7 ms of GPU per launcher frame at 572 MHz is about 8 ms at 433 on the same
 	# 156-572 MHz curve, inside the 16.7 ms of a 60 Hz frame (an estimate: the GPU's voltages are not exposed). The
-	# hold stays 1000 ms; panfrost is loaded by s10e-gpu-load
-	boost "[Unit]" "After=s10e-gpu-load.service" "[Service]" "Environment=INPUT_BOOST_GPU_HZ=433000000"
+	# hold stays 1000 ms; panfrost is loaded by s10e-gpu-load. The shell and the launcher ask for 384 of 1024 while
+	# touched (2026-12-29, input-boost.c has the figures): an A75 at 1.4 GHz, and no CPU floor, which every other
+	# thread would run at too. 512 missed no fewer refreshes to speak of and took the M4s more
+	boost "[Unit]" "After=s10e-gpu-load.service" "[Service]" "Environment=INPUT_BOOST_GPU_HZ=433000000" \
+		"Environment=\"INPUT_BOOST_TASKS=gnome-shell=384 vibeos-launcher=384\""
 	# the BCM4375's radio back to sleep 200 ms after the last frame (brcmfmac asks for 2 s), and while the screen is off
 	# with Wi-Fi still up (music or a download keeping the phone awake, gateway mode: s10e-minimal unloads Wi-Fi only
 	# before a sleep) every third beacon and the LAN's broadcast and multicast kept in the chip (2026-12-24)

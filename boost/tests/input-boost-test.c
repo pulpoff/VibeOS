@@ -1,11 +1,13 @@
 /* input-boost's tests: its functions against a fake sysfs in a temporary directory (no device, no root, nothing of
  * the machine's is read or written). One test per behaviour: the hold, the floors held while hardware is busy, the
  * GPU yielded to a game, the floors' rest (given, from the start, after a boost that died, --rest), the journal levels
- * of its lines, a pen counted as touch, the wait for the GPU's devfreq, and the daemon's loop and clean stop. */
+ * of its lines, a pen counted as touch, the wait for the GPU's devfreq, the programs' share of a CPU (on children of the
+ * test's own), and the daemon's loop and clean stop. */
 #define main input_boost_main
 #include "../input-boost.c"
 #undef main
 
+#include <sys/prctl.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 
@@ -71,12 +73,12 @@ reset (void)
   snprintf (cpu, sizeof cpu, "%s/sys/cpu", root);
   devfreq_dir = dev;
   cpufreq_dir = cpu;
-  n_floors = n_gpu_while = n_all_while = n_devices = 0;
+  n_tasks = n_floors = n_gpu_while = n_all_while = n_devices = 0;
   hold_ms = 1000;
   snprintf (gpu_yield, sizeof gpu_yield, "%s/run/vibeos/gpu-boost", root);
   const char *vars[] = { "INPUT_BOOST_GPU", "INPUT_BOOST_GPU_HZ", "INPUT_BOOST_GPU_REST", "INPUT_BOOST_CPU",
                          "INPUT_BOOST_CPU_REST", "INPUT_BOOST_HOLD_MS", "INPUT_BOOST_GPU_WHILE", "INPUT_BOOST_ALL_WHILE",
-                         "INPUT_BOOST_GPU_YIELD" };
+                         "INPUT_BOOST_GPU_YIELD", "INPUT_BOOST_TASKS" };
   for (size_t i = 0; i < sizeof vars / sizeof *vars; i++)
     unsetenv (vars[i]);
 }
@@ -424,6 +426,103 @@ test_daemon (void)
   CHECK (!strcmp (get (GPU), "267000000") && !strcmp (get (CPU0), "300000"));
 }
 
+/* A child of ours under NAME; one written to RUN starts a child of its own and says its pid on ANSWER */
+static pid_t
+child (const char *name, int *run, int *answer)
+{
+  int in[2], out[2];
+  char c;
+  if (pipe (in) || pipe (out))
+    abort ();
+  pid_t pid = fork ();
+  if (pid) {
+    close (in[0]);
+    close (out[1]);
+    *run = in[1];
+    *answer = out[0];
+    if (read (*answer, &c, 1) != 1)
+      abort ();
+    return pid;
+  }
+  close (in[1]);
+  close (out[0]);
+  prctl (PR_SET_PDEATHSIG, SIGKILL);
+  prctl (PR_SET_NAME, name);
+  if (write (out[1], "r", 1) != 1)
+    _exit (1);
+  while (read (in[0], &c, 1) == 1) {
+    pid_t p = fork ();
+    if (!p) {
+      prctl (PR_SET_PDEATHSIG, SIGKILL);
+      for (;;)
+        pause ();
+    }
+    if (write (out[1], &p, sizeof p) != sizeof p)
+      _exit (1);
+  }
+  _exit (0);
+}
+
+static int
+util_min (pid_t pid)
+{
+  Attr a = { .size = sizeof a };
+  return syscall (SYS_sched_getattr, pid, &a, sizeof a, 0) ? -1 : (int) a.util_min;
+}
+
+/* 9. The programs' share of a CPU: set with every floor and no less, taken back at rest, never the share of what they
+ * start, a process that came since found at the next rest, one that went or whose number is another's left alone */
+static void
+test_tasks (void)
+{
+  reset ();
+  setenv ("INPUT_BOOST_GPU_HZ", "0", 1);
+  setenv ("INPUT_BOOST_TASKS", "ib-test-one=512 ib-test-two=4000", 1);
+  CHECK (configure (0));                                       /* tasks alone are enough to run for */
+  CHECK (n_tasks == 2 && tasks[0].min == 512 && tasks[1].min == 1024);
+  int run, answer, run2, answer2;
+  pid_t one = child ("ib-test-one", &run, &answer);
+  int was = util_min (one);
+  if (!clamp (one, 100) || util_min (one) != 100) {
+    fprintf (stderr, "no uclamp here: the programs' share is not tested\n");
+    kill (one, SIGKILL);
+    waitpid (one, NULL, 0);
+    return;
+  }
+  CHECK (clamp (one, -1) && util_min (one) == was);
+  apply_tasks (LEVEL_ALL);                                      /* not found yet */
+  CHECK (util_min (one) == was);
+  apply_tasks (LEVEL_REST);
+  CHECK (tasks[0].n_pids == 1 && tasks[0].pids[0] == one && tasks[1].n_pids == 0);
+  apply_tasks (LEVEL_GPU);
+  CHECK (util_min (one) == was);
+  apply_tasks (LEVEL_ALL);
+  CHECK (util_min (one) == 512);
+  pid_t grandchild = 0;
+  CHECK (write (run, "x", 1) == 1 && read (answer, &grandchild, sizeof grandchild) == sizeof grandchild);
+  CHECK (util_min (grandchild) == was);
+  pid_t two = child ("ib-test-two", &run2, &answer2);
+  apply_tasks (LEVEL_ALL);
+  CHECK (util_min (two) == was);
+  apply_tasks (LEVEL_REST);
+  CHECK (util_min (one) == was);
+  apply_tasks (LEVEL_ALL);
+  CHECK (util_min (one) == 512 && util_min (two) == 1024);
+  /* a process that crashed boosted and one with its number: not touched */
+  apply_tasks (LEVEL_REST);
+  tasks[0].pids[0] = two;
+  tasks[1].n_pids = 0;
+  apply_tasks (LEVEL_ALL);
+  CHECK (util_min (two) == was);
+  kill (grandchild, SIGKILL);
+  kill (one, SIGKILL);
+  kill (two, SIGKILL);
+  waitpid (one, NULL, 0);
+  waitpid (two, NULL, 0);
+  apply_tasks (LEVEL_REST);
+  CHECK (tasks[0].n_pids == 0 && tasks[1].n_pids == 0);
+}
+
 int
 main (void)
 {
@@ -441,6 +540,7 @@ main (void)
   test_pen ();
   test_wait ();
   test_daemon ();
+  test_tasks ();
   char cmd[300];
   snprintf (cmd, sizeof cmd, "rm -rf '%s'", root);
   if (system (cmd) != 0)
