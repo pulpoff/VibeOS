@@ -514,6 +514,13 @@ dictate_brain_reply (DictateBrain *self, const char *text, DictateBrainPiece pie
   return g_string_free (g_steal_pointer (&reply), FALSE);
 }
 
+void
+dictate_brain_read_ahead (DictateBrain *self, const char *tools, GCancellable *cancellable)
+{
+  if (self->remote)
+    dictate_remote_read_ahead (self->remote, tools, cancellable);
+}
+
 gboolean
 dictate_brain_has_tools (DictateBrain *self)
 {

@@ -4444,6 +4444,8 @@ talk_clear (Window *self)
   g_ptr_array_set_size (self->history, 0);
   dictate_history_clear ();
   dictate_memory_drop_pending ();
+  /* the new one's beginning is read while the user thinks of what to say */
+  dictate_talk_prepare (self->talk, dictate_engine_get_language (self->engine));
   dictate_stage_clear_past (DICTATE_STAGE (self->stage));
   dictate_stage_reset (DICTATE_STAGE (self->stage));
   show_state (self);
