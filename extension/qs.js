@@ -22,6 +22,7 @@ import {animate, animateSpring, Animator, clamp, lerp, Spring} from './motion.js
 import {MediaCard} from './media.js';
 import {Color, cogl, font, fontName, mix, rgba, setSource, SurfaceEffect, TabletShade, themed} from './palette.js';
 import {ButtonSkin, dropSkinCaches, PanelSkin, PillSkin, prebake, SliderSkin, TileSkin} from './qsskin.js';
+import {asPicture, wholePoints} from './redraws.js';
 import {openSettings} from './settings.js';
 import {qqsRowY, squished} from './shadematerial.js';
 import {SpongyList} from './spongy.js';
@@ -375,6 +376,7 @@ class Tile extends St.Button {
 
         this._content = new St.Widget({x_expand: true, y_expand: true});
         this.set_child(this._content);
+        asPicture(this._content, true);
 
         if (this._palette.active.target) {
             this._target = new St.Widget({width: px(TABLET_TARGET), height: px(TABLET_TARGET)});
@@ -576,6 +578,7 @@ class Tile extends St.Button {
             this._content.translation_y = 0;
             this._content.remove_clip();
         }
+        asPicture(this._content, k === 1);      // squished, its cut changes in every frame
         this._placeTarget();
     }
 
@@ -1904,6 +1907,7 @@ class QSPanel extends St.Widget {
         const content = clamp((q - CONTENT_FADE_FROM) / (1 - CONTENT_FADE_FROM));
         const footer = clamp((q - FOOTER_FADE_FROM) / (1 - FOOTER_FADE_FROM));
         const shift = (q - 1) * (qs.gridTop - qs.qqsTop);
+        const whole = wholePoints();
         for (const tile of this._tiles) {
             if (tile._hidden)
                 continue;
@@ -1913,7 +1917,7 @@ class QSPanel extends St.Widget {
                 : qs.qqsTop + tile._row * qs.pitch;
             const y = qqs ? lerp(qqsY, qsY, q) : qsY + shift;
             tile.setSquish(qqs ? squish : 1);
-            tile.set_position(px(tile._x), px(y));
+            tile.set_position(whole(px(tile._x)), whole(px(y)));
             const alpha = (qqs ? 1 : content) * keep;
             tile.opacity = Math.round(255 * alpha);
             tile.visible = alpha > 0;
@@ -2343,13 +2347,14 @@ class QSPanel extends St.Widget {
         const content = clamp((q - CONTENT_FADE_FROM) / (1 - CONTENT_FADE_FROM));
         const footer = landscape ? 1 : clamp((q - FOOTER_FADE_FROM) / (1 - FOOTER_FADE_FROM));
         const shift = (q - 1) * (qs.gridTop - qs.qqsTop);
+        const whole = wholePoints();
         for (const tile of this._tiles) {
             if (tile._hidden)
                 continue;
             const qqs = tile._row < qs.qqsRows;
             const qsY = qs.gridTop + tile._row * (TILE_H + ROW_GAP);
             const y = qqs ? lerp(qs.qqsTop + tile._row * (TILE_H + ROW_GAP), qsY, q) : qsY + shift;
-            tile.set_position(px(qs.left + tile._col * this._tilePitch), px(y + slide));
+            tile.set_position(whole(px(qs.left + tile._col * this._tilePitch)), whole(px(y + slide)));
             const alpha = (qqs ? 1 : content) * contentAlpha * keep;
             tile.opacity = Math.round(255 * alpha);
             tile.visible = alpha > 0;
