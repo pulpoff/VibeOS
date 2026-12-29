@@ -58,10 +58,10 @@ ran at, in millions of cycles; the last two columns are two runs each, with the 
 | back to the home screen | 1.6 | 1.6, 1.6 | 1.2, 1.2 |
 | the app drawer opened | 1.3 | 1.3, 1.3 | 1.0, 1.0 |
 
-0010 does nothing for a frame that is redrawn all over, as the shade's, the home screen's and the drawer's are. Where
-three or more layers lie over tiny changes far apart it can lose (about 1 ms, estimated), and it never costs more than a
-full redraw. The POCO's device package sets 0011's variable (`image/poco/60-poco-scanout.conf`); a device with a 10-bit
-panel must not.
+0010 does nothing for a frame that is redrawn all over, as the shade's, the home screen's and the drawer's are. Small
+shapes far apart over and under translucent cards, where the stencil might have won, go from 2.74 to 1.58, and the buffer
+500 such redraws built up is pixel for pixel a full repaint of the scene. The POCO's device package sets 0011's variable
+(`image/poco/60-poco-scanout.conf`); a device with a 10-bit panel must not.
 
 ## Builds that carry them
 
