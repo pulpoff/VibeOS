@@ -1528,32 +1528,62 @@ static const struct {
   { N_("Pink"), "pink", 0xd56199 }, { N_("Purple"), "purple", 0x9141ac }, { N_("Slate"), "slate", 0x6f8396 },
 };
 
+/* A colour's circle, with a ring around it while its button is on. Drawn with GTK's own nodes, which the GPU draws: a
+ * GtkDrawingArea's cairo is drawn by the CPU and uploaded again in every frame of a scroll. */
+#define NS_TYPE_SWATCH (ns_swatch_get_type ())
+G_DECLARE_FINAL_TYPE (NsSwatch, ns_swatch, NS, SWATCH, GtkWidget)
+
+struct _NsSwatch {
+  GtkWidget parent_instance;
+  guint     accent;             /* in accents */
+};
+
+G_DEFINE_FINAL_TYPE (NsSwatch, ns_swatch, GTK_TYPE_WIDGET)
+
 static void
-swatch_draw (GtkDrawingArea *area, cairo_t *cr, int w, int h, gpointer data)
+disc (GtkSnapshot *snapshot, const GdkRGBA *color, float cx, float cy, float r)
 {
-  guint32 seed = accents[GPOINTER_TO_UINT (data)].seed;
-  GtkWidget *b = gtk_widget_get_parent (GTK_WIDGET (area));
-  gboolean on = gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (b));
-  double r = MIN (w, h) / 2.0;
-  if (on) {
-    GdkRGBA ring = vibeos_color (VIBEOS_ON_SURFACE);
-    gdk_cairo_set_source_rgba (cr, &ring);
-    cairo_arc (cr, w / 2.0, h / 2.0, r, 0, 2 * G_PI);
-    cairo_fill (cr);
-    GdkRGBA gap = vibeos_color (VIBEOS_SURFACE_BRIGHT);
-    gdk_cairo_set_source_rgba (cr, &gap);
-    cairo_arc (cr, w / 2.0, h / 2.0, r * 0.88, 0, 2 * G_PI);
-    cairo_fill (cr);
-    r *= 0.76;
+  graphene_rect_t box = GRAPHENE_RECT_INIT (cx - r, cy - r, 2 * r, 2 * r);
+  GskRoundedRect round;
+
+  gsk_rounded_rect_init_from_rect (&round, &box, r);
+  gtk_snapshot_push_rounded_clip (snapshot, &round);
+  gtk_snapshot_append_color (snapshot, color, &box);
+  gtk_snapshot_pop (snapshot);
+}
+
+static void
+ns_swatch_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
+{
+  float w = gtk_widget_get_width (widget), h = gtk_widget_get_height (widget);
+  float cx = w / 2, cy = h / 2, r = MIN (w, h) / 2;
+
+  if (gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (gtk_widget_get_parent (widget)))) {
+    GdkRGBA ring = vibeos_color (VIBEOS_ON_SURFACE), gap = vibeos_color (VIBEOS_SURFACE_BRIGHT);
+
+    disc (snapshot, &ring, cx, cy, r);
+    disc (snapshot, &gap, cx, cy, r * 0.88f);
+    r *= 0.76f;
   }
   /* the primary of the seed's scheme, light or dark as the app is now */
   TonalScheme scheme;
   gboolean dark = vibeos_theme_get_dark (vibeos_theme_get_default ());
-  tonal_scheme_init (&scheme, 0xff000000 | seed, TONAL_VARIANT_TONAL_SPOT, dark, 0, TONAL_SPEC_2025);
+  tonal_scheme_init (&scheme, 0xff000000 | accents[NS_SWATCH (widget)->accent].seed, TONAL_VARIANT_TONAL_SPOT, dark, 0,
+                     TONAL_SPEC_2025);
   guint32 c = tonal_scheme_color (&scheme, TONAL_PRIMARY);
-  cairo_set_source_rgb (cr, ((c >> 16) & 0xff) / 255.0, ((c >> 8) & 0xff) / 255.0, (c & 0xff) / 255.0);
-  cairo_arc (cr, w / 2.0, h / 2.0, r, 0, 2 * G_PI);
-  cairo_fill (cr);
+  GdkRGBA primary = { ((c >> 16) & 0xff) / 255.0f, ((c >> 8) & 0xff) / 255.0f, (c & 0xff) / 255.0f, 1 };
+  disc (snapshot, &primary, cx, cy, r);
+}
+
+static void
+ns_swatch_class_init (NsSwatchClass *klass)
+{
+  GTK_WIDGET_CLASS (klass)->snapshot = ns_swatch_snapshot;
+}
+
+static void
+ns_swatch_init (NsSwatch *self)
+{
 }
 
 static void
@@ -1600,10 +1630,10 @@ accent_picker (GSettings *theme)
     GtkWidget *b = gtk_toggle_button_new ();
     gtk_widget_add_css_class (b, "ns-swatch");
     gtk_accessible_update_property (GTK_ACCESSIBLE (b), GTK_ACCESSIBLE_PROPERTY_LABEL, _(accents[i].name), -1);
-    GtkWidget *dot = gtk_drawing_area_new ();
+    GtkWidget *dot = g_object_new (NS_TYPE_SWATCH, NULL);
+    NS_SWATCH (dot)->accent = i;
     gtk_widget_set_hexpand (dot, TRUE);
     gtk_widget_set_vexpand (dot, TRUE);
-    gtk_drawing_area_set_draw_func (GTK_DRAWING_AREA (dot), swatch_draw, GUINT_TO_POINTER (i), NULL);
     gtk_button_set_child (GTK_BUTTON (b), dot);
     gtk_widget_set_halign (b, GTK_ALIGN_CENTER);
     if (first)
