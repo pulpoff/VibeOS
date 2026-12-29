@@ -307,6 +307,12 @@ if gjs.found() and gresource.found() and glib_compile_schemas.found() and dbus_r
   # (tests/brightness-start.js). About 100 s of real eases and waits, 280 s under emulation
   test('brightness-start', find_program('tests/brightness-auto.sh'),
     args: [meson.current_source_dir(), 'brightness-start.js'], timeout: 420)
+  # no light sensor (the Galaxy S22 until its sensor hub is up, 12-27): auto follows nothing, claims nothing and hands
+  # the shell's own auto brightness nothing, gsd-power's target from a light before or not, so the slider sets the
+  # backlight; a light that comes keeps the level at its first reading that holds, one that goes during an ease stops
+  # it (tests/brightness-nolight.js). About 15 s
+  test('brightness-nolight', find_program('tests/brightness-auto.sh'),
+    args: [meson.current_source_dir(), 'brightness-nolight.js'], timeout: 120)
 endif
 
 # the owner's secret (Swipe as root has it in /etc/group, how it is asked for, the count of wrong attempts kept), and the
