@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+<!-- vibeos.Wallet: a native VibeOS Wallet app icon -->
+<defs>
+  <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="256">
+    <stop offset="0" stop-color="#5E35B1"/>
+    <stop offset="1" stop-color="#311B92"/>
+  </linearGradient>
+</defs>
+<rect x="0" y="0" width="256" height="256" rx="56" fill="url(#bg)"/>
+<rect x="48" y="72" width="160" height="112" rx="18" fill="#FFFFFF"/>
+<rect x="48" y="104" width="160" height="22" fill="#311B92"/>
+<rect x="64" y="128" width="70" height="14" rx="7" fill="#311B92" opacity="0.35"/>
+<rect x="64" y="150" width="44" height="10" rx="5" fill="#311B92" opacity="0.55"/>
+<circle cx="172" cy="132" r="14" fill="#311B92" opacity="0.55"/>
+<circle cx="172" cy="132" r="7" fill="#FFFFFF"/>
+</svg>
