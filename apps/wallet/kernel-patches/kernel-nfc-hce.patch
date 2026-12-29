@@ -1,0 +1,548 @@
+diff --git a/include/net/nfc/nci.h b/include/net/nfc/nci.h
+index 09efcae..470f1b9 100644
+--- a/include/net/nfc/nci.h
++++ b/include/net/nfc/nci.h
+@@ -266,6 +266,11 @@ struct nci_core_conn_create_cmd {
+ #define NCI_OP_CORE_CONN_CLOSE_CMD	nci_opcode_pack(NCI_GID_CORE, 0x05)
+ 
+ #define NCI_OP_RF_DISCOVER_MAP_CMD	nci_opcode_pack(NCI_GID_RF_MGMT, 0x00)
++
++#define NCI_OP_RF_SET_ROUTING_CMD	nci_opcode_pack(NCI_GID_RF_MGMT, 0x01)
++#define NCI_OP_RF_GET_ROUTING_CMD	nci_opcode_pack(NCI_GID_RF_MGMT, 0x02)
++#define NCI_OP_RF_SET_ROUTING_RSP	nci_opcode_pack(NCI_GID_RF_MGMT, 0x01)
++#define NCI_OP_RF_GET_ROUTING_RSP	nci_opcode_pack(NCI_GID_RF_MGMT, 0x02)
+ struct disc_map_config {
+ 	__u8	rf_protocol;
+ 	__u8	mode;
+diff --git a/net/nfc/core.c b/net/nfc/core.c
+index f521669..98a2133 100644
+--- a/net/nfc/core.c
++++ b/net/nfc/core.c
+@@ -128,6 +128,7 @@ error:
+ 	device_unlock(&dev->dev);
+ 	return rc;
+ }
++EXPORT_SYMBOL_GPL(nfc_dev_up);
+ 
+ /**
+  * nfc_dev_down - turn off the NFC device
+@@ -166,6 +167,7 @@ error:
+ 	device_unlock(&dev->dev);
+ 	return rc;
+ }
++EXPORT_SYMBOL_GPL(nfc_dev_down);
+ 
+ static int nfc_rfkill_set_block(void *data, bool blocked)
+ {
+@@ -232,6 +234,7 @@ error:
+ 	device_unlock(&dev->dev);
+ 	return rc;
+ }
++EXPORT_SYMBOL_GPL(nfc_start_poll);
+ 
+ /**
+  * nfc_stop_poll - stop polling for nfc targets
+@@ -264,6 +267,7 @@ error:
+ 	device_unlock(&dev->dev);
+ 	return rc;
+ }
++EXPORT_SYMBOL_GPL(nfc_stop_poll);
+ 
+ static struct nfc_target *nfc_find_target(struct nfc_dev *dev, u32 target_idx)
+ {
+@@ -1038,6 +1042,7 @@ struct nfc_dev *nfc_get_device(unsigned int idx)
+ 
+ 	return to_nfc_dev(d);
+ }
++EXPORT_SYMBOL_GPL(nfc_get_device);
+ 
+ /**
+  * nfc_allocate_device - allocate a new nfc device
+diff --git a/net/nfc/nci/Makefile b/net/nfc/nci/Makefile
+index c3362c4..fdb8955 100644
+--- a/net/nfc/nci/Makefile
++++ b/net/nfc/nci/Makefile
+@@ -5,7 +5,7 @@
+ 
+ obj-$(CONFIG_NFC_NCI) += nci.o
+ 
+-nci-objs := core.o data.o lib.o ntf.o rsp.o hci.o
++nci-objs := core.o data.o lib.o ntf.o rsp.o hci.o hce.o
+ 
+ nci_spi-y += spi.o
+ obj-$(CONFIG_NFC_NCI_SPI) += nci_spi.o
+diff --git a/net/nfc/nci/core.c b/net/nfc/nci/core.c
+index 73e3a96..f6ffebc 100644
+--- a/net/nfc/nci/core.c
++++ b/net/nfc/nci/core.c
+@@ -282,12 +282,26 @@ static void nci_rf_discover_req(struct nci_dev *ndev, const void *opt)
+ 		cmd.num_disc_configs++;
+ 	}
+ 
+-	if ((cmd.num_disc_configs < NCI_MAX_NUM_RF_CONFIGS - 1) &&
+-	    (param->tm_protocols & NFC_PROTO_NFC_DEP_MASK)) {
++	if ((cmd.num_disc_configs < NCI_MAX_NUM_RF_CONFIGS) &&
++	    (param->tm_protocols & (NFC_PROTO_ISO14443_MASK |
++				      NFC_PROTO_NFC_DEP_MASK))) {
+ 		cmd.disc_configs[cmd.num_disc_configs].rf_tech_and_mode =
+ 			NCI_NFC_A_PASSIVE_LISTEN_MODE;
+ 		cmd.disc_configs[cmd.num_disc_configs].frequency = 1;
+ 		cmd.num_disc_configs++;
++	}
++
++	if ((cmd.num_disc_configs < NCI_MAX_NUM_RF_CONFIGS) &&
++	    (param->tm_protocols & NFC_PROTO_ISO14443_B_MASK)) {
++		cmd.disc_configs[cmd.num_disc_configs].rf_tech_and_mode =
++			NCI_NFC_B_PASSIVE_LISTEN_MODE;
++		cmd.disc_configs[cmd.num_disc_configs].frequency = 1;
++		cmd.num_disc_configs++;
++	}
++
++	if ((cmd.num_disc_configs < NCI_MAX_NUM_RF_CONFIGS) &&
++	    (param->tm_protocols & (NFC_PROTO_FELICA_MASK |
++				      NFC_PROTO_NFC_DEP_MASK))) {
+ 		cmd.disc_configs[cmd.num_disc_configs].rf_tech_and_mode =
+ 			NCI_NFC_F_PASSIVE_LISTEN_MODE;
+ 		cmd.disc_configs[cmd.num_disc_configs].frequency = 1;
+diff --git a/net/nfc/nci/data.c b/net/nfc/nci/data.c
+index 4253ede..9f23384 100644
+--- a/net/nfc/nci/data.c
++++ b/net/nfc/nci/data.c
+@@ -20,6 +20,7 @@
+ #include "../nfc.h"
+ #include <net/nfc/nci.h>
+ #include <net/nfc/nci_core.h>
++#include "hce.h"
+ #include <linux/nfc.h>
+ 
+ /* Complete data exchange transaction and forward skb to nfc core */
+@@ -257,6 +258,9 @@ static void nci_add_rx_data_frag(struct nci_dev *ndev,
+ 	}
+ 
+ exit:
++	if (hce_handle_data(ndev, skb, conn_id, err))
++		return;
++
+ 	if (ndev->nfc_dev->rf_mode == NFC_RF_TARGET) {
+ 		/* Data received in Target mode, forward to nfc core */
+ 		err = nfc_tm_data_received(ndev->nfc_dev, skb);
+diff --git a/net/nfc/nci/ntf.c b/net/nfc/nci/ntf.c
+index f5c9a8a..5961d34 100644
+--- a/net/nfc/nci/ntf.c
++++ b/net/nfc/nci/ntf.c
+@@ -23,6 +23,7 @@
+ #include "../nfc.h"
+ #include <net/nfc/nci.h>
+ #include <net/nfc/nci_core.h>
++#include "hce.h"
+ #include <linux/nfc.h>
+ 
+ /* Handle NCI Notification packets */
+@@ -559,6 +560,12 @@ static int nci_extract_activation_params_iso_dep(struct nci_dev *ndev,
+ 		}
+ 		break;
+ 
++	case NCI_NFC_A_PASSIVE_LISTEN_MODE:
++	case NCI_NFC_B_PASSIVE_LISTEN_MODE:
++		/* Host listen-mode ISO-DEP activation parameters (RATS/ATTR)
++		 * are optional and not needed for HCE. */
++		break;
++
+ 	default:
+ 		pr_err("unsupported activation_rf_tech_and_mode 0x%x\n",
+ 		       ntf->activation_rf_tech_and_mode);
+@@ -906,6 +913,10 @@ listen:
+ 					       ndev->remote_gb_len);
+ 			if (err != NCI_STATUS_OK)
+ 				pr_err("error when signaling tm activation\n");
++		} else if (err == NCI_STATUS_OK &&
++			   ntf.rf_protocol == NCI_RF_PROTOCOL_ISO_DEP) {
++			hce_activated(ndev, ntf.rf_protocol, ntf.rf_interface,
++					      ntf.activation_rf_tech_and_mode);
+ 		}
+ 	}
+ 
+@@ -929,6 +940,8 @@ static int nci_rf_deactivate_ntf_packet(struct nci_dev *ndev,
+ 	if (!conn_info)
+ 		return 0;
+ 
++	hce_deactivated(ndev);
++
+ 	/* drop tx data queue */
+ 	skb_queue_purge(&ndev->tx_q);
+ 
+diff --git a/net/nfc/nci/rsp.c b/net/nfc/nci/rsp.c
+index b0ab4f5..9900d41 100644
+--- a/net/nfc/nci/rsp.c
++++ b/net/nfc/nci/rsp.c
+@@ -217,6 +217,16 @@ static void nci_rf_disc_map_rsp_packet(struct nci_dev *ndev,
+ 	nci_req_complete(ndev, status);
+ }
+ 
++static void nci_rf_set_routing_rsp_packet(struct nci_dev *ndev,
++						     const struct sk_buff *skb)
++{
++	__u8 status = skb->data[0];
++
++	pr_debug("status 0x%x\n", status);
++
++	nci_req_complete(ndev, status);
++}
++
+ static void nci_rf_disc_rsp_packet(struct nci_dev *ndev,
+ 				   const struct sk_buff *skb)
+ {
+@@ -428,6 +438,10 @@ void nci_rsp_packet(struct nci_dev *ndev, struct sk_buff *skb)
+ 		nci_rf_disc_map_rsp_packet(ndev, skb);
+ 		break;
+ 
++	case NCI_OP_RF_SET_ROUTING_RSP:
++		nci_rf_set_routing_rsp_packet(ndev, skb);
++		break;
++
+ 	case NCI_OP_RF_DISCOVER_RSP:
+ 		nci_rf_disc_rsp_packet(ndev, skb);
+ 		break;
+diff --git a/net/nfc/nci/hce.c b/net/nfc/nci/hce.c
+new file mode 100644
+index 0000000..a18e829
+--- /dev/null
++++ b/net/nfc/nci/hce.c
+@@ -0,0 +1,306 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * VibeOS Host Card Emulation (HCE) for NCI controllers.
++ *
++ * The controller is configured to route NFC-A listen-mode ISO-DEP traffic to
++ * the device host (DH/NFCEE id 0). APDU commands from a reader are queued to
++ * user space; responses written by user space are sent back as NCI RF data
++ * packets.
++ */
++
++#include <linux/module.h>
++#include <linux/fs.h>
++#include <linux/miscdevice.h>
++#include <linux/poll.h>
++#include <linux/skbuff.h>
++#include <linux/slab.h>
++#include <linux/uaccess.h>
++#include <linux/nfc.h>
++#include <net/nfc/nci.h>
++#include <net/nfc/nci_core.h>
++
++#include "../nfc.h"
++#include "hce.h"
++
++#define HCE_DH_ID 0x00
++#define HCE_ROUTE_TAG_TECH 0x00
++#define HCE_ROUTE_TAG_PROTO 0x01
++#define HCE_ROUTE_TAG_AID 0x02
++#define HCE_ROUTE_QUAL_LONG_SELECT 0x10
++#define HCE_RF_TECHNOLOGY_A 0x00
++#define HCE_PROTOCOL_ISO_DEP 0x04
++#define HCE_ROUTE_PWR_ON 0x01
++
++static struct nci_dev *hce_ndev;
++static struct sk_buff_head hce_rx_q;
++static DECLARE_WAIT_QUEUE_HEAD(hce_wait);
++static DEFINE_MUTEX(hce_lock);
++static bool hce_open;
++static bool hce_active;
++static bool hce_polling;
++
++static int hce_set_routing(struct nci_dev *ndev)
++{
++	u8 buf[32];
++	int n = 0;
++
++	/* RF_SET_ROUTING payload: more, num_tlv, TLVs. */
++	buf[n++] = 0x00;
++	buf[n++] = 0x03;
++
++	/* NFC-A listen mode routed to DH. */
++	buf[n++] = HCE_ROUTE_TAG_TECH;
++	buf[n++] = 0x03;
++	buf[n++] = HCE_DH_ID;
++	buf[n++] = HCE_ROUTE_PWR_ON;
++	buf[n++] = HCE_RF_TECHNOLOGY_A;
++
++	/* ISO-DEP protocol routed to DH. */
++	buf[n++] = HCE_ROUTE_TAG_PROTO;
++	buf[n++] = 0x03;
++	buf[n++] = HCE_DH_ID;
++	buf[n++] = HCE_ROUTE_PWR_ON;
++	buf[n++] = HCE_PROTOCOL_ISO_DEP;
++
++	/* Default AID route (empty AID, long-select qualifier) to DH. */
++	buf[n++] = HCE_ROUTE_TAG_AID | HCE_ROUTE_QUAL_LONG_SELECT;
++	buf[n++] = 0x02;
++	buf[n++] = HCE_DH_ID;
++	buf[n++] = HCE_ROUTE_PWR_ON;
++
++	return nci_core_cmd(ndev, NCI_OP_RF_SET_ROUTING_CMD, n, buf);
++}
++
++bool hce_activated(struct nci_dev *ndev, __u8 rf_protocol, __u8 rf_interface,
++		   __u8 rf_tech_and_mode)
++{
++	if (!hce_open || ndev != hce_ndev)
++		return false;
++	if (rf_protocol != NCI_RF_PROTOCOL_ISO_DEP)
++		return false;
++	if (rf_interface != NCI_RF_INTERFACE_ISO_DEP)
++		return false;
++	if (!(rf_tech_and_mode & NCI_RF_TECH_MODE_LISTEN_MASK))
++		return false;
++
++	hce_active = true;
++	wake_up_interruptible(&hce_wait);
++	return true;
++}
++
++void hce_deactivated(struct nci_dev *ndev)
++{
++	if (ndev != hce_ndev || !hce_active)
++		return;
++
++	hce_active = false;
++	skb_queue_purge(&hce_rx_q);
++	wake_up_interruptible(&hce_wait);
++}
++
++bool hce_handle_data(struct nci_dev *ndev, struct sk_buff *skb, __u8 conn_id,
++		     int err)
++{
++	if (!hce_active || ndev != hce_ndev)
++		return false;
++
++	if (err || !skb) {
++		if (skb)
++			kfree_skb(skb);
++		return true;
++	}
++
++	skb_queue_tail(&hce_rx_q, skb);
++	wake_up_interruptible(&hce_wait);
++	return true;
++}
++
++static int hce_file_open(struct inode *inode, struct file *file)
++{
++	struct nfc_dev *nfc;
++	int rc;
++
++	rc = mutex_lock_interruptible(&hce_lock);
++	if (rc)
++		return rc;
++
++	if (hce_open) {
++		mutex_unlock(&hce_lock);
++		return -EBUSY;
++	}
++
++	nfc = nfc_get_device(0);
++	if (!nfc) {
++		mutex_unlock(&hce_lock);
++		return -ENODEV;
++	}
++
++	hce_ndev = nfc_get_drvdata(nfc);
++	nfc_put_device(nfc);
++	if (!hce_ndev || !hce_ndev->nfc_dev) {
++		hce_ndev = NULL;
++		mutex_unlock(&hce_lock);
++		return -ENODEV;
++	}
++
++	if (!hce_ndev->nfc_dev->dev_up) {
++		rc = nfc_dev_up(hce_ndev->nfc_dev);
++		if (rc && rc != -EALREADY) {
++			hce_ndev = NULL;
++			mutex_unlock(&hce_lock);
++			return rc;
++		}
++	}
++
++	if (hce_ndev->nfc_dev->polling) {
++		nfc_stop_poll(hce_ndev->nfc_dev);
++	}
++
++	hce_open = true;
++	hce_active = false;
++	hce_polling = false;
++	skb_queue_purge(&hce_rx_q);
++
++	rc = hce_set_routing(hce_ndev);
++	if (rc) {
++		hce_open = false;
++		hce_ndev = NULL;
++		mutex_unlock(&hce_lock);
++		return rc;
++	}
++
++	rc = nfc_start_poll(hce_ndev->nfc_dev, 0, NFC_PROTO_ISO14443_MASK);
++	if (rc) {
++		hce_open = false;
++		hce_ndev = NULL;
++		mutex_unlock(&hce_lock);
++		return rc;
++	}
++
++	hce_polling = true;
++	mutex_unlock(&hce_lock);
++	return 0;
++}
++
++static int hce_release(struct inode *inode, struct file *file)
++{
++	mutex_lock(&hce_lock);
++	if (hce_polling && hce_ndev && hce_ndev->nfc_dev) {
++		nfc_stop_poll(hce_ndev->nfc_dev);
++		hce_polling = false;
++	}
++	hce_active = false;
++	skb_queue_purge(&hce_rx_q);
++	hce_open = false;
++	hce_ndev = NULL;
++	wake_up_interruptible(&hce_wait);
++	mutex_unlock(&hce_lock);
++	return 0;
++}
++
++static ssize_t hce_read(struct file *file, char __user *buf, size_t count,
++			loff_t *ppos)
++{
++	struct sk_buff *skb;
++	size_t n;
++	int rc;
++
++	if (count == 0)
++		return 0;
++
++	if (file->f_flags & O_NONBLOCK) {
++		if (skb_queue_empty(&hce_rx_q))
++			return -EAGAIN;
++	} else {
++		rc = wait_event_interruptible(hce_wait,
++					      !skb_queue_empty(&hce_rx_q) ||
++					      !hce_open);
++		if (rc)
++			return rc;
++	}
++
++	skb = skb_dequeue(&hce_rx_q);
++	if (!skb)
++		return 0;
++
++	n = min_t(size_t, count, skb->len);
++	if (copy_to_user(buf, skb->data, n)) {
++		kfree_skb(skb);
++		return -EFAULT;
++	}
++	kfree_skb(skb);
++	return n;
++}
++
++static ssize_t hce_write(struct file *file, const char __user *buf, size_t count,
++			 loff_t *ppos)
++{
++	struct sk_buff *skb;
++	void *p;
++	int rc;
++
++	if (!hce_open || !hce_ndev)
++		return -ENODEV;
++	if (!hce_active)
++		return -ENOTCONN;
++	if (count == 0)
++		return 0;
++
++	skb = alloc_skb(count, GFP_KERNEL);
++	if (!skb)
++		return -ENOMEM;
++
++	p = skb_put(skb, count);
++	if (copy_from_user(p, buf, count)) {
++		kfree_skb(skb);
++		return -EFAULT;
++	}
++
++	rc = nci_send_data(hce_ndev, NCI_STATIC_RF_CONN_ID, skb);
++	if (rc)
++		return rc;
++	return count;
++}
++
++static unsigned int hce_poll(struct file *file, poll_table *wait)
++{
++	unsigned int mask = 0;
++
++	poll_wait(file, &hce_wait, wait);
++	if (!skb_queue_empty(&hce_rx_q))
++		mask |= EPOLLIN;
++	if (hce_active)
++		mask |= EPOLLOUT;
++	return mask;
++}
++
++static const struct file_operations hce_fops = {
++	.owner = THIS_MODULE,
++	.open = hce_file_open,
++	.release = hce_release,
++	.read = hce_read,
++	.write = hce_write,
++	.poll = hce_poll,
++	.llseek = noop_llseek,
++};
++
++static struct miscdevice hce_misc = {
++	.minor = MISC_DYNAMIC_MINOR,
++	.name = "vibeos_hce",
++	.fops = &hce_fops,
++	.mode = 0666,
++};
++
++static int __init hce_init(void)
++{
++	skb_queue_head_init(&hce_rx_q);
++	return misc_register(&hce_misc);
++}
++
++static void __exit hce_exit(void)
++{
++	misc_deregister(&hce_misc);
++}
++
++module_init(hce_init);
++module_exit(hce_exit);
+diff --git a/net/nfc/nci/hce.h b/net/nfc/nci/hce.h
+new file mode 100644
+index 0000000..af4ce1c
+--- /dev/null
++++ b/net/nfc/nci/hce.h
+@@ -0,0 +1,25 @@
++/* SPDX-License-Identifier: GPL-2.0-only */
++/* VibeOS Host Card Emulation (HCE) support for NCI controllers. */
++#ifndef __NCI_HCE_H
++#define __NCI_HCE_H
++
++#include <linux/types.h>
++#include <linux/skbuff.h>
++
++struct nci_dev;
++
++/* Called from NCI notification processing when an ISO-DEP listen activation
++ * arrives. Returns true when the host accepted it as HCE. */
++bool hce_activated(struct nci_dev *ndev, __u8 rf_protocol,
++		   __u8 rf_interface, __u8 rf_tech_and_mode);
++
++/* Called when the RF link is deactivated. */
++void hce_deactivated(struct nci_dev *ndev);
++
++/* Called for NCI data packets when HCE is active. Returns true if the packet
++ * was consumed (queued to user space); false lets normal NCI data handling
++ * continue. */
++bool hce_handle_data(struct nci_dev *ndev, struct sk_buff *skb,
++		     __u8 conn_id, int err);
++
++#endif

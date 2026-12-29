@@ -695,6 +695,19 @@ Description: camera app for VibeOS
  supports; the video encoder is the fastest one that works (V4L2, VA-API,
  openh264 or x264).
 
+Package: vibeos-wallet
+Architecture: any
+Depends: gstreamer1.0-libcamera,
+         gstreamer1.0-plugins-base,
+         tesseract-ocr,
+         ${shlibs:Depends},
+         ${misc:Depends},
+Description: Wallet for payment cards and tap-to-pay
+ Native VibeOS Wallet for adding payment cards and using them for
+ contactless tap-to-pay. Cards are kept in a local vault; the HCE daemon
+ answers Visa/Mastercard magstripe APDUs through the VibeOS host-card
+ emulation endpoint.
+
 Package: vibeos-gallery
 Architecture: any
 Depends: ${shlibs:Depends},

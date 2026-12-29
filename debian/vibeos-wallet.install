@@ -1,0 +1,7 @@
+usr/bin/vibeos-wallet
+usr/libexec/vibeos-walletd
+usr/share/applications/vibeos.Wallet.desktop
+usr/share/icons/hicolor/scalable/apps/vibeos.Wallet.svg
+usr/share/metainfo/vibeos.Wallet.metainfo.xml
+usr/share/dbus-1/services/vibeos.Wallet.service
+usr/lib/systemd/system/vibeos-walletd.service

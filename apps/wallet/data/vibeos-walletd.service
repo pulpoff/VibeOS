@@ -1,0 +1,18 @@
+[Unit]
+Description=VibeOS Wallet HCE daemon
+After=local-fs.target
+Wants=local-fs.target
+
+[Service]
+Type=simple
+User=user
+Environment=HOME=/home/user
+Environment=XDG_DATA_HOME=/home/user/.local/share
+ExecStartPre=+/bin/sh -c "modprobe nxp-nci_i2c 2>/dev/null || modprobe s3fwrn5_i2c 2>/dev/null || true"
+ExecStart=/usr/libexec/vibeos-walletd
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

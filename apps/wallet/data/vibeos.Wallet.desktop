@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Wallet
+Comment=Payment cards and tap-to-pay
+Exec=vibeos-wallet
+Icon=vibeos.Wallet
+Terminal=false
+StartupNotify=false
+DBusActivatable=true
+Categories=Finance;GTK;
+Keywords=Wallet;Payment;Cards;Bank;Tap to pay;
+X-Purism-FormFactor=Workstation;Mobile;
