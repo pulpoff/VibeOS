@@ -92,6 +92,14 @@ if gjs.found() and dbus_run_session.found()
     timeout: 120)
 endif
 
+# the JS heap collected in still moments only, GJS's own timer held off (gc.js), and no other source of the main context
+# looked at, on a stand-in stage with D-Bus calls under way (tests/collect-when-still.sh); needs gjs and a D-Bus
+# daemon. About 30 s of waits
+if gjs.found() and dbus_run_session.found()
+  test('collect-when-still', find_program('tests/collect-when-still.sh'), args: [meson.current_source_dir()],
+    timeout: 180)
+endif
+
 # units.js's device class kept across Display size steps made while the shell runs: a phone at 150 % (720 dp) stays a
 # phone, and its shade's layout a phone's, until the next start (tests/scale-class.sh); needs gjs
 if gjs.found()
