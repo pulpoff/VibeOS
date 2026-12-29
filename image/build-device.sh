@@ -701,6 +701,8 @@ poco)
 	# packet wakes the phone, owner 2026-11-27). Without it mac80211 deauthenticated at every suspend and the link
 	# came back ~4 s after each wake (C1, 2026-11-30)
 	install -D -m 644 "$T/poco/61-surya-wowlan.conf" "$P/usr/lib/NetworkManager/conf.d/61-surya-wowlan.conf"
+	# An 8 bpc screen buffer: the panels show no more, and the GPU fills it twice as fast (patches/mutter 0011)
+	install -D -m 644 "$T/poco/60-poco-scanout.conf" "$P/etc/environment.d/60-poco-scanout.conf"
 	# Its own Wi-Fi, Bluetooth and USB addresses (2026-12-22). The Wi-Fi's was NetworkManager's "stable" one, made from
 	# the machine-id and so new with every install, Bluetooth's bootmac's (from the machine-id too), and the USB
 	# gadget's random at every boot (the computer named its side anew each time). The modem keeps the factory Wi-Fi and
