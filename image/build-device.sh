@@ -396,6 +396,12 @@ s10e)
 	grep -q 'softlockup_panic' "$P/boot/s10e/bootargs.env" || sed -i 's|\( panic=10\) |\1 softlockup_panic=1 |' "$P/boot/s10e/bootargs.env"
 	[ "$(grep -o ' panic=10 softlockup_panic=1 ' "$P/boot/s10e/bootargs.env" | wc -l)" = 1 ] ||
 		{ echo "bootargs.env: not one softlockup_panic=1 after panic=10" >&2; exit 1; }
+	# rt_group_sched=0: the S10e's kernel has CONFIG_RT_GROUP_SCHED, with which no thread outside the root cgroup may be
+	# real-time, root's own neither. rtkit was refused ("Failed to make ourselves RT: Operation not permitted"), and with
+	# it mutter's KMS thread, which hands every frame to the display, and PipeWire's (2026-12-29)
+	grep -q 'rt_group_sched=' "$P/boot/s10e/bootargs.env" || sed -i '/^s10e_args=/s|$| rt_group_sched=0|' "$P/boot/s10e/bootargs.env"
+	grep -q '^s10e_args=.* rt_group_sched=0\( \|$\)' "$P/boot/s10e/bootargs.env" ||
+		{ echo "bootargs.env: no rt_group_sched=0" >&2; exit 1; }
 	# UCM: S10e.conf with the Voice Call verb (VoiceCall.conf), which the card has only with the call's own PCMs
 	# (hw:,4 "Call Record" first: a kernel whose ABOX driver makes them, linux-beyond0lte's "the call's own PCMs"
 	# commit on); kernel #58 of 7.2.15-s10e-2 has HiFi alone, as with the stage's S10e.conf. exynos-callaudio-pw (the
