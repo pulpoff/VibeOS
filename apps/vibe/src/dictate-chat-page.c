@@ -25,6 +25,9 @@ static const char *const STEP_TITLES[] = {
   N_("Server"), N_("Model"), N_("Replies"), N_("Uses the phone's tools"),
 };
 
+/* something of it was changed or tested since the window asked (dictate_chat_changed ()) */
+static gboolean changed;
+
 static void show (Page *p);
 static void check_start (Page *p);
 static void address_dialog (Page *p, const DictateProvider *provider, const char *typed, gboolean wrong);
@@ -41,6 +44,15 @@ dictate_chat_summary (void)
 {
   /* TRANSLATORS: %s is whose model it is: VibeOS, GLM, My own server */
   return g_strdup_printf (_("Vibe chats with %s"), name_of (dictate_provider_chosen ()));
+}
+
+gboolean
+dictate_chat_changed (void)
+{
+  gboolean was = changed;
+
+  changed = FALSE;
+  return was;
 }
 
 /* the address, once one was given: the usual one is this phone's own, where a server is only through a tunnel */
@@ -106,6 +118,7 @@ kept (Page *p, gboolean ok, GError *error)
 {
   if (!ok)
     dictate_settings_failed (p->window, _("The change was not saved"), error->message);
+  changed |= ok;
   return ok;
 }
 
@@ -238,7 +251,7 @@ key_dialog (Page *p, const DictateProvider *provider)
                 G_CALLBACK (on_key));
 }
 
-/* ---------------- the model ---------------- */
+/* ---------------- the model, and the session ---------------- */
 
 static void
 on_model_typed (VibeosDialog *dialog, int response, gpointer data)
@@ -251,36 +264,44 @@ on_model_typed (VibeosDialog *dialog, int response, gpointer data)
 }
 
 static void
-on_model_row (VibeosPressable *row, VibeosDialog *dialog)
+on_choice_row (VibeosPressable *row, VibeosDialog *dialog)
 {
   vibeos_dialog_respond (dialog, FIRST_CHOICE + GPOINTER_TO_INT (g_object_get_data (G_OBJECT (row), "dictate-index")));
 }
 
 static void
-on_model_chosen (VibeosDialog *dialog, int response, gpointer data)
+on_choice (VibeosDialog *dialog, int response, gpointer data)
 {
-  GStrv models = g_object_get_data (G_OBJECT (dialog), "dictate-models");
+  const DictateProvider *provider = g_object_get_data (G_OBJECT (dialog), "dictate-provider");
+  const char *name = g_object_get_data (G_OBJECT (dialog), "dictate-name");
+  GStrv values = g_object_get_data (G_OBJECT (dialog), "dictate-values");
+  g_autoptr (GError) error = NULL;
   Page *p = dialog_page (dialog);
 
-  if (p && response >= FIRST_CHOICE && response - FIRST_CHOICE < (int) g_strv_length (models))
-    keep_and_test (p, g_object_get_data (G_OBJECT (dialog), "dictate-provider"), "model",
-                   models[response - FIRST_CHOICE]);
+  if (!p || response < FIRST_CHOICE || response - FIRST_CHOICE >= (int) g_strv_length (values))
+    return;
+  /* a session has nothing to test: the server is the same */
+  if (g_str_equal (name, "model"))
+    keep_and_test (p, provider, name, values[response - FIRST_CHOICE]);
+  else if (kept (p, dictate_provider_set (provider, name, values[response - FIRST_CHOICE], &error), error))
+    show (p);
 }
 
+/* one of `values` for the provider's `name` ("model", "session"), `current` marked, under `about` (or NULL) */
 static void
-model_dialog (Page *p, const DictateProvider *provider, GStrv models)
+choice_dialog (Page *p, const DictateProvider *provider, const char *title, const char *about, const char *name,
+               const char *const *values, const char *current)
 {
-  g_autofree char *current = dictate_provider_model (provider);
-  VibeosDialog *dialog = vibeos_dialog_new (_("Model"));
+  VibeosDialog *dialog = vibeos_dialog_new (title);
   GtkWidget *list = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
   GtkWidget *scroll = gtk_scrolled_window_new ();
 
-  for (guint i = 0; models[i]; i++)
+  for (guint i = 0; values[i]; i++)
     {
-      gboolean used = !g_strcmp0 (models[i], current);
+      gboolean used = !g_strcmp0 (values[i], current);
       GtkWidget *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
       GtkWidget *mark = gtk_image_new_from_icon_name (used ? "dictate-radio-on-symbolic" : "dictate-radio-off-symbolic");
-      GtkWidget *text = gtk_label_new (models[i]);
+      GtkWidget *text = gtk_label_new (values[i]);
       GtkWidget *row = g_object_new (VIBEOS_TYPE_PRESSABLE, "accessible-role", GTK_ACCESSIBLE_ROLE_RADIO, NULL);
 
       gtk_image_set_pixel_size (GTK_IMAGE (mark), 24);
@@ -294,13 +315,13 @@ model_dialog (Page *p, const DictateProvider *provider, GStrv models)
       gtk_widget_set_hexpand (text, TRUE);
       gtk_box_append (GTK_BOX (box), text);
       vibeos_pressable_set_child (VIBEOS_PRESSABLE (row), box);
-      gtk_accessible_update_property (GTK_ACCESSIBLE (row), GTK_ACCESSIBLE_PROPERTY_LABEL, models[i], -1);
+      gtk_accessible_update_property (GTK_ACCESSIBLE (row), GTK_ACCESSIBLE_PROPERTY_LABEL, values[i], -1);
       gtk_accessible_update_state (GTK_ACCESSIBLE (row), GTK_ACCESSIBLE_STATE_CHECKED,
                                    used ? GTK_ACCESSIBLE_TRISTATE_TRUE : GTK_ACCESSIBLE_TRISTATE_FALSE, -1);
       gtk_widget_add_css_class (row, "dictate-dialog-item");
       vibeos_pressable_set_ripple (VIBEOS_PRESSABLE (row), VIBEOS_RIPPLE_BOUNDED, 0);
       g_object_set_data (G_OBJECT (row), "dictate-index", GINT_TO_POINTER (i));
-      g_signal_connect (row, "clicked", G_CALLBACK (on_model_row), dialog);
+      g_signal_connect (row, "clicked", G_CALLBACK (on_choice_row), dialog);
       gtk_box_append (GTK_BOX (list), row);
     }
   gtk_widget_add_css_class (list, "dictate-dialog-list");
@@ -308,11 +329,14 @@ model_dialog (Page *p, const DictateProvider *provider, GStrv models)
   gtk_scrolled_window_set_propagate_natural_height (GTK_SCROLLED_WINDOW (scroll), TRUE);
   gtk_scrolled_window_set_max_content_height (GTK_SCROLLED_WINDOW (scroll), 360);
   gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scroll), list);
+  if (about)
+    vibeos_dialog_set_message (dialog, about);
   vibeos_dialog_set_content (dialog, scroll);
   vibeos_dialog_add_button (dialog, _("Cancel"), VIBEOS_RESPONSE_CANCEL);
   dialog_for (dialog, p, provider);
-  g_object_set_data_full (G_OBJECT (dialog), "dictate-models", g_strdupv (models), (GDestroyNotify) g_strfreev);
-  g_signal_connect (dialog, "response", G_CALLBACK (on_model_chosen), NULL);
+  g_object_set_data (G_OBJECT (dialog), "dictate-name", (gpointer) name);
+  g_object_set_data_full (G_OBJECT (dialog), "dictate-values", g_strdupv ((GStrv) values), (GDestroyNotify) g_strfreev);
+  g_signal_connect (dialog, "response", G_CALLBACK (on_choice), NULL);
   vibeos_dialog_present (dialog, p->window);
 }
 
@@ -343,7 +367,11 @@ on_models (GObject *source, GAsyncResult *result, gpointer data)
   g_clear_object (&p->listing);
   show (p);
   if (models)
-    model_dialog (p, provider, models);
+    {
+      g_autofree char *current = dictate_provider_model (provider);
+
+      choice_dialog (p, provider, _("Model"), NULL, "model", (const char *const *) models, current);
+    }
   else
     {
       /* no list: its name can still be typed */
@@ -367,6 +395,22 @@ on_model (VibeosListRow *row, Page *p)
   g_task_set_task_data (task, (gpointer) provider, NULL);
   g_task_run_in_thread (task, models_thread);
   show (p);
+}
+
+/* the phone's place on a server that keeps several conversations ready: a number each, easy to tell apart */
+static void
+on_session (VibeosListRow *row, Page *p)
+{
+  static const char *const numbers[] = { "1", "2", "3", "4", "5", "6", "7", "8", NULL };
+  const DictateProvider *provider = dictate_provider_chosen ();
+  g_autofree char *current = provider ? dictate_provider_session (provider) : NULL;
+
+  G_STATIC_ASSERT (G_N_ELEMENTS (numbers) == DICTATE_PROVIDER_SESSIONS + 1);
+  if (current)
+    /* TRANSLATORS: a session is a place in the server's memory, where a phone's conversation is kept ready */
+    choice_dialog (p, provider, _("Session"),
+                   _("Your server keeps one conversation ready for each number. Give every phone its own, so that "
+                     "none has to wait while another's is read again."), "session", numbers, current);
 }
 
 /* ---------------- the test ---------------- */
@@ -495,7 +539,7 @@ check_start (Page *p)
   if (!provider)
     return;
   forget_test (p);
-  p->tested = TRUE;
+  p->tested = changed = TRUE;
   p->checking = run.cancellable = g_cancellable_new ();
   show (p);
   g_thread_unref (g_thread_new ("vibe-check", check_thread, news_new (&run)));
@@ -550,7 +594,8 @@ static void
 on_help (VibeosListRow *row, Page *p)
 {
   VibeosDialog *dialog = vibeos_dialog_new (_("Start the server"));
-  GtkWidget *command = gtk_label_new ("~/ds4-m1/m1max/ds4-server \\\n  --host 0.0.0.0 \\\n  --port 8000 \\\n  --ctx 100000");
+  GtkWidget *command = gtk_label_new ("~/ds4-m1/m1max/ds4-server \\\n  --host 0.0.0.0 \\\n  --port 8000 \\\n"
+                                      "  --ctx 100000 \\\n  --batched-session 4");
 
   vibeos_dialog_set_message (dialog, _("On your Mac, in Terminal, run this and leave it open. The address is in System "
                                        "Settings, under Network."));
@@ -619,6 +664,12 @@ show (Page *p)
       dictate_settings_link_row (p->cards, _("API key"), key ? _("Saved") : chosen->own ? _("Not needed")
                                                                                        : _("None yet"),
                                  G_CALLBACK (on_key_row), p);
+      if (chosen->own)
+        {
+          g_autofree char *session = dictate_provider_session (chosen);
+
+          dictate_settings_link_row (p->cards, _("Session"), session, G_CALLBACK (on_session), p);
+        }
       if (chosen->own)
         dictate_settings_link_row (p->cards, _("Start the server"), _("What to run on your computer"),
                                    G_CALLBACK (on_help), p);

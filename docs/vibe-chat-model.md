@@ -29,11 +29,17 @@ for the tools Z.ai lists, so Vibe does not use it.
 1. On the Mac, in Terminal, start it and leave it open:
 
    ```sh
-   ~/ds4-m1/m1max/ds4-server --host 0.0.0.0 --port 8000 --ctx 100000
+   ~/ds4-m1/m1max/ds4-server --host 0.0.0.0 --port 8000 --ctx 100000 --batched-session 4
    ```
 
 2. On the phone, on the same network, tap **My own server** and type the Mac's address, such as `192.168.1.20`.
    Port 8000 is used if you give none.
+3. With more than one phone, tap **Session** and give each its own number. The server then keeps each phone's
+   conversation ready, and need not read it again when another phone has asked something in between.
+
+`--batched-session 4` is how many conversations the server keeps at once; each takes memory on the Mac. The server has
+to tell them apart by the `prompt_cache_key` Vibe sends, the session's number. With one phone, leave
+`--batched-session` out if yours does not.
 
 `ds4-server` has no password, and what Vibe reads goes to it unencrypted, so do this only on a network you trust.
 Otherwise start it without `--host`, which keeps it to the Mac itself, and reach it through a tunnel or an HTTPS proxy

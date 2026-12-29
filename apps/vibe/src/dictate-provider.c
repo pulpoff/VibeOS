@@ -272,6 +272,17 @@ dictate_provider_model (const DictateProvider *p)
   return model ? model : g_strdup (p->model);
 }
 
+char *
+dictate_provider_session (const DictateProvider *p)
+{
+  g_autofree char *set = p->own ? own_value (p, "session") : NULL;
+
+  if (!p->own)
+    return NULL;
+  return set && *set >= '1' && *set < '1' + DICTATE_PROVIDER_SESSIONS && !set[1] ? g_steal_pointer (&set)
+                                                                                 : g_strdup ("1");
+}
+
 gboolean
 dictate_provider_ready (const DictateProvider *p)
 {

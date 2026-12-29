@@ -611,6 +611,7 @@ test_own_server_reads_once (void)
   dictate_remote_set_note (remote, "[Answer in Russian.]");
   g_assert_true (dictate_remote_read_ahead (remote, TOOLS, NULL));
   assert_has (s.body, "\"max_tokens\":1,");
+  assert_has (s.body, "\"prompt_cache_key\":\"1\"");
   assert_has (s.body, "get_time");
   assert_lacks (s.body, "\"role\":\"user\"");
   before = g_strdup (s.body);
@@ -639,6 +640,12 @@ test_own_server_reads_once (void)
     }
   assert_lacks (s.body, "Question 0.");
   assert_has (s.body, "You are a test.");
+  /* another session chosen in Settings: from the next question on */
+  g_assert_true (dictate_provider_set (dictate_provider_by_id ("ds4"), "session", "3", NULL));
+  {
+    g_autofree char *reply = ask (remote, "Here?");
+  }
+  assert_has (s.body, "\"prompt_cache_key\":\"3\"");
   dictate_remote_free (remote);
 
   /* nobody there: known at once */

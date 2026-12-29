@@ -1033,10 +1033,17 @@ chat_body (DictateRemote *self, JsonNode *tools, guint n, gboolean ahead)
   g_autoptr (JsonBuilder) b = json_builder_new ();
   DictateThinking thinking = self->provider ? dictate_provider_thinking (self->provider, self->model)
                                             : DICTATE_THINKING_DEFAULT;
+  g_autofree char *session = self->provider ? dictate_provider_session (self->provider) : NULL;
 
   json_builder_begin_object (b);
   json_builder_set_member_name (b, "model");
   json_builder_add_string_value (b, self->model);
+  /* whose conversation it is, for a server that keeps several (ds4-server --batched-session) */
+  if (session)
+    {
+      json_builder_set_member_name (b, "prompt_cache_key");
+      json_builder_add_string_value (b, session);
+    }
   json_builder_set_member_name (b, "stream");
   json_builder_add_boolean_value (b, TRUE);
   /* the token counts, in a last event of their own: for the log */
