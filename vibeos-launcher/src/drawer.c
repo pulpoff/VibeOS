@@ -681,15 +681,15 @@ settle (float to, float v_px_ms)
   D.ms = ms;
   D.curve = aw > dp (FAST_FLING_PX_MS_DP) ? SPONGY_DECELERATE_QUINT : SPONGY_DECELERATE_CUBIC;
   D.settling = true;
-  if (open) {
-    if (D.overshot) {
-      spongy_edge_release (&D.bump, N.now);
-    } else {
-      /* the container's bump: at least 13 × 1000 px/s into its bottom edge */
-      float s = MIN (0, (1 - D.f) * D.sheet_h / (INTERP_COEFF * ms) + v_px_ms);
-      int v = MAX (MIN_ABSORB, abs ((int) lroundf (s * FLING_VELOCITY_MULTIPLIER)));
-      spongy_edge_absorb (&D.bump, v, N.now);
-    }
+  if (open && !D.overshot) {
+    /* the container's bump: at least 13 × 1000 px/s into its bottom edge */
+    float s = MIN (0, (1 - D.f) * D.sheet_h / (INTERP_COEFF * ms) + v_px_ms);
+    int v = MAX (MIN_ABSORB, abs ((int) lroundf (s * FLING_VELOCITY_MULTIPLIER)));
+    spongy_edge_absorb (&D.bump, v, N.now);
+  } else {
+    /* an over-drag's stretch springs back, whichever way the sheet goes: closing without this it stayed held, and
+     * the launcher drew every frame until the drawer was next opened */
+    spongy_edge_release (&D.bump, N.now);
   }
   D.overshot = false;
   wl_schedule (N.wl);
