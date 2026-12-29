@@ -88,6 +88,9 @@ with gcc 16.2.0-4 and is ninja's output as it is (the build directory's RPATH, i
 
     sudo image/build-mobile.sh OUT.tar      # mutter-mobile + gnome-shell-mobile 51.1.mobile.22 + patches
 
+`vibeos-mobile-shell` 51.1.mobile.22-1+vibeos2, built so on a POCO X3 NFC (natively) on 2026-12-29, has 0001-0011: its
+`libmutter-51.so.0.0.0` has the build-id `2d3ce2bfe204ec064aa9951049b9df7e51d386c1`. It is not in the archive.
+
 ## Licence
 
 GPL-2.0-or-later, as mutter.

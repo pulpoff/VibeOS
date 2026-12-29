@@ -4,7 +4,7 @@
 # patches/mutter (0001-0011) and patches/gnome-shell (0001-0009), built for arm64 in the build chroot
 # (build-chroot.sh; qemu-user on a PC) and installed to /opt/gnome-mobile. OUT.tar holds opt/gnome-mobile.
 #
-#   sudo image/build-mobile.sh OUT.tar           # ~2 h under qemu-user on 8 cores; needs git and the network
+#   sudo image/build-mobile.sh OUT.tar           # ~2 h under qemu-user on 8 cores, ~15 min on an arm64 phone; needs git and the network
 #
 # The VibeOS session's shell runs from there (kit/50-mobile.conf); GDM keeps Debian's gnome-shell. The binaries and
 # libraries get a RUNPATH to /opt/gnome-mobile/lib*: the soname is Debian's mutter's, which is installed too.
