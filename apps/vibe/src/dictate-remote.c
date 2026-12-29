@@ -25,6 +25,7 @@
 #include <string.h>
 
 #define REPLY_MAX 400           /* tokens: a spoken answer is a few sentences */
+#define THINKING_MAX 4000      /* and with the thoughts of a model that always thinks, which count as well */
 #define TIMEOUT_S 60            /* no answer from the server for this long: it is not there */
 #define TOO_MANY  429           /* libsoup has no name for it */
 #define RETRY_WAIT_MAX 6        /* s: a 429 asking for longer is not waited out */
@@ -451,7 +452,7 @@ request (DictateRemote *self, const char *method, const char *url, GBytes *json)
           if (dictate_claude_has_fallbacks (self->model))
             soup_message_headers_replace (headers, "anthropic-beta", "server-side-fallback-2026-07-01");
         }
-      else
+      else if (key || !self->provider->own)
         {
           g_autofree char *bearer = g_strconcat ("Bearer ", key ? key : "", NULL);
 
@@ -617,7 +618,7 @@ call (DictateRemote *self, SoupMessage **msg, const char *method, const char *ur
       g_object_unref (in);
       if (self->provider && (status == SOUP_STATUS_UNAUTHORIZED || status == SOUP_STATUS_FORBIDDEN))
         {
-          g_autofree char *refused = g_strdup_printf (_("%s did not accept your key. Check the key in vibe.conf."),
+          g_autofree char *refused = g_strdup_printf (_("%s did not accept your key. Check it in Settings, under Chat model."),
                                                       self->provider->name);
           user_error (error, refused);
           return NULL;
@@ -625,8 +626,8 @@ call (DictateRemote *self, SoupMessage **msg, const char *method, const char *ur
       if (self->provider && (status == SOUP_STATUS_NOT_FOUND || status == SOUP_STATUS_BAD_REQUEST
                              || status == SOUP_STATUS_PAYMENT_REQUIRED))
         {
-          g_autofree char *refused = g_strdup_printf (_("%s did not take the question (error %u). Check the model "
-                                                        "in vibe.conf, and your account."),
+          g_autofree char *refused = g_strdup_printf (_("%s did not take the question (error %u). Test the connection "
+                                                        "in Settings, under Chat model."),
                                                       self->provider->name, status);
           user_error (error, refused);
           return NULL;
@@ -688,17 +689,17 @@ find_model (DictateRemote *self, GCancellable *cancellable, GError **error)
   JsonObject *root;
   JsonArray *data;
 
-  /* with the user's own account, the model is vibe.conf's */
+  /* with the user's own account, the model is the one chosen in the settings */
   if (self->provider)
     {
       g_autofree char *key = dictate_provider_key (self->provider);
 
       self->model = dictate_provider_model (self->provider);
-      if (key && self->model)
+      if ((key || self->provider->own) && self->model)
         return TRUE;
       g_clear_pointer (&self->model, g_free);
       {
-        g_autofree char *missing = g_strdup_printf (_("%s needs a key and a model in vibe.conf."),
+        g_autofree char *missing = g_strdup_printf (_("%s needs a key and a model. Add them in Settings, under Chat model."),
                                                     self->provider->name);
         user_error (error, missing);
       }
@@ -982,6 +983,8 @@ static GBytes *
 chat_body (DictateRemote *self, JsonNode *tools)
 {
   g_autoptr (JsonBuilder) b = json_builder_new ();
+  DictateThinking thinking = self->provider ? dictate_provider_thinking (self->provider, self->model)
+                                            : DICTATE_THINKING_DEFAULT;
 
   json_builder_begin_object (b);
   json_builder_set_member_name (b, "model");
@@ -1003,9 +1006,22 @@ chat_body (DictateRemote *self, JsonNode *tools)
   else
     {
       json_builder_set_member_name (b, "max_tokens");
-      json_builder_add_int_value (b, REPLY_MAX);
+      json_builder_add_int_value (b, thinking == DICTATE_THINKING_LOW ? THINKING_MAX : REPLY_MAX);
       json_builder_set_member_name (b, "temperature");
       json_builder_add_double_value (b, tools ? 0.3 : 0.7);
+    }
+  if (thinking == DICTATE_THINKING_OFF)
+    {
+      json_builder_set_member_name (b, "thinking");
+      json_builder_begin_object (b);
+      json_builder_set_member_name (b, "type");
+      json_builder_add_string_value (b, "disabled");
+      json_builder_end_object (b);
+    }
+  else if (thinking == DICTATE_THINKING_LOW)
+    {
+      json_builder_set_member_name (b, "reasoning_effort");
+      json_builder_add_string_value (b, "low");
     }
   if (tools)
     {
@@ -1131,7 +1147,7 @@ dictate_remote_step (DictateRemote *self, const char *text, const char *tools, D
   self->read = self->written = 0;
   self->read_ms = self->first_ms = self->total_ms = -1;
   *calls_out = NULL;
-  /* a model changed in vibe.conf is used from the next question on */
+  /* a model changed in the settings is used from the next question on */
   if (self->provider && text)
     g_clear_pointer (&self->model, g_free);
   if (!self->model && !find_model (self, cancellable, error))

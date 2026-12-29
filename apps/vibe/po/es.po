@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-dictate\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-21 03:02+0100\n"
+"POT-Creation-Date: 2026-12-28 23:46+0200\n"
 "PO-Revision-Date: 2026-11-24 16:47+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: Spanish\n"
@@ -77,7 +77,7 @@ msgid "Web"
 msgstr "Web"
 
 # android: Framework httpErrorOk (several translations, short)
-#: src/dictate-agent-page.c src/dictate-settings-rows.c
+#: src/dictate-agent-page.c src/dictate-chat-page.c src/dictate-settings-rows.c
 msgid "OK"
 msgstr "Aceptar"
 
@@ -122,6 +122,322 @@ msgstr "En uso"
 #: src/dictate-agent-page.c src/dictate-dev-page.c
 msgid "Coding agent"
 msgstr "Agente de programación"
+
+#: src/dictate-chat-page.c
+msgid "Server"
+msgstr "Servidor"
+
+#: src/dictate-chat-page.c src/dictate-debuglog-page.c
+msgid "Model"
+msgstr "Modelo"
+
+#: src/dictate-chat-page.c
+msgid "Replies"
+msgstr "Responde"
+
+#: src/dictate-chat-page.c
+msgid "Uses the phone's tools"
+msgstr "Usa las herramientas del teléfono"
+
+#: src/dictate-chat-page.c
+msgid "My own server"
+msgstr "Mi propio servidor"
+
+#. TRANSLATORS: %s is whose model it is: VibeOS, GLM, My own server
+#: src/dictate-chat-page.c
+#, c-format
+msgid "Vibe chats with %s"
+msgstr "Vibe chatea con %s"
+
+#: src/dictate-chat-page.c
+msgid "The change was not saved"
+msgstr "El cambio no se ha guardado"
+
+# android: Framework kg_reordering_delete_drop_target_text (several translations, short)
+#: src/dictate-chat-page.c src/dictate-models-page.c
+msgid "Remove"
+msgstr "Quitar"
+
+# android: Framework cancel (short)
+#: src/dictate-chat-page.c src/dictate-debuglog-page.c src/dictate-dev-page.c
+#: src/dictate-models-page.c src/dictate-settings-rows.c
+#: src/dictate-voicematch-page.c src/vibe-lesson.c src/vibe-window.c
+msgid "Cancel"
+msgstr "Cancelar"
+
+#: src/dictate-chat-page.c src/dictate-tools-device.c
+msgid "Save"
+msgstr "Guardar"
+
+#: src/dictate-chat-page.c
+msgid "Server address"
+msgstr "Dirección del servidor"
+
+#: src/dictate-chat-page.c
+msgid "That is not an address. Type it like 192.168.1.20 or mac.local:8000."
+msgstr "Eso no es una dirección. Escríbela como 192.168.1.20 o mac.local:8000."
+
+#: src/dictate-chat-page.c
+msgid ""
+"Your computer's address on this network. Port 8000 is used if you give "
+"none.\n"
+"\n"
+"ds4-server has no password, and what Vibe reads goes to it unencrypted: use "
+"a network you trust."
+msgstr ""
+"La dirección de tu ordenador en esta red. Si no indicas puerto, se usa el "
+"8000.\n"
+"\n"
+"ds4-server no tiene contraseña y lo que Vibe lee le llega sin cifrar: usa "
+"una red de confianza."
+
+#. TRANSLATORS: a dialog's title; %s is a model's maker: Claude, OpenAI
+#: src/dictate-chat-page.c
+msgid "API key"
+msgstr "Clave de API"
+
+#: src/dictate-chat-page.c
+#, c-format
+msgid "Your %s key"
+msgstr "Tu clave de %s"
+
+#: src/dictate-chat-page.c
+msgid "Only if your server asks for one. ds4-server does not."
+msgstr "Solo si tu servidor la pide. ds4-server no la pide."
+
+#. TRANSLATORS: the first %s is a company: Anthropic; the second a website: platform.claude.com
+#: src/dictate-chat-page.c
+#, c-format
+msgid ""
+"What you ask Vibe, and what Vibe reads on the phone to answer, will go to %s "
+"under your own account, which pays for it. Their terms apply.\n"
+"\n"
+"Get a key at %s."
+msgstr ""
+"Lo que preguntes a Vibe, y lo que Vibe lea en el teléfono para responder, "
+"irá a %s con tu propia cuenta, que es la que paga. Se aplican sus "
+"condiciones.\n"
+"\n"
+"Consigue una clave en %s."
+
+#: src/dictate-chat-page.c
+msgid "Paste the API key"
+msgstr "Pega la clave de API"
+
+#: src/dictate-chat-page.c
+msgid "Not tested"
+msgstr "Sin probar"
+
+#: src/dictate-chat-page.c
+msgid "Testing"
+msgstr "Probando"
+
+#: src/dictate-chat-page.c
+msgid "Works"
+msgstr "Funciona"
+
+#: src/dictate-chat-page.c
+msgid "Works in part"
+msgstr "Funciona en parte"
+
+#: src/dictate-chat-page.c
+msgid "Does not work"
+msgstr "No funciona"
+
+#: src/dictate-chat-page.c
+msgid "Stop the test"
+msgstr "Detener la prueba"
+
+#: src/dictate-chat-page.c
+msgid "Test connection"
+msgstr "Probar conexión"
+
+#: src/dictate-chat-page.c
+msgid "The test is done: Vibe can chat with it."
+msgstr "La prueba ha terminado: Vibe puede chatear con él."
+
+#: src/dictate-chat-page.c
+msgid "The test failed."
+msgstr "La prueba ha fallado."
+
+#: src/dictate-chat-page.c
+msgid "Start the server"
+msgstr "Iniciar el servidor"
+
+#: src/dictate-chat-page.c
+msgid ""
+"On your Mac, in Terminal, run this and leave it open. The address is in "
+"System Settings, under Network."
+msgstr ""
+"En tu Mac, en Terminal, ejecuta esto y déjalo abierto. La dirección está en "
+"Ajustes del Sistema, en Red."
+
+#: src/dictate-chat-page.c
+msgid "VibeOS's own server, no account needed"
+msgstr "El servidor de VibeOS, sin necesidad de cuenta"
+
+#: src/dictate-chat-page.c
+msgid "DeepSeek 1214 with ds4-server, on your computer"
+msgstr "DeepSeek 1214 con ds4-server, en tu ordenador"
+
+#: src/dictate-chat-page.c
+msgid "Your key is saved"
+msgstr "Tu clave está guardada"
+
+#. TRANSLATORS: %s is a company: Anthropic
+#: src/dictate-chat-page.c
+#, c-format
+msgid "Your own %s API key"
+msgstr "Tu propia clave de API de %s"
+
+#: src/dictate-chat-page.c
+msgctxt "the model Vibe chats with"
+msgid "In use"
+msgstr "En uso"
+
+#: src/dictate-chat-page.c
+msgid "Address"
+msgstr "Dirección"
+
+#: src/dictate-chat-page.c
+msgid "Asking for its models…"
+msgstr "Pidiendo sus modelos…"
+
+#: src/dictate-chat-page.c
+msgid "None chosen"
+msgstr "Ninguno elegido"
+
+#: src/dictate-chat-page.c src/dictate-tools-device.c
+msgid "Saved"
+msgstr "Guardado"
+
+#: src/dictate-chat-page.c
+msgid "Not needed"
+msgstr "No hace falta"
+
+#: src/dictate-chat-page.c
+msgid "None yet"
+msgstr "Aún ninguna"
+
+#: src/dictate-chat-page.c
+msgid "What to run on your computer"
+msgstr "Qué ejecutar en tu ordenador"
+
+#: src/dictate-chat-page.c
+msgid "Connection"
+msgstr "Conexión"
+
+#: src/dictate-chat-page.c
+msgid "Vibe chats with"
+msgstr "Vibe chatea con"
+
+#. the rest, a page each, with how it is set now
+#: src/dictate-chat-page.c src/dictate-settings.c
+msgid "Chat model"
+msgstr "Modelo de chat"
+
+#. TRANSLATORS: %s is a server's address: mac.local:8000
+#: src/dictate-check.c
+#, c-format
+msgid "The phone cannot find %s. Check the name, or use the number address."
+msgstr ""
+"El teléfono no encuentra %s. Comprueba el nombre o usa la dirección numérica."
+
+#: src/dictate-check.c
+#, c-format
+msgid "Nothing is running at %s. Start the server, and check the port."
+msgstr "No hay nada en marcha en %s. Inicia el servidor y comprueba el puerto."
+
+#: src/dictate-check.c
+#, c-format
+msgid "%s does not answer. Check that the phone is on the same network."
+msgstr "%s no responde. Comprueba que el teléfono está en la misma red."
+
+#: src/dictate-check.c
+#, c-format
+msgid "The secure connection to %s failed."
+msgstr "La conexión segura con %s ha fallado."
+
+#: src/dictate-check.c
+#, c-format
+msgid "The phone cannot reach %s."
+msgstr "El teléfono no puede conectar con %s."
+
+#: src/dictate-check.c
+msgid "It answers, but does not accept the key."
+msgstr "Responde, pero no acepta la clave."
+
+#: src/dictate-check.c
+msgid "It answers, but wants a key."
+msgstr "Responde, pero pide una clave."
+
+#: src/dictate-check.c
+msgid "It gives no list of models."
+msgstr "No da ninguna lista de modelos."
+
+#: src/dictate-check.c
+msgid "The account has no credit left, or too many questions were asked."
+msgstr "La cuenta no tiene saldo o se han hecho demasiadas preguntas."
+
+#: src/dictate-check.c
+#, c-format
+msgid "It did not take a question (error %u). Check the model."
+msgstr "No ha aceptado una pregunta (error %u). Comprueba el modelo."
+
+#: src/dictate-check.c
+msgid "It answers, but not piece by piece, as Vibe needs."
+msgstr "Responde, pero no poco a poco, como Vibe necesita."
+
+#: src/dictate-check.c
+msgid "The answer broke off before its end."
+msgstr "La respuesta se ha cortado antes del final."
+
+#: src/dictate-check.c
+msgid "It answers in a way Vibe does not understand."
+msgstr "Responde de una forma que Vibe no entiende."
+
+#: src/dictate-check.c
+msgid "No model is chosen yet."
+msgstr "Aún no se ha elegido ningún modelo."
+
+#. a router's page, a file server: something else has that address
+#: src/dictate-check.c
+msgid ""
+"Something answers there, but it is not a model server. Check the address."
+msgstr ""
+"Algo responde ahí, pero no es un servidor de modelos. Comprueba la dirección."
+
+#: src/dictate-check.c
+#, c-format
+msgid "%s is not in its list of models."
+msgstr "%s no está en su lista de modelos."
+
+#: src/dictate-check.c
+msgid "Waiting for the first word…"
+msgstr "Esperando la primera palabra…"
+
+#: src/dictate-check.c
+msgid "It only thinks, and says nothing."
+msgstr "Solo piensa y no dice nada."
+
+#: src/dictate-check.c
+msgid "The answer is empty."
+msgstr "La respuesta está vacía."
+
+#. TRANSLATORS: how long a server took to begin its answer, in seconds: 0.8
+#: src/dictate-check.c
+#, c-format
+msgid "First word after %.1f seconds"
+msgstr "Primera palabra tras %.1f segundos"
+
+#: src/dictate-check.c
+msgid "Vibe can call, write and look things up with it"
+msgstr "Vibe puede llamar, escribir y buscar cosas con él"
+
+#: src/dictate-check.c
+msgid "It chats, but Vibe may not be able to do things on the phone with it."
+msgstr ""
+"Chatea, pero puede que Vibe no pueda hacer cosas en el teléfono con él."
 
 #. TRANSLATORS: a time in the debug log; %d is milliseconds
 #: src/dictate-debuglog-page.c
@@ -235,10 +551,6 @@ msgid "Language"
 msgstr "Idioma"
 
 #: src/dictate-debuglog-page.c
-msgid "Model"
-msgstr "Modelo"
-
-#: src/dictate-debuglog-page.c
 msgid "Time"
 msgstr "Tiempo"
 
@@ -301,13 +613,6 @@ msgstr "¿Borrar el registro de depuración?"
 #: src/dictate-debuglog-page.c
 msgid "Every recorded turn is deleted from the phone."
 msgstr "Se borrarán del teléfono todos los turnos registrados."
-
-# android: Framework cancel (short)
-#: src/dictate-debuglog-page.c src/dictate-dev-page.c src/dictate-models-page.c
-#: src/dictate-settings-rows.c src/dictate-voicematch-page.c src/vibe-lesson.c
-#: src/vibe-window.c
-msgid "Cancel"
-msgstr "Cancelar"
 
 #: src/dictate-debuglog-page.c src/vibe-window.c
 msgid "Clear"
@@ -645,9 +950,9 @@ msgstr "En el teléfono"
 
 #. TRANSLATORS: read by a screen reader after a speech model's name on the row in use; %s is the row's
 #. * summary
-#. The node a reader lands on is the row's pressable, a button named by the title: the choice and the summary
-#. * are its description ("Vosk small model, button, Chosen. Offline · 40 MB"); the row's own widget is not read
-#. * (a11y-r9 P2-11)
+#. The node a reader lands on is the row's pressable, a button named by the name: the choice and the summary
+#. * are its description ("Français STT, button, Chosen. Vosk small model · On the phone"); the row's own widget is
+#. * not read (a11y-r9 P2-11)
 #. TRANSLATORS: read by a screen reader after a speech model's name on the row in use; %s is the row's summary
 #: src/dictate-language-page.c src/dictate-models-page.c
 #, c-format
@@ -715,7 +1020,7 @@ msgstr "Instalar"
 msgid "Chosen"
 msgstr "Elegido"
 
-#. TRANSLATORS: a dialog's title; %s is a speech model's or a voice's name, not translated (Vosk small model)
+#. TRANSLATORS: a dialog's title; %s is a speech model's or a voice's name as a module (English STT)
 #: src/dictate-models-page.c
 #, c-format
 msgctxt "model or voice"
@@ -727,7 +1032,7 @@ msgstr "No se ha eliminado %s"
 msgid "Removed"
 msgstr "Eliminado"
 
-#. TRANSLATORS: a dialog's title; %s is a speech model's or a voice's name, not translated (Vosk small model)
+#. TRANSLATORS: a dialog's title; %s is a speech model's or a voice's name as a module (English STT)
 #: src/dictate-models-page.c
 #, c-format
 msgctxt "model or voice"
@@ -750,11 +1055,6 @@ msgstr ""
 msgid "%s · from %s"
 msgstr "%s · de %s"
 
-# android: Framework kg_reordering_delete_drop_target_text (several translations, short)
-#: src/dictate-models-page.c
-msgid "Remove"
-msgstr "Quitar"
-
 #. TRANSLATORS: in a dialog about removing a speech model a package of the system's brought, which Software
 #. * removes; %s is the package's name (vibe-stt-fast-ukrainian)
 #: src/dictate-models-page.c
@@ -762,7 +1062,8 @@ msgstr "Quitar"
 msgid "It came with the %s package. Remove it in Software."
 msgstr "Viene con el paquete %s. Quita el paquete en Software."
 
-#. TRANSLATORS: a screen reader's name for a row's Remove button; %s is the model's name (Vosk small model)
+#. TRANSLATORS: a screen reader's name for a row's Remove button; %s is the model's name as a module
+#. * (English STT)
 #: src/dictate-models-page.c
 #, c-format
 msgctxt "model or voice"
@@ -1266,17 +1567,17 @@ msgstr "Demasiadas preguntas a la vez. Espera un minuto y vuelve a preguntar."
 
 #: src/dictate-remote.c
 #, c-format
-msgid "%s did not accept your key. Check the key in vibe.conf."
-msgstr "%s no aceptó tu clave. Revisa la clave en vibe.conf."
+msgid "%s did not accept your key. Check it in Settings, under Chat model."
+msgstr "%s no ha aceptado tu clave. Compruébala en Ajustes, en Modelo de chat."
 
 #: src/dictate-remote.c
 #, c-format
 msgid ""
-"%s did not take the question (error %u). Check the model in vibe.conf, and "
-"your account."
+"%s did not take the question (error %u). Test the connection in Settings, "
+"under Chat model."
 msgstr ""
-"%s no aceptó la pregunta (error %u). Revisa el modelo en vibe.conf y tu "
-"cuenta."
+"%s no ha aceptado la pregunta (error %u). Prueba la conexión en Ajustes, en "
+"Modelo de chat."
 
 #: src/dictate-remote.c
 msgid "This phone may not use the assistant."
@@ -1292,8 +1593,9 @@ msgstr "El asistente no funciona en este momento. Inténtalo más tarde."
 
 #: src/dictate-remote.c
 #, c-format
-msgid "%s needs a key and a model in vibe.conf."
-msgstr "%s necesita una clave y un modelo en vibe.conf."
+msgid "%s needs a key and a model. Add them in Settings, under Chat model."
+msgstr ""
+"%s necesita una clave y un modelo. Añádelos en Ajustes, en Modelo de chat."
 
 #: src/dictate-remote.c
 msgid "I can't help with that one."
@@ -1356,6 +1658,21 @@ msgstr "Desactivada"
 #: src/vibe-face-status.c
 msgid "Off"
 msgstr "Desactivado"
+
+#: src/dictate-settings.c
+msgid "Only to your own server"
+msgstr "Solo a tu propio servidor"
+
+#: src/dictate-settings.c
+msgid ""
+"What Vibe reads on the phone to answer goes only to the model server you set "
+"up yourself. Web searches go through VibeOS's server, and for the weather, "
+"the town's rough position goes to Open-Meteo, as from the Weather app"
+msgstr ""
+"Lo que Vibe lee en el teléfono para responder va solo al servidor de modelos "
+"que has configurado tú. Las búsquedas web pasan por el servidor de VibeOS y, "
+"para el tiempo, la posición aproximada de la ciudad va a Open-Meteo, igual "
+"que desde la app del tiempo"
 
 #. TRANSLATORS: %s is a company: Anthropic
 #: src/dictate-settings.c
@@ -1700,7 +2017,6 @@ msgstr "Pulsar dos veces el botón de encendido"
 msgid "Vibe listens at once, also on the lock screen"
 msgstr "Vibe escucha al instante, también en la pantalla de bloqueo"
 
-#. the rest, a page each, with how it is set now
 #: src/dictate-settings.c src/dictate-speech-page.c
 msgid "Voice and sounds"
 msgstr "Voz y sonidos"
@@ -2457,14 +2773,6 @@ msgstr "Tamaño del texto"
 #: src/dictate-tools-device.c
 msgid "Save a file"
 msgstr "Guardar un archivo"
-
-#: src/dictate-tools-device.c
-msgid "Save"
-msgstr "Guardar"
-
-#: src/dictate-tools-device.c
-msgid "Saved"
-msgstr "Guardado"
 
 #: src/dictate-tools-device.c
 msgid "File"

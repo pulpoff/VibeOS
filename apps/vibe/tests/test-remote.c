@@ -535,6 +535,50 @@ test_openai (void)
   server_stop (&s, thread);
 }
 
+/* the user's own ds4-server: no key asked for or sent, no thinking, and nothing that names the phone; and GLM, whose
+ * newest model always thinks: little, with room for the answer after it */
+static void
+test_ds4_and_glm (void)
+{
+  Server s = { 0 };
+  GThread *thread = server_start (&s, 0);
+  g_autofree char *url = g_strdup_printf ("http://127.0.0.1:%u/openai/v1", s.port);
+  g_autofree char *conf = g_strdup_printf ("[chat]\nprovider=ds4\nurl=%s\n", url);
+  g_autofree char *local = NULL, *keyed = NULL, *glm = NULL;
+  DictateRemote *remote;
+
+  write_conf (conf);
+  remote = dictate_remote_new (url);
+  local = ask (remote, "Hello.");
+  g_assert_cmpstr (local, ==, "Who would you like to call?");
+  assert_lacks (s.headers, "Authorization");
+  assert_anonymous (&s);
+  assert_has (s.body, "\"model\":\"deepseek-v4.1-flash\"");
+  assert_has (s.body, "\"thinking\":{\"type\":\"disabled\"}");
+  assert_has (s.body, "\"max_tokens\":400");
+  /* a proxy before it may want one */
+  g_free (conf);
+  conf = g_strdup_printf ("[chat]\nprovider=ds4\nurl=%s\nkey=mine\n", url);
+  write_conf (conf);
+  keyed = ask (remote, "Hello again.");
+  assert_has (s.headers, "Authorization=Bearer mine;");
+  dictate_remote_free (remote);
+
+  g_setenv ("VIBE_ZAI_URL", url, TRUE);
+  write_conf ("[chat]\nprovider=zai\nkey=zk-1\n");
+  remote = dictate_remote_new (url);
+  glm = ask (remote, "Hello.");
+  assert_has (s.headers, "Authorization=Bearer zk-1;");
+  assert_anonymous (&s);
+  assert_has (s.body, "\"model\":\"glm-5.4\"");
+  assert_has (s.body, "\"reasoning_effort\":\"low\"");
+  assert_has (s.body, "\"max_tokens\":4000");
+  assert_lacks (s.body, "\"thinking\"");
+  dictate_remote_free (remote);
+  g_unsetenv ("VIBE_ZAI_URL");
+  server_stop (&s, thread);
+}
+
 /* vibe.conf: without it VibeOS's server; with it, only the provider it names has its key */
 static void
 test_config_file (void)
@@ -840,6 +884,7 @@ main (int argc, char **argv)
   g_test_add_func ("/remote/note", test_note);
   g_test_add_func ("/remote/claude", test_claude);
   g_test_add_func ("/remote/openai", test_openai);
+  g_test_add_func ("/remote/ds4-and-glm", test_ds4_and_glm);
   g_test_add_func ("/remote/config-file", test_config_file);
   g_test_add_func ("/remote/memory", test_memory);
   g_test_add_func ("/remote/warm-model", test_warm_model);

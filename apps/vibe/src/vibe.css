@@ -652,3 +652,41 @@ vibe-band .vibe-band-line2 {
 .dictate-stage-button-key .dictate-stage-button-line2 {
   font-size: 20sp;
 }
+
+/* Settings › Chat model: the one action that floats over the rows (dictate-chat-page.h), a capsule of tinted glass
+   with light on its upper edge, and the rows fading out behind it */
+.vibe-glass-foot {
+  padding: 32dp 24dp 24dp;
+  background-image: linear-gradient(to bottom, alpha(@vibeos_surface_container, 0),
+                                    alpha(@vibeos_surface_container, 0.9) 45%, @vibeos_surface_container);
+}
+
+.vibe-glass {
+  min-height: 56dp;
+  padding: 0 32dp;
+  border-radius: 28dp;
+  font-size: 16sp;
+  font-weight: 500;
+  color: @vibeos_on_primary_container;
+  background-color: alpha(@vibeos_primary_container, 0.92);
+  background-image: linear-gradient(to bottom, alpha(white, 0.16), alpha(white, 0) 55%);
+  box-shadow: inset 0 1dp 0 alpha(white, 0.32), inset 0 0 0 1dp alpha(white, 0.10),
+              0 6dp 20dp alpha(@vibeos_shadow, 0.28);
+}
+
+@media (prefers-contrast: more) {
+  .vibe-glass {
+    background-color: @vibeos_primary_container;
+    background-image: none;
+    box-shadow: inset 0 0 0 2dp @vibeos_on_primary_container;
+  }
+}
+
+.vibe-command {
+  padding: 12dp;
+  border-radius: 12dp;
+  font-family: monospace;
+  font-size: 14sp;
+  color: @vibeos_on_surface;
+  background-color: @vibeos_surface_container_highest;
+}

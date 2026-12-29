@@ -1,6 +1,7 @@
 /* dictate-settings: see dictate-settings.h. */
 #include "dictate-settings.h"
 #include "dictate-access.h"
+#include "dictate-chat-page.h"
 #include "dictate-debuglog-page.h"
 #include "dictate-dev-page.h"
 #include "dictate-l10n.h"
@@ -30,7 +31,7 @@
 typedef struct {
   DictateSettingsHooks hooks;
   GtkWidget *window, *page;
-  GtkWidget *language, *speech, *privacy, *access, *memory, *dev;
+  GtkWidget *language, *chat, *speech, *privacy, *access, *memory, *dev;
   GtkWidget *vision, *vision_switch;  /* Vision help, where libvibeos has its key */
   GtkWidget *speak, *speak_switch, *announce, *announce_switch;  /* Vision help turns these on (dictate-vision.h) */
   GtkWidget *twice, *twice_switch;
@@ -79,6 +80,7 @@ static void
 show (Page *p)
 {
   const DictateLanguage *now = dictate_language_lookup (p->hooks.language (p->hooks.data));
+  g_autofree char *chat = dictate_chat_summary ();
   g_autofree char *speech = dictate_speech_summary (p->hooks.settings);
   g_autofree char *privacy = privacy_summary (p->hooks.settings);
   g_autofree char *access = access_summary (p->hooks.settings);
@@ -104,6 +106,7 @@ show (Page *p)
   vibeos_list_row_set_summary (VIBEOS_LIST_ROW (p->announce),
                                vision ? _("On while Vision help is on")
                                : _("Vibe says who is calling, also when it is closed"));
+  vibeos_list_row_set_summary (VIBEOS_LIST_ROW (p->chat), chat);
   vibeos_list_row_set_summary (VIBEOS_LIST_ROW (p->speech), speech);
   vibeos_list_row_set_summary (VIBEOS_LIST_ROW (p->privacy), privacy);
   vibeos_list_row_set_summary (VIBEOS_LIST_ROW (p->access), access);
@@ -199,7 +202,15 @@ show_where (GtkWidget *row)
 {
   const DictateProvider *provider = dictate_provider_chosen ();
 
-  if (provider)
+  if (provider && provider->own)
+    {
+      vibeos_list_row_set_title (VIBEOS_LIST_ROW (row), _("Only to your own server"));
+      vibeos_list_row_set_summary (VIBEOS_LIST_ROW (row),
+                                   _("What Vibe reads on the phone to answer goes only to the model server you set "
+                                     "up yourself. Web searches go through VibeOS's server, and for the weather, "
+                                     "the town's rough position goes to Open-Meteo, as from the Weather app"));
+    }
+  else if (provider)
     {
       /* TRANSLATORS: %s is a company: Anthropic */
       g_autofree char *title = g_strdup_printf (_("To %s"), provider->company);
@@ -685,6 +696,12 @@ on_language (VibeosListRow *row, Page *p)
 }
 
 static void
+on_chat (VibeosListRow *row, Page *p)
+{
+  vibeos_page_stack_push (p->hooks.pages, dictate_chat_page_new (p->window, p->hooks.pages));
+}
+
+static void
 on_speech (VibeosListRow *row, Page *p)
 {
   vibeos_page_stack_push (p->hooks.pages, dictate_speech_page_new (p->window, &p->hooks));
@@ -866,6 +883,7 @@ dictate_settings_page_new (GtkWidget *window, const DictateSettingsHooks *hooks)
       g_signal_connect (p->shell, "changed", G_CALLBACK (on_shell_changed), p);
     }
   /* the rest, a page each, with how it is set now */
+  p->chat = dictate_settings_link_row (cards, _("Chat model"), NULL, G_CALLBACK (on_chat), p);
   p->speech = dictate_settings_link_row (cards, _("Voice and sounds"), NULL, G_CALLBACK (on_speech), p);
   p->privacy = dictate_settings_link_row (cards, _("Privacy"), NULL, G_CALLBACK (on_privacy), p);
   p->access = dictate_settings_link_row (cards, _("What Vibe can use"), NULL, G_CALLBACK (on_access), p);
