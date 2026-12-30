@@ -143,13 +143,14 @@ emit_properties (Service *self)
 
 /* --- names */
 
-/* a participant as the notifications name them: the contact's name, else the number formatted */
+/* a participant as the notifications name them: the contact's name, else the number formatted (in an isolate in a
+ * right-to-left UI) */
 static char *
 participant_name (Service *self, const char *destination)
 {
   const Contact *contact = contacts_lookup (self->contacts, destination, country (self));
 
-  return contact && contact->name ? g_strdup (contact->name) : phone_number_format (destination, country (self));
+  return contact && contact->name ? g_strdup (contact->name) : phone_number_shown (destination, country (self));
 }
 
 /* a conversation's: its people's names, joined (a group has no name of its own here) */

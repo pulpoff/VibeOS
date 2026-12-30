@@ -3,6 +3,7 @@
 #include "contacts-app.h"
 #include "msg-avatar.h"
 #include "msg-dialog.h"
+#include "phone-number.h"
 
 #include <glib/gi18n.h>
 
@@ -31,7 +32,8 @@ msg_contact_confirm_add (GtkWidget *from, const MsgPerson *person)
   VibeosDialog *dialog = vibeos_dialog_new (_("Add to Contacts?"));
   GtkWidget *body = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
   GtkWidget *avatar = msg_avatar_new (AVATAR);
-  GtkWidget *name = gtk_label_new (person->destination);
+  g_autofree char *number = phone_number_isolate (person->destination);   /* in an isolate in a right-to-left UI */
+  GtkWidget *name = gtk_label_new (number);
 
   msg_avatar_set_person (MSG_AVATAR (avatar), person->name, person->identifier, person->photo);
   gtk_widget_set_valign (avatar, GTK_ALIGN_CENTER);

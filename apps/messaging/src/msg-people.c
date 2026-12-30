@@ -18,8 +18,14 @@ msg_person_new (Contacts *contacts, const char *destination, const char *country
     }
   if (!person->name || !*person->name)
     {
+      g_autofree char *formatted = phone_number_format (destination, country);
+
+      /* named by the number: in an isolate in a right-to-left UI (phone_number_isolate), the avatar's colour from
+       * the number itself */
       g_free (person->name);
-      person->name = phone_number_format (destination, country);
+      person->name = phone_number_isolate (formatted);
+      if (!person->identifier)
+        person->identifier = g_steal_pointer (&formatted);
     }
   if (!person->identifier)
     person->identifier = g_strdup (person->name);

@@ -387,7 +387,8 @@ make_message (ConversationView *self, const SmsMessage *message, const MsgThread
       && (place->position == MSG_RUN_SINGLE || place->position == MSG_RUN_FIRST))
     {
       MsgPerson *sender = person_for (self, message->sender);
-      GtkWidget *name = small_label (sender ? sender->name : message->sender, "msg-sender");
+      g_autofree char *number = sender ? NULL : phone_number_isolate (message->sender);  /* isolated in RTL */
+      GtkWidget *name = small_label (sender ? sender->name : number, "msg-sender");
 
       gtk_widget_set_margin_start (name, BUBBLE_PAD_X);
       gtk_box_append (GTK_BOX (column), name);
@@ -1028,7 +1029,11 @@ block (gpointer data)
 
   if (!only)
     return;
-  title = g_strdup_printf (_("Block %s?"), only->destination);
+  {
+    g_autofree char *number = phone_number_isolate (only->destination);   /* in an isolate in a right-to-left UI */
+
+    title = g_strdup_printf (_("Block %s?"), number);
+  }
   dialog = vibeos_dialog_new (title);
   vibeos_dialog_set_message (dialog, _("You'll continue to receive messages from this number but won't be notified "
                                     "anymore. This conversation will be archived."));

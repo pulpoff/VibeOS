@@ -7,6 +7,7 @@
 #include "ct-rows.h"
 #include "ct-ui.h"
 #include "ct-window.h"
+#include "phone-number.h"
 
 #include <glib/gi18n.h>
 #include <spongy-gtk.h>
@@ -240,7 +241,8 @@ recent_summary (CtEntry *entry)
         if (!chosen || ((CtItem *) items->pdata[i])->primary)
           chosen = chosen && chosen->primary ? chosen : items->pdata[i];
       if (chosen)
-        return g_strdup (chosen->value);
+        return kind == CT_KIND_PHONE ? phone_number_isolate (chosen->value)   /* in an isolate in RTL */
+                                     : g_strdup (chosen->value);
     }
   return NULL;
 }

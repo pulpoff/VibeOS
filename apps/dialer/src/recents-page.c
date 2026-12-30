@@ -138,6 +138,7 @@ group_resolve (Group *group, Contacts *contacts, const char *country)
   const char *withheld = phone_number_presentation_name (presentation);
   const Contact *contact = withheld ? NULL : contacts_lookup (contacts, group->number, country);
   g_autofree char *formatted = withheld ? NULL : phone_number_format (group->number, country);
+  g_autofree char *shown = phone_number_isolate (formatted);     /* in an isolate in a right-to-left UI */
 
   group->callable = !withheld && *group->number;
   if (group->n_types && group->types[0] == CALL_TYPE_BLOCKED)
@@ -152,13 +153,14 @@ group_resolve (Group *group, Contacts *contacts, const char *country)
       group->identifier = g_strdup (contact->uid);
       group->photo = contact->photo ? g_bytes_ref (contact->photo) : NULL;
       if (!group->detail)
-        group->detail = g_strdup (label && *label ? label : formatted);
+        group->detail = g_strdup (label && *label ? label : shown);
     }
   else
     {
-      group->name = g_strdup (withheld ? withheld : formatted);
-      /* not a contact: the tile's colour from what is shown, and the person glyph (no letter) */
-      group->identifier = g_strdup (group->name);
+      group->name = g_strdup (withheld ? withheld : shown);
+      /* not a contact: the tile's colour from the number (as it was before any isolate), and the person glyph (no
+       * letter) */
+      group->identifier = g_strdup (withheld ? withheld : formatted);
     }
 }
 
@@ -1115,7 +1117,7 @@ static void
 on_menu_block (gpointer data)
 {
   MenuTarget *target = data;
-  g_autofree char *shown = phone_number_format (target->number, menu_country ());
+  g_autofree char *shown = phone_number_shown (target->number, menu_country ());
   g_autofree char *title = g_strdup_printf (_("Block %s?"), shown);
   VibeosDialog *dialog = vibeos_dialog_new (title);
 
@@ -1134,7 +1136,7 @@ static void
 on_menu_unblock (gpointer data)
 {
   MenuTarget *target = data;
-  g_autofree char *shown = phone_number_format (target->number, menu_country ());
+  g_autofree char *shown = phone_number_shown (target->number, menu_country ());
   g_autofree char *question = g_strdup_printf (_("Unblock %s?"), shown);
   VibeosDialog *dialog = vibeos_dialog_new (NULL);
 
@@ -1199,7 +1201,7 @@ page_row_menu (RecentsPage *self, RecentsRow *row)
   MenuTarget *target = g_new0 (MenuTarget, 1);
   const char *country = calls_client_get_country (calls_client_get ());
   g_autofree char *header = group->callable
-    ? phone_number_format (group->number, country ? country : phone_number_locale_country ())
+    ? phone_number_shown (group->number, country ? country : phone_number_locale_country ())
     : g_strdup (group->name);
 
   target->page = g_object_ref (self);
