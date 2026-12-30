@@ -139,6 +139,8 @@ void        nb_app_startup        (GtkApplication *app);
 /* the video decoder list has come (nb-video.c): the tab shown gets its web view */
 void        nb_app_video_ready    (void);
 void        nb_app_shutdown       (void);
+void        nb_app_release_pages  (void);
+void        nb_app_check_memory   (void);
 /* restores the session (or opens the home page) when there is no window, else raises the most recent one */
 void        nb_app_activate       (void);
 /* the command line's tabs: one new tab per URL, or one with the home page when there is none */
