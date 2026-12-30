@@ -844,7 +844,8 @@ home_touch_move (float x, float y, double t, bool *vertical)
   *vertical = false;
   if (!H.down || H.gave_up)
     return;
-  spongy_velocity_add (&H.vel, t, x, y);
+  if (!H.dragging)
+    spongy_velocity_add (&H.vel, t, x, y);      /* (from there on the reports: home_touch_report) */
   float dx = x - H.down_x, dy = y - H.down_y;
   if (!H.dragging) {
     float adx = fabsf (dx), ady = fabsf (dy);
@@ -888,6 +889,13 @@ home_touch_move (float x, float y, double t, bool *vertical)
   }
   H.scroll = next;
   wl_schedule (N.wl);
+}
+
+/* a report while the pages follow the finger: for its velocity; the frames move them (main.c) */
+void
+home_touch_report (float x, float y, double t)
+{
+  spongy_velocity_add (&H.vel, t, x, y);
 }
 
 void

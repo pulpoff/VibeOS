@@ -4,6 +4,7 @@
  *                   (its state, its spring, the stretch amount)
  *   SpongyFling     the spline fling: how far and how long a flung list runs
  *   SpongyVelocity  the pointer's velocity: a least-squares quadratic over the last 100 ms
+ *   SpongyFinger    where a finger was between two reports of the touchscreen, for even steps from frame to frame
  *   SpongySpring    a damped spring, stepped exactly
  *   SpongyInterp    easing curves: any cubic path, and the stock ones
  *   SpongyList      a list along one axis (up and down, or sideways) wired to all of the above, and snapping
@@ -105,6 +106,39 @@ void   spongy_velocity_clear      (SpongyVelocity *v);
 void   spongy_velocity_add        (SpongyVelocity *v, double t_ms, float x, float y);
 /* px/s at the latest sample; 0 when the pointer stopped (no move in the last 40 ms before `now`) */
 void   spongy_velocity_get        (const SpongyVelocity *v, double now_ms, float *vx, float *vy);
+
+/* ---- the finger between its reports ---------------------------------------------------------------------------- */
+
+/* A touchscreen reports at its own rate, 120 to 240 times a second, and the screen shows frames at another: moved to
+ * the latest report, a page takes the way of one report in one frame and of two or three in the next under a steady
+ * finger. Android's way (InputConsumer's resampling): each frame shows where the finger was a fixed time before it,
+ * SPONGY_FINGER_LATENCY_MS before it was begun, between the two reports around that time, or a little past the last
+ * one. The velocity wants the reports themselves. */
+#define SPONGY_FINGER_LATENCY_MS 5.0
+#define SPONGY_FINGER_HISTORY    16
+
+typedef struct {
+  double t[SPONGY_FINGER_HISTORY];
+  float  x[SPONGY_FINGER_HISTORY], y[SPONGY_FINGER_HISTORY];
+  int    n;               /* the reports kept, the oldest first */
+  double taken_ms;        /* the time of the place last given out */
+  float  taken_x, taken_y;
+  double lag_ms;          /* from the finger's place to the time of the frame that shows it; 0 before the first */
+} SpongyFinger;
+
+/* the touch went down here */
+void   spongy_finger_down         (SpongyFinger *f, double t_ms, float x, float y);
+/* a report: kept for the frames; moved: its place has been shown already (before the drag passed its slop) */
+void   spongy_finger_report       (SpongyFinger *f, double t_ms, float x, float y, bool moved);
+/* where a frame shows the finger; false if that is no newer than the last place given out. frame_ms: the time the frame
+ * is for, which goes from frame to frame in even steps (when it will be seen, GTK's frame time); now_ms: the clock */
+bool   spongy_finger_frame        (SpongyFinger *f, double frame_ms, double now_ms, float *x, float *y);
+/* the same for a time of the reports' own */
+bool   spongy_finger_at           (SpongyFinger *f, double t_ms, float *x, float *y);
+/* the last report's place, as the finger lifts; false if it was given out already */
+bool   spongy_finger_last         (SpongyFinger *f, float *x, float *y);
+/* the last place given out is not the last report's: another frame is wanted */
+bool   spongy_finger_behind       (const SpongyFinger *f);
 
 /* ---- springs --------------------------------------------------------------------------------------------------- */
 

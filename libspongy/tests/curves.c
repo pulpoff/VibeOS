@@ -3,10 +3,59 @@
 #include <stdio.h>
 #include "spongy.h"
 
+/* A finger at a steady 1 px/ms, its reports `hz` a second with their times cut to whole ms, on a 120 Hz screen: the
+ * largest difference of a frame's step from the 8.33 px it should be. ahead: the frames' time before the clock; early:
+ * every third frame is begun that much earlier */
+static double
+uneven (double hz, double ahead, double early)
+{
+  SpongyFinger f;
+  spongy_finger_down (&f, 1000, 0, 0);
+  double worst = 0, before = 0;
+  int report = 1;
+  for (int i = 1; i < 120; i++) {
+    double begun = 1000.3 + i * 1000 / 120.0, now = begun - (i % 3 ? 0 : early);
+    for (; 1000 + report * 1000 / hz < now - 0.5; report++) {
+      double t = 1000 + report * 1000 / hz;
+      spongy_finger_report (&f, floor (t), (float) (t - 1000), 0, false);
+    }
+    float x, y;
+    if (spongy_finger_frame (&f, begun + ahead, now, &x, &y)) {
+      if (i > 30)
+        worst = fmax (worst, fabs (x - before - 1000 / 120.0));
+      before = x;
+    }
+  }
+  return worst;
+}
+
 int
 main (void)
 {
   int bad = 0;
+  /* the finger between its reports: even steps at any rate of theirs, whatever the frames' time is to the clock */
+  const double hz[] = { 125, 180, 237, 240 }, ahead[] = { 0, 6.3, 15 };
+  for (int i = 0; i < 4; i++)
+    for (int k = 0; k < 3; k++) {
+      double u = uneven (hz[i], ahead[k], 0), v = uneven (hz[i], ahead[k], 2);
+      printf ("finger, %.0f reports a second, frames %4.1f ms ahead: a step off by %.2f px, begun unevenly %.2f px "
+              "(want < 1.2 of 8.33)\n", hz[i], ahead[k], u, v);
+      bad += u > 1.2 || v > 1.2;
+    }
+  {
+    SpongyFinger f;
+    float x = -1, y = -1;
+    spongy_finger_down (&f, 100, 0, 0);
+    bad += spongy_finger_behind (&f) || spongy_finger_last (&f, &x, &y) || spongy_finger_at (&f, 90, &x, &y);
+    spongy_finger_report (&f, 108, 8, 16, false);
+    bool between = spongy_finger_at (&f, 104, &x, &y);
+    printf ("finger, half way between two reports: %g, %g (want 4, 8)\n", x, y);
+    bad += !between || x != 4 || y != 8;
+    bad += spongy_finger_at (&f, 103, &x, &y);                       /* never back */
+    spongy_finger_at (&f, 200, &x, &y);                              /* it rests: its last report's place */
+    printf ("finger, at rest: %g, %g (want 8, 16)\n", x, y);
+    bad += x != 8 || y != 16 || spongy_finger_behind (&f) || spongy_finger_last (&f, &x, &y);
+  }
   /* release from rest: x/x0 at 25, 50 … ms, H = 1894, d = 0.4 (well away from the linear landing) */
   const double t[] = { 25, 50, 75, 100, 125, 150 };
   const double want[] = { .8718, .6471, .4416, .2858, .1782, .1079 };

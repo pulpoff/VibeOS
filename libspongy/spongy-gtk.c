@@ -30,6 +30,7 @@ struct _SpongyScrollView {
   guint          tick;
   double         clock_offset; /* monotonic ms − event ms, from the touch's first event */
   double         start_pos;    /* where the touch went down, along the axis */
+  SpongyFinger   finger;       /* its reports, for where it is at each frame (x: along the axis) */
   bool           setting_adj;
   GtkWidget     *pressed;      /* what the touch went down on (weak) */
   guint          press_timer;  /* to show the press, or to end a tap's flash of it */
@@ -138,22 +139,40 @@ sync_offset (SpongyScrollView *self)
   }
 }
 
+static void overshoot (SpongyScrollView *self);
+
+/* the drag goes to where the finger was at this frame; the velocity comes from the reports alone */
+static void
+follow (SpongyScrollView *self, float pos, double now)
+{
+  SpongyVelocity vel = self->list.vel;
+  spongy_list_move (&self->list, pos, now);
+  self->list.vel = vel;
+}
+
 static gboolean
 tick_cb (GtkWidget *widget, GdkFrameClock *clock, gpointer data)
 {
   SpongyScrollView *self = SPONGY_SCROLL_VIEW (widget);
-  float top, bottom;
-  bool more = spongy_list_frame (&self->list, gdk_frame_clock_get_frame_time (clock) / 1000.0, &top, &bottom);
+  double now = gdk_frame_clock_get_frame_time (clock) / 1000.0;
+  float top, bottom, pos, none;
+  bool followed = self->list.dragging && self->list.down &&
+                  spongy_finger_frame (&self->finger, now, now_ms (), &pos, &none);
+  if (followed)
+    follow (self, pos, now);
+  bool more = spongy_list_frame (&self->list, now, &top, &bottom);
+  more |= self->list.dragging && self->list.down && spongy_finger_behind (&self->finger);
 
   sync_offset (self);
   if (top + bottom != self->stretch) {
     self->stretch = top + bottom;
     gtk_widget_queue_draw (widget);
   }
-  if (more)
-    return G_SOURCE_CONTINUE;
-  self->tick = 0;
-  return G_SOURCE_REMOVE;
+  if (!more)
+    self->tick = 0;
+  if (followed)
+    overshoot (self);         /* (its handler may take the view out of its window, and this callback with it) */
+  return more ? G_SOURCE_CONTINUE : G_SOURCE_REMOVE;
 }
 
 static void
@@ -268,6 +287,7 @@ drag_begin (GtkGestureDrag *drag, double x, double y, SpongyScrollView *self)
   self->bottom_at_down = self->list.bottom.distance;
   self->overshot_top = self->overshot_bottom = false;
   spongy_list_down (&self->list, self->start_pos, event_ms (self, c));
+  spongy_finger_down (&self->finger, event_ms (self, c), self->start_pos, 0);
   self->dragged = self->list.dragging;
   press_forget (self);
   g_set_weak_pointer (&self->pressed, gtk_widget_pick (GTK_WIDGET (self), x, y, GTK_PICK_DEFAULT));
@@ -295,6 +315,15 @@ drag_update (GtkGestureDrag *drag, double dx, double dy, SpongyScrollView *self)
     start_ticking (self);
     return;
   }
+  /* the list follows the finger already: the next frame moves it, to where the finger was at its time (tick_cb) */
+  if (self->list.dragging) {
+    double t = event_ms (self, c);
+    spongy_velocity_add (&self->list.vel, t, 0, self->start_pos + d);
+    spongy_finger_report (&self->finger, t, self->start_pos + d, 0, false);
+    self->dragged = true;
+    start_ticking (self);
+    return;
+  }
   /* the moves GDK folded into this event, for the velocity (only a pointer's are: touches come one by one) */
   GdkEvent *event = gtk_event_controller_get_current_event (c);
   double ex, ey;
@@ -315,6 +344,7 @@ drag_update (GtkGestureDrag *drag, double dx, double dy, SpongyScrollView *self)
     press_look (self, FALSE);
     press_forget (self);
   }
+  spongy_finger_report (&self->finger, event_ms (self, c), self->start_pos + d, 0, true);
   if (self->list.dragging)
     self->dragged = true;
   sync_offset (self);
@@ -334,9 +364,15 @@ drag_end (GtkGestureDrag *drag, double dx, double dy, SpongyScrollView *self)
     press_forget (self);
   }
   double t = event_ms (self, GTK_EVENT_CONTROLLER (drag));
+  float pos, none;
+  if (self->list.dragging && self->list.down && spongy_finger_last (&self->finger, &pos, &none))
+    follow (self, pos, t);
   spongy_list_up (&self->list, t);   /* nothing after a cancel */
   if (self->dragged)
     snap (self, t);
+  /* the fling is shown as late as the finger was, or its first frame would jump ahead by that */
+  if (self->list.flinging)
+    self->list.fling.start_ms += self->finger.lag_ms;
   self->dragged = false;
   start_ticking (self);
 }

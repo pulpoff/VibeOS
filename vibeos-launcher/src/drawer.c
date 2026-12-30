@@ -870,16 +870,39 @@ drawer_touch_down (float x, float y, double t)
   return true;
 }
 
+/* the sheet or its list follows the finger: the frames move it (main.c), the reports are for the velocity */
+bool
+drawer_follows (void)
+{
+  return D.home_down ? D.home_dragging : D.down && (D.dragging || (D.list_touch && D.decided && D.list.dragging));
+}
+
+void
+drawer_touch_report (float x, float y, double t)
+{
+  spongy_velocity_add (&D.vel, t, x, y);
+  if (!D.home_down && !D.dragging)
+    spongy_velocity_add (&D.list.vel, t, 0, y);
+}
+
 void
 drawer_touch_move (float x, float y, double t)
 {
   if (!D.down)
     return;
-  spongy_velocity_add (&D.vel, t, x, y);
   if (D.dragging) {
     drag_to (y, t);
     return;
   }
+  if (drawer_follows ()) {
+    /* the list's velocity comes from the reports alone */
+    SpongyVelocity vel = D.list.vel;
+    spongy_list_move (&D.list, y, t);
+    D.list.vel = vel;
+    wl_schedule (N.wl);
+    return;
+  }
+  spongy_velocity_add (&D.vel, t, x, y);
   float dx = x - D.down_x, dy = y - D.down_y;
   if (hypotf (dx, dy) > dp (SLOP_DP))
     D.moved = true;
@@ -987,6 +1010,9 @@ drawer_touch_up (float x, float y, double t)
   if (D.list_touch) {
     bool tap = !D.list.dragging && !D.decided && !D.moved;
     spongy_list_up (&D.list, t);
+    /* from the frame that showed the finger last, or the first frame of the fling would jump */
+    if (D.list.flinging)
+      D.list.fling.start_ms = N.now;
     float ix, iy;
     Tile *tile = tap ? tile_at (D.down_x, D.down_y, &ix, &iy) : NULL;
     if (tile) {
@@ -1030,7 +1056,8 @@ drawer_home_move (float x, float y, double t)
 {
   if (!D.home_down)
     return;
-  spongy_velocity_add (&D.vel, t, x, y);
+  if (!D.home_dragging)
+    spongy_velocity_add (&D.vel, t, x, y);
   float up = D.home_y0 - y;
   if (!D.home_dragging) {
     /* a swipe up only: further up than the slop, and than it went across */
