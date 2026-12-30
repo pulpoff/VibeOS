@@ -741,9 +741,25 @@ nb_tabs_changed (void)
 
 /* ---- the window ---- */
 
+/* the browser out of sight this long lets the pages its tabs have left go (nb_app_release_pages) */
+#define RELEASE_AFTER_S 30
+
+static guint release_id;
+
+static gboolean
+on_out_of_sight (gpointer data)
+{
+  release_id = 0;
+  nb_app_release_pages ();
+  return G_SOURCE_REMOVE;
+}
+
 static void
 on_active (GtkWindow *win, GParamSpec *pspec, gpointer data)
 {
+  g_clear_handle_id (&release_id, g_source_remove);
+  if (!gtk_window_is_active (win) && !nb->quitting)
+    release_id = g_timeout_add_seconds (RELEASE_AFTER_S, on_out_of_sight, NULL);
   NbTab *t = nb->last_active;
   if (!t || t->closing)
     return;
