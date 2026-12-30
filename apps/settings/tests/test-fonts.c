@@ -1,8 +1,8 @@
 /* Which fonts Settings offers in a language (ns-fonts.c), on a fontconfig of the test's own with the repository's
- * seven fonts: VibeOS Roboto (Latin, Cyrillic, Vietnamese), Droid Sans Mono (Latin, Cyrillic), Google Sans Flex as
- * fonts-vibeos-sansflex ships it (Latin, Vietnamese), Selawik as fonts-vibeos-selawik does (Latin), and Exo 2 (Latin,
+ * eight fonts: VibeOS Roboto (Latin, Cyrillic, Vietnamese), Droid Sans Mono (Latin, Cyrillic), Google Sans Flex as
+ * fonts-vibeos-sansflex ships it (Latin, Vietnamese), Selawik as fonts-vibeos-selawik does (Latin), Exo 2 (Latin,
  * Cyrillic, Vietnamese), Orbitron (Latin but Polish) and Audiowide (Latin) as fonts-vibeos-display does, none with
- * Hebrew; and Debian's Inter and Pretendard where the
+ * Hebrew, and Noto Sans Hebrew (Hebrew, Latin) as fonts-vibeos-noto-hebrew does; and Debian's Inter and Pretendard where the
  * build machine has them (TEST_INTER, TEST_PRETENDARD). Run by meson with FONTCONFIG_FILE naming the configuration it
  * writes. */
 #include "../src/ns-fonts.h"
@@ -51,6 +51,13 @@ test_covers (void)
   g_assert_false (ns_font_covers ("Orbitron", "ru"));
   g_assert_false (ns_font_covers ("Audiowide", "ru"));
   g_assert_false (ns_font_covers ("Audiowide", "he"));
+  /* Noto Sans Hebrew: Hebrew, and the Latin languages beside it, no Cyrillic, Greek or Vietnamese */
+  g_assert_true (ns_font_covers ("Noto Sans Hebrew", "he"));
+  for (const char *const *l = latin; *l; l++)
+    g_assert_true (ns_font_covers ("Noto Sans Hebrew", *l));
+  g_assert_false (ns_font_covers ("Noto Sans Hebrew", "ru"));
+  g_assert_false (ns_font_covers ("Noto Sans Hebrew", "el"));
+  g_assert_false (ns_font_covers ("Noto Sans Hebrew", "vi"));
   /* a family that is not installed has no letters; nor does fontconfig's substitute for it count */
   g_assert_false (ns_font_covers ("No Such Font", "en"));
   g_assert_false (ns_font_covers ("sans-serif", "en"));
@@ -69,7 +76,7 @@ assert_choices (const char *lang, const char *expected)
   g_assert_cmpstr (got->str, ==, expected);
 }
 
-/* in order, and only the ones with the language's letters: none in Hebrew */
+/* in order, and only the ones with the language's letters: none of these in Hebrew */
 static void
 test_choices (void)
 {
@@ -141,8 +148,9 @@ joined (GPtrArray *choices)
 }
 
 /* Settings' own list: Google Sans Flex first, offered in a Latin language and not in Russian or Hebrew, then Inter and
- * Pretendard where they are here, in Russian too, Selawik, in a Latin language only, and the display faces, Exo 2 in
- * Russian too; of the image's other fonts, none is in this fontconfig, so none is offered */
+ * Pretendard where they are here, in Russian too, Selawik and Noto Sans Hebrew in a Latin language, Noto Sans Hebrew
+ * alone in Hebrew, and the display faces, Exo 2 in Russian too; of the image's other fonts, none is in this
+ * fontconfig, so none is offered */
 static void
 test_offered (void)
 {
@@ -163,12 +171,12 @@ test_offered (void)
       g_string_append (en_want, ", Pretendard");
       g_string_append_printf (ru_want, "%sPretendard", ru_want->len ? ", " : "");
     }
-  g_string_append (en_want, ", Selawik, Exo 2, Orbitron, Audiowide");
+  g_string_append (en_want, ", Selawik, Noto Sans Hebrew, Exo 2, Orbitron, Audiowide");
   g_string_append_printf (ru_want, "%sExo 2", ru_want->len ? ", " : "");
   g_assert_cmpstr (ns_fonts[0], ==, "Google Sans Flex");
   g_assert_cmpstr (en_s, ==, en_want->str);
   g_assert_cmpstr (ru_s, ==, ru_want->str);
-  g_assert_cmpstr (he_s, ==, "");
+  g_assert_cmpstr (he_s, ==, "Noto Sans Hebrew");
 }
 
 /* the session's first language, without its encoding; C is English */

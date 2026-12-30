@@ -157,6 +157,7 @@ fonts_conf.set('SELAWIK', meson.current_source_dir() / '..' / '..' / 'fonts' / '
 fonts_conf.set('EXO2', meson.current_source_dir() / '..' / '..' / 'fonts' / 'exo2')
 fonts_conf.set('ORBITRON', meson.current_source_dir() / '..' / '..' / 'fonts' / 'orbitron')
 fonts_conf.set('AUDIOWIDE', meson.current_source_dir() / '..' / '..' / 'fonts' / 'audiowide')
+fonts_conf.set('NOTO_HEBREW', meson.current_source_dir() / '..' / '..' / 'fonts' / 'noto-hebrew')
 fonts_conf.set('CACHE', meson.current_build_dir() / 'test-fonts-cache')
 # Debian's Inter (fonts-inter-variable) and Pretendard (fonts-pretendard) where the build machine has them: the test
 # checks them too

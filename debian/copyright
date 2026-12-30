@@ -897,6 +897,21 @@ Comment:
  is that directory's. "Audiowide" is a Reserved Font Name: the file stays
  as it is shipped.
 
+Files: fonts/noto-hebrew/*
+Copyright: 2022 The Noto Project Authors (https://github.com/notofonts/hebrew)
+License: OFL-1.1
+Comment:
+ Noto Sans Hebrew 3.001, unmodified, without Reserved Font Names, from the
+ upstream release NotoSansHebrew-v3.001 (tag object
+ cfcc77afa76239f6c52afa86b3d56c69b75852d2):
+ https://github.com/notofonts/hebrew/releases/download/NotoSansHebrew-v3.001/NotoSansHebrew-v3.001.zip
+ sha256 df0a71814b4e63644cf40fcc4529111b61266b7a2dafbe95068b29a7520cc3cb (the
+ release gives no digest of its own). The zip's
+ NotoSansHebrew/full/variable-ttf/NotoSansHebrew[wdth,wght].ttf (sha256
+ 890d71f693003e0a6cbd5984461fd68e698e285e99206b2491cf100f478f4092), here
+ NotoSansHebrew.ttf: renamed, not changed (its brackets are globs to
+ dh_install). OFL.txt is the zip's.
+
 Files: patches/mutter/*.patch
        patches/gnome-shell/*.patch
        patches/modemmanager/*/*.patch

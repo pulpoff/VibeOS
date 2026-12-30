@@ -7,12 +7,13 @@
 /* Google Sans Flex where fonts-vibeos-sansflex is installed (the shell's own font), then what the image ships: Inter
  * (fonts-inter-variable, its variable face: "Inter Variable" to fontconfig), Pretendard (fonts-pretendard: Korean
  * with a Latin drawn from Inter's, a family of its own), Selawik (fonts-vibeos-selawik: Microsoft's, metric-compatible
- * with Segoe UI), Adwaita Sans (GNOME's), DejaVu (fonts-dejavu-core), URW's
+ * with Segoe UI), Noto Sans Hebrew (fonts-vibeos-noto-hebrew: Hebrew and Latin; also the system's Hebrew beside any
+ * font, 56-vibeos-roboto.conf), Adwaita Sans (GNOME's), DejaVu (fonts-dejavu-core), URW's
  * base 35 (fonts-urw-base35: Nimbus Sans, URW Gothic, C059, P052, URW Bookman), Quicksand (fonts-quicksand) and the
  * display faces of fonts-vibeos-display (Exo 2, Orbitron, Audiowide). A font not installed is not offered. Left out: monospaced, script and CJK-only faces, and the system's own VibeOS Roboto,
  * which is "System". */
-const char *const ns_fonts[] = { "Google Sans Flex", "Inter Variable", "Pretendard", "Selawik", "Adwaita Sans",
-                                 "DejaVu Sans", "Nimbus Sans", "URW Gothic", "Quicksand", "Exo 2", "Orbitron",
+const char *const ns_fonts[] = { "Google Sans Flex", "Inter Variable", "Pretendard", "Selawik", "Noto Sans Hebrew",
+                                 "Adwaita Sans", "DejaVu Sans", "Nimbus Sans", "URW Gothic", "Quicksand", "Exo 2", "Orbitron",
                                  "Audiowide", "DejaVu Serif", "C059", "P052", "URW Bookman", NULL };
 
 char *

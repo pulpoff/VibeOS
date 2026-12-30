@@ -126,6 +126,7 @@ Recommends: vibeos-session (= ${source:Version}),
             fonts-vibeos-sansflex (>= ${source:Version}),
             fonts-vibeos-selawik (>= ${source:Version}),
             fonts-vibeos-display (>= ${source:Version}),
+            fonts-vibeos-noto-hebrew (>= ${source:Version}),
             fonts-inter-variable,
             fonts-pretendard,
             fonts-adwaita-sans,
@@ -473,7 +474,8 @@ Description: Roboto variable font as Android ships it, for the VibeOS apps
  .
  It also comes before DejaVu Sans wherever text falls back to sans-serif,
  so that Cyrillic and Greek, which the user's font may lack, look the same
- in the shell, every app and web pages as in the launcher.
+ in the shell, every app and web pages as in the launcher; Noto Sans
+ Hebrew (fonts-vibeos-noto-hebrew) comes next, for Hebrew.
 
 Package: fonts-vibeos-sansflex
 Architecture: all
@@ -518,6 +520,19 @@ Description: Exo 2, Orbitron and Audiowide display fonts, as Google Fonts ships 
  Cyrillic and Vietnamese), Orbitron 2.001 (variable, weight 400-900;
  Latin) and Audiowide 1.003 (one style; Latin). With them installed,
  Settings offers each as a font in the languages it covers.
+
+Package: fonts-vibeos-noto-hebrew
+Architecture: all
+Multi-Arch: foreign
+Section: fonts
+Depends: ${misc:Depends},
+Description: Noto Sans Hebrew variable font, as the Noto project releases it
+ Noto Sans Hebrew 3.001 as a variable font (weight 100-900, width
+ 62.5-100), unmodified from its upstream release, for Hebrew text and the
+ Latin beside it. VibeOS draws Hebrew in it, as Android does beside
+ Roboto, wherever the font in use lacks Hebrew's letters: in the shell,
+ every app and web pages, whatever font is picked. Settings also offers it
+ as a font in the languages it covers.
 
 Package: vibeos-calculator
 Architecture: any
