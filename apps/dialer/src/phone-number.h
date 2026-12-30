@@ -27,6 +27,16 @@ char       *phone_number_canonical (const char *number, const char *country);
  * the locale's country */
 char       *phone_number_format (const char *number, const char *country);
 
+/* @text (a number as phone_number_format gives it, or a label of digits) as the UI shows it: in a right-to-left UI
+ * (Hebrew, Arabic: the language the messages are in) in a left-to-right isolate, U+2066 ... U+2069, which keeps its
+ * groups in their order ("0170 1234567", where the right-to-left line alone shows "1234567 0170") and leaves the
+ * line it is in as it was; in a left-to-right UI as it is. NULL for NULL */
+char       *phone_number_isolate (const char *text);
+/* the bytes phone_number_isolate put before @text in @shown (an offset into @text is that much further in @shown) */
+gsize       phone_number_isolate_lead (const char *shown);
+/* phone_number_format's through phone_number_isolate: for a label, a dialog's text, a notification */
+char       *phone_number_shown (const char *number, const char *country);
+
 /* the two numbers are the same line: libphonenumber's match, at least "national" (the same national number, the
  * country code on one side only) */
 gboolean    phone_number_equal (const char *a, const char *b, const char *country);

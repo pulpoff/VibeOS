@@ -940,7 +940,7 @@ static void
 on_unblock_clicked (GtkWidget *button, gpointer data)
 {
   const char *number = g_object_get_data (G_OBJECT (button), "number");
-  g_autofree char *shown = phone_number_format (number, blocked_country ());
+  g_autofree char *shown = phone_number_shown (number, blocked_country ());
   g_autofree char *question = g_strdup_printf (_("Unblock %s?"), shown);
   VibeosDialog *dialog = vibeos_dialog_new (NULL);
 
@@ -965,7 +965,7 @@ fill_blocked (GtkWidget *rows)
   for (guint i = 0; numbers[i]; i++)
     {
       GtkWidget *row = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-      g_autofree char *shown = phone_number_format (numbers[i], blocked_country ());
+      g_autofree char *shown = phone_number_shown (numbers[i], blocked_country ());
       GtkWidget *label = text_label (shown, "blocked-number", 16);
       GtkWidget *unblock = vibeos_icon_button_new ("dialer-close-symbolic");
 

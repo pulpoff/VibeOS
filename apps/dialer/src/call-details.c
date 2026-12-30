@@ -125,8 +125,9 @@ make_header (CallDetails *self)
   const char *withheld = phone_number_presentation_name (presentation);
   const Contact *contact = withheld ? NULL : contacts_lookup (self->contacts, self->number, country ());
   g_autofree char *formatted = withheld ? NULL : phone_number_format (self->number, country ());
+  g_autofree char *shown = phone_number_isolate (formatted);     /* in an isolate in a right-to-left UI */
   gboolean is_contact = contact && contact->name && *contact->name;
-  const char *name = is_contact ? contact->name : withheld ? withheld : formatted;
+  const char *name = is_contact ? contact->name : withheld ? withheld : shown;
   g_autofree char *secondary = NULL;
   GtkWidget *header = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
   GtkWidget *avatar = dialer_avatar_new (BADGE - 2 * BADGE_PAD);
@@ -143,8 +144,8 @@ make_header (CallDetails *self)
     {
       const char *kind = contact_number_label (contact, self->number, country ());
 
-      secondary = kind && *kind ? g_strdup_printf (C_("call_subject_type_and_number", "%1$s %2$s"), kind, formatted)
-                                : g_strdup (formatted);
+      secondary = kind && *kind ? g_strdup_printf (C_("call_subject_type_and_number", "%1$s %2$s"), kind, shown)
+                                : g_strdup (shown);
     }
 
   gtk_widget_set_margin_top (header, HEADER_TOP + HEADER_PAD_TOP);
@@ -152,8 +153,10 @@ make_header (CallDetails *self)
   gtk_widget_set_margin_bottom (header, HEADER_PAD_BOTTOM);
   gtk_widget_set_margin_end (header, HEADER_PAD_END);
 
-  /* the badge: the picture inside its padding, in its own colours */
-  dialer_avatar_set (DIALER_AVATAR (avatar), is_contact ? contact->uid : name, is_contact ? contact->name : NULL,
+  /* the badge: the picture inside its padding, in its own colours (a number's from the number, without its
+   * isolate) */
+  dialer_avatar_set (DIALER_AVATAR (avatar), is_contact ? contact->uid : name == shown ? formatted : name,
+                     is_contact ? contact->name : NULL,
                      is_contact ? contact->photo : NULL);
   gtk_widget_set_margin_start (avatar, BADGE_PAD);
   gtk_widget_set_margin_end (avatar, BADGE_PAD);

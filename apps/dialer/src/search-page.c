@@ -537,6 +537,7 @@ contact_row (SearchPage *self, const Result *result)
   GtkWidget *texts = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
   GtkWidget *name = gtk_label_new (contact->name);
   g_autofree char *secondary_text = NULL;
+  g_autofree char *number_shown = phone_number_isolate (result->number->number);
   GtkWidget *secondary;
   g_autoptr(PangoAttrList) name_attrs = bold_attributes ((Span *) result->name_bold->data, result->name_bold->len);
   PangoAttrList *number_attrs;
@@ -563,14 +564,16 @@ contact_row (SearchPage *self, const Result *result)
   gtk_widget_set_visible (name, result->first);
   gtk_box_append (GTK_BOX (texts), name);
 
-  /* "<kind> <number>"; the number alone without a kind, and always in dialpad search */
+  /* "<kind> <number>"; the number alone without a kind, and always in dialpad search. The number in an isolate in a
+   * right-to-left UI (phone_number_isolate): the bold match is that much further on */
   if (!self->dialpad && result->number->label && *result->number->label)
     {
-      secondary_text = g_strdup_printf (_("%1$s %2$s"), result->number->label, result->number->number);
-      prefix = strlen (secondary_text) - strlen (result->number->number);
+      secondary_text = g_strdup_printf (_("%1$s %2$s"), result->number->label, number_shown);
+      prefix = strlen (secondary_text) - strlen (number_shown);
     }
   else
-    secondary_text = g_strdup (result->number->number);
+    secondary_text = g_strdup (number_shown);
+  prefix += phone_number_isolate_lead (number_shown);
   secondary = gtk_label_new (secondary_text);
   if (result->number_bold.end > result->number_bold.start)
     {

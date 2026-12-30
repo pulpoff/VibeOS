@@ -1,5 +1,6 @@
 /* The dialpad: see dialpad.h. It is both the Phone tab's dialpad and the in-call keypad. */
 #include "dialpad.h"
+#include "phone-number.h"
 
 #include <glib/gi18n.h>
 #include <math.h>
@@ -469,7 +470,12 @@ dialer_dialpad_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
   /* the digits: centred in their field; too wide, the size shrinks with the width down to DIGITS_MIN_SIZE, and
    * past that the field shows the end of them */
   digits_field (self, width, &x0, &x1);
-  pango_layout_set_text (self->digits_layout, self->digits->str, -1);
+  {
+    /* in an isolate in a right-to-left UI: "+49 …" keeps its + in front (phone_number_isolate) */
+    g_autofree char *shown = phone_number_isolate (self->digits->str);
+
+    pango_layout_set_text (self->digits_layout, shown, -1);
+  }
   {
     g_autoptr(PangoFontDescription) font = pango_font_description_copy (pango_layout_get_font_description (self->digits_layout));
 
