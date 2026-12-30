@@ -4,12 +4,26 @@
 #include <fontconfig/fontconfig.h>
 #include <string.h>
 
-/* Google Sans Flex where fonts-vibeos-sansflex is installed (the shell's own font), then what the image ships: Adwaita
- * Sans (GNOME's), DejaVu (fonts-dejavu-core), URW's base 35 (fonts-urw-base35: Nimbus Sans, URW Gothic, C059, P052,
- * URW Bookman) and Quicksand (fonts-quicksand). A font not installed is not offered. Left out: monospaced, script and
- * CJK faces, and the system's own VibeOS Roboto, which is "System". */
-const char *const ns_fonts[] = { "Google Sans Flex", "Adwaita Sans", "DejaVu Sans", "Nimbus Sans", "URW Gothic",
-                                 "Quicksand", "DejaVu Serif", "C059", "P052", "URW Bookman", NULL };
+/* Google Sans Flex where fonts-vibeos-sansflex is installed (the shell's own font), then what the image ships: Inter
+ * (fonts-inter-variable, its variable face: "Inter Variable" to fontconfig), Adwaita Sans (GNOME's), DejaVu
+ * (fonts-dejavu-core), URW's base 35 (fonts-urw-base35: Nimbus Sans, URW Gothic, C059, P052, URW Bookman) and Quicksand
+ * (fonts-quicksand). A font not installed is not offered. Left out: monospaced, script and CJK faces, and the system's
+ * own VibeOS Roboto, which is "System". */
+const char *const ns_fonts[] = { "Google Sans Flex", "Inter Variable", "Adwaita Sans", "DejaVu Sans", "Nimbus Sans",
+                                 "URW Gothic", "Quicksand", "DejaVu Serif", "C059", "P052", "URW Bookman", NULL };
+
+char *
+ns_font_label (const char *family)
+{
+  static const char suffix[] = " Variable";
+  gsize length;
+
+  g_return_val_if_fail (family != NULL, NULL);
+  length = strlen (family);
+  if (length > strlen (suffix) && g_str_has_suffix (family, suffix))
+    return g_strndup (family, length - strlen (suffix));
+  return g_strdup (family);
+}
 
 gboolean
 ns_font_covers (const char *family, const char *lang)

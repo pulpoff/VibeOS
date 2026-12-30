@@ -154,7 +154,11 @@ fonts_conf.set('ROBOTO', meson.current_source_dir() / '..' / '..' / 'libvibeos' 
 fonts_conf.set('MONO', meson.current_source_dir() / '..' / 'camera' / 'data' / 'fonts')
 fonts_conf.set('SANSFLEX', meson.current_source_dir() / '..' / '..' / 'fonts' / 'sansflex')
 fonts_conf.set('CACHE', meson.current_build_dir() / 'test-fonts-cache')
-test('fonts', executable('test-fonts', 'tests/test-fonts.c', link_with: fonts, dependencies: [gio, fontconfig]),
+# Debian's Inter (fonts-inter-variable) where the build machine has it: the test checks it too
+test_inter = '/usr/share/fonts/truetype/inter-vf'
+fonts_conf.set('INTER', fs.is_dir(test_inter) ? '<dir>@0@</dir>'.format(test_inter) : '')
+test('fonts', executable('test-fonts', 'tests/test-fonts.c', link_with: fonts, dependencies: [gio, fontconfig],
+                         c_args: '-DTEST_INTER=@0@'.format(fs.is_dir(test_inter) ? 1 : 0)),
      env: ['FONTCONFIG_FILE=' + configure_file(input: 'tests/fonts.conf.in', output: 'test-fonts.conf',
                                                configuration: fonts_conf).full_path()])
 # and a new language resetting Vibe's own pick of one, against Vibe's schema where the source tree has it

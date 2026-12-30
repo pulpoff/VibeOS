@@ -1733,14 +1733,14 @@ font_picker (GSettings *ui)
     const char *family = choices->pdata[i];
     GtkWidget *b = gtk_toggle_button_new ();
     GtkWidget *v = gtk_box_new (GTK_ORIENTATION_VERTICAL, 2);
+    g_autofree char *name = family ? ns_font_label (family) : g_strdup (_("System"));
     gtk_widget_add_css_class (b, "ns-font");
     /* TRANSLATORS: a font's preview, shown in each font Settings offers: a capital and a small letter of your
      * alphabet (in an alphabet without capitals, two of its letters) */
     gtk_box_append (GTK_BOX (v), font_label (_("Aa"), family, "ns-font-sample"));
-    gtk_box_append (GTK_BOX (v), font_label (family ? family : _("System"), family, "ns-font-name"));
+    gtk_box_append (GTK_BOX (v), font_label (name, family, "ns-font-name"));
     gtk_button_set_child (GTK_BUTTON (b), v);
-    gtk_accessible_update_property (GTK_ACCESSIBLE (b), GTK_ACCESSIBLE_PROPERTY_LABEL, family ? family : _("System"),
-                                    -1);
+    gtk_accessible_update_property (GTK_ACCESSIBLE (b), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
     if (first)
       gtk_toggle_button_set_group (GTK_TOGGLE_BUTTON (b), GTK_TOGGLE_BUTTON (first));
     else

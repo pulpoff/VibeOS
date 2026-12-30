@@ -11,6 +11,9 @@ G_BEGIN_DECLS
 /* the families Settings offers, sans-serif then serif, NULL-terminated: the image's fonts fit for a phone's text */
 extern const char *const ns_fonts[];
 
+/* the name Settings shows for `family`: the family without fontconfig's " Variable" (Debian's Inter is "Inter
+ * Variable", so that a static Inter beside it never stands in for it), "Inter" to the user */
+char      *ns_font_label    (const char *family);
 /* whether a face of `family` is installed with the letters of `lang` (a language as gettext names it: "ru",
  * "pt_BR"; fontconfig's other territory counts) */
 gboolean   ns_font_covers   (const char *family, const char *lang);
