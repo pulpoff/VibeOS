@@ -39,6 +39,14 @@ Comment:
  (Apache-2.0) built in, and Apache-2.0 code goes with version 3 of the LGPL,
  so that library as built is under the LGPL-3.0-or-later's terms.
 
+Files: apps/settings/tests/fonts-extra/VibeOSTestLatin.ttf
+Copyright: 2007 Google Corporation (Droid Sans Mono, digitized by Ascender Corporation)
+License: Apache-2.0
+Comment:
+ Settings' test stand-in for vibeos-fonts-extra's faces: Droid Sans Mono
+ (apps/camera/data/fonts/DroidSansMono.ttf) cut down to basic Latin and
+ capital Cyrillic and renamed "VibeOS Test Latin" (its README says how).
+
 Files: devtools/vibeos-sdk/templates/*
 Copyright: 2026 pulpoff <pashkovsky@gmail.com>
 License: 0BSD

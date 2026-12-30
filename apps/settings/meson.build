@@ -181,6 +181,16 @@ test('dots', executable('test-dots', 'tests/test-dots.c', link_with: dots, depen
 test('touches', executable('test-touches', 'tests/test-touches.c', link_with: touches, dependencies: gio))
 # Fingerprint's rules: the finger a new one takes, the stages and the ring, fprintd's statuses, the names
 test('fpmodel', executable('test-fpmodel', 'tests/test-fpmodel.c', link_with: fpmodel, dependencies: gio))
+# vibeos-fonts-extra's decorative faces: offered in a language whose letters they have but its accented Latin ones,
+# against a stand-in face (tests/fonts-extra/README)
+fonts_extra_conf = configuration_data()
+fonts_extra_conf.set('ROBOTO', meson.current_source_dir() / '..' / '..' / 'libvibeos' / 'fonts')
+fonts_extra_conf.set('STANDIN', meson.current_source_dir() / 'tests' / 'fonts-extra')
+fonts_extra_conf.set('CACHE', meson.current_build_dir() / 'test-fonts-extra-cache')
+test('fonts-extra', executable('test-fonts-extra', 'tests/test-fonts-extra.c', link_with: fonts,
+                               dependencies: [gio, fontconfig]),
+     env: ['FONTCONFIG_FILE=' + configure_file(input: 'tests/fonts-extra.conf.in', output: 'test-fonts-extra.conf',
+                                               configuration: fonts_extra_conf).full_path()])
 i18n.merge_file(input: 'data/vibeos.Settings.desktop.in', output: 'vibeos.Settings.desktop', type: 'desktop',
                 po_dir: 'po', install: true, install_dir: get_option('datadir') / 'applications')
 install_data('data/vibeos.Settings.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')

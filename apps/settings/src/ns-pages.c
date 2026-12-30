@@ -1719,9 +1719,12 @@ font_picker (GSettings *ui)
 {
   g_autofree char *lang = ns_font_language ();
   g_autoptr (GPtrArray) choices = ns_font_choices (ns_fonts, lang);
+  g_autoptr (GPtrArray) extra = ns_font_choices (ns_fonts_extra, lang);
   GtkWidget *flow = gtk_flow_box_new ();
   GtkWidget *first = NULL;
 
+  /* then vibeos-fonts-extra's, where installed */
+  g_ptr_array_extend (choices, extra, NULL, NULL);
   gtk_widget_add_css_class (flow, "ns-fonts");
   gtk_flow_box_set_selection_mode (GTK_FLOW_BOX (flow), GTK_SELECTION_NONE);
   gtk_flow_box_set_homogeneous (GTK_FLOW_BOX (flow), TRUE);
