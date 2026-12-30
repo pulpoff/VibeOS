@@ -42,7 +42,7 @@ shell; the device images do.
 | `vibeos-session` | The "VibeOS" session (GDM, or a systemd unit with no display manager) |
 | `vibeos-daemons` | The PIN check, alarm wake-ups, the touch GPU boost, and the system colours (`vibeos-theme`) |
 | `vibeos-launcher` | The home screen |
-| `vibeos-dialer`, `vibeos-messaging`, `vibeos-contacts`, `vibeos-browser`, `vibeos-camera`, `vibeos-gallery`, `vibeos-files`, `vibeos-clock`, `vibeos-calendar`, `vibeos-calculator`, `vibeos-weather`, `vibeos-compass`, `vibeos-dictate`, `vibeos-vibe`, `vibeos-software`, `vibeos-installer`, `vibeos-settings`, `vibeos-terminal`, `vibeos-video`, `vibeos-documents`, `vibeos-notes`, `vibeos-info` | The apps (the Gallery, Documents, Notes and Info come with `vibeos` itself; the others are its recommendations) |
+| `vibeos-dialer`, `vibeos-messaging`, `vibeos-contacts`, `vibeos-browser`, `vibeos-camera`, `vibeos-gallery`, `vibeos-files`, `vibeos-clock`, `vibeos-calendar`, `vibeos-calculator`, `vibeos-weather`, `vibeos-compass`, `vibeos-dictate`, `vibeos-vibe`, `vibeos-software`, `vibeos-installer`, `vibeos-settings`, `vibeos-terminal`, `vibeos-video`, `vibeos-documents`, `vibeos-notes`, `vibeos-info`, `vibeos-load` | The apps (the Gallery, Documents, Notes, Info and Load come with `vibeos` itself; the others are its recommendations) |
 | `vibeos-obd2` | OBD2, a car's sensors and trouble codes through an ELM327 adapter: installed from Software, not with `vibeos` |
 | `vibeos-getit` | Getit, a torrent client (libtorrent) with downloads in the background: not in the metapackage, installed from Software |
 | `vibeos-speech-common` | The speech settings Dictate and Vibe share (the vibeos.Dictate schema) |

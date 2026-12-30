@@ -95,6 +95,7 @@ Depends: gnome-shell-extension-vibeos (= ${source:Version}),
          vibeos-documents (>= ${source:Version}),
          vibeos-notes (>= ${source:Version}),
          vibeos-info (>= ${source:Version}),
+         vibeos-load (>= ${source:Version}),
          ${misc:Depends},
 Recommends: vibeos-session (= ${source:Version}),
             sim-apn (= ${source:Version}),
@@ -141,8 +142,8 @@ Description: GNOME-based system for touch devices (metapackage)
  set of apps.
  .
  This metapackage installs the shell extension, the launcher, the system
- helpers and four apps every device has (the Gallery, Documents, Notes and
- Info), and recommends the session and the other apps.
+ helpers and five apps every device has (the Gallery, Documents, Notes, Info
+ and Load), and recommends the session and the other apps.
 
 Package: gnome-shell-extension-vibeos
 Architecture: all
@@ -692,8 +693,8 @@ Description: resources, processes and file systems for VibeOS
  It reads all this from /proc and /sys itself, only while it shows, and
  nothing it reads leaves the device. Another user's process is ended or given
  a priority through a small helper run by pkexec, after polkit asks for the
- PIN or pattern. It is installed from Software: the vibeos metapackage does
- not bring it.
+ PIN or pattern. It is one of VibeOS's own apps: the vibeos metapackage
+ brings it.
 
 Package: vibeos-camera
 Architecture: any
