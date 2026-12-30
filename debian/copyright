@@ -424,6 +424,40 @@ Comment:
  https://fontawesome.com), each used as a symbolic icon. Font Awesome's
  licence text: apps/racer/data/fontawesome/LICENSE.txt.
 
+Files: apps/load/data/vibeos.Load.svg
+       tools/iconpack-vibeos/fontawesome/chart-line.svg
+Copyright: 2025 Fonticons, Inc. (Font Awesome Free 7.0.0)
+           2026 pulpoff <pashkovsky@gmail.com>
+License: CC-BY-4.0
+Comment:
+ Load's icon is the VibeOS icon pack's icon for it: Font Awesome Free's
+ "chart-line" glyph (solid style, unchanged; https://fontawesome.com) in a
+ green on the pack's squircle in a dark slate, made by
+ tools/iconpack-vibeos/make-vibeos-pack.py (its apps mode).
+
+Files: apps/load/data/fontawesome/*
+Copyright: 2025 Fonticons, Inc. (Font Awesome Free 7.0.0)
+License: CC-BY-4.0
+Comment:
+ Load's tab, action and process glyphs are Font Awesome Free 7.0.0's
+ "chart-line", "list", "hard-drive", "sd-card", "server", "memory",
+ "magnifying-glass", "xmark", "ban", "pause", "play", "sliders", "caret-up",
+ "caret-down", "gear" and "microchip" (solid style, unchanged;
+ https://fontawesome.com), each used as a symbolic icon. Font Awesome's
+ licence text: apps/load/data/fontawesome/LICENSE.txt.
+
+Files: apps/load/po/*.po
+Copyright: 2026 pulpoff <pashkovsky@gmail.com>
+           2001-2025 GNOME System Monitor's translators
+License: GPL-3+ and GPL-2+
+Comment:
+ Load's translations. Where Load has GNOME System Monitor's words (its
+ columns, states, priorities, graphs' names, confirmations and polkit
+ messages), the translations are GNOME System Monitor 51.1's (its
+ po/LANG.po, under the GPL-2.0-or-later, "the same license as the
+ gnome-system-monitor package"), by the translators its files name; the
+ others are VibeOS's.
+
 Files: apps/obd2/data/fontawesome/*
 Copyright: 2025 Fonticons, Inc. (Font Awesome Free 7.0.0)
 License: CC-BY-4.0
