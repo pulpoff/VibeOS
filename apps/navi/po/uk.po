@@ -605,11 +605,11 @@ msgstr "Закрити"
 
 #: src/navi-panels.c
 msgid "Set as Home"
-msgstr "Зробити домашньою адресою"
+msgstr "Задати як «Дім»"
 
 #: src/navi-panels.c
 msgid "Set as Work"
-msgstr "Зробити робочою адресою"
+msgstr "Задати як «Робота»"
 
 #: src/navi-panels.c
 msgid "View routes"
