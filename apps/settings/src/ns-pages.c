@@ -1726,7 +1726,9 @@ font_picker (GSettings *ui)
   gtk_widget_add_css_class (flow, "ns-fonts");
   gtk_flow_box_set_selection_mode (GTK_FLOW_BOX (flow), GTK_SELECTION_NONE);
   gtk_flow_box_set_homogeneous (GTK_FLOW_BOX (flow), TRUE);
-  gtk_flow_box_set_min_children_per_line (GTK_FLOW_BOX (flow), 3);
+  /* two a line on a phone, up to five where there is room: three (104 dp each, the card's padding round them) asked
+   * 376 dp of the page, more than a phone's 360, and the page went past the screen's edge */
+  gtk_flow_box_set_min_children_per_line (GTK_FLOW_BOX (flow), 2);
   gtk_flow_box_set_max_children_per_line (GTK_FLOW_BOX (flow), 5);
   /* System first, then the fonts */
   g_ptr_array_insert (choices, 0, NULL);
