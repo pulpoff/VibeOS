@@ -103,8 +103,10 @@ vibeos (1:0.3.2) unstable; urgency=medium
   * The home screen, the app drawer and the lists in VibeOS's apps follow
     the finger in even steps, and each of the home screen's frames is
     drawn for its own refresh of the screen.
+  * The back swipe no longer asks the app what back means in the middle of
+    a fling, so pages scroll more smoothly.
 
- -- pulpoff <pashkovsky@gmail.com>  Wed, 30 Dec 2026 14:06:09 +0100
+ -- pulpoff <pashkovsky@gmail.com>  Wed, 30 Dec 2026 15:38:38 +0100
 
 vibeos (1:0.3.1) unstable; urgency=medium
 
