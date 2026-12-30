@@ -87,6 +87,8 @@ info_state_free (InfoState *state)
   info_gpu_free (state->gpu);
   g_free (state->package_version);
   g_free (state->package_name);
+  g_clear_pointer (&state->monitors, g_ptr_array_unref);
+  g_clear_pointer (&state->monitors_of, g_ptr_array_unref);
   g_free (state);
 }
 
