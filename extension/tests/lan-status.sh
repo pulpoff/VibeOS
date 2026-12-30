@@ -48,6 +48,8 @@ cp "$src/tileorder.js" "$t/m/"
 # Material's geometry (shadematerial.js: plain arithmetic), as it is
 cp "$src/shadematerial.js" "$t/m/"
 printf "export class TileEditPage {}\n" > "$t/m/tileedit.js"
+# redraws.js (qs.js: its content as a picture, its sizes in whole pixels): stand-ins, at scale 1, no stage here
+printf "export function asPicture() {}\nexport function wholePoints() {\n    return v => Math.round(v);\n}\n" > "$t/m/redraws.js"
 # icons.js: its painters as they are, its actor classes (St.DrawingArea's virtual functions) stand-ins
 sed -E -e "s#'gi://St'#'./gi-St.js'#" -e '/^\/\/ St.DrawingArea draws its picture again/,$d' "$src/icons.js" \
 	> "$t/m/icons.js"
