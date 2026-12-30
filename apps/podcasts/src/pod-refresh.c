@@ -1,5 +1,6 @@
 /* pod-refresh: see pod-refresh.h */
 #include "pod-refresh.h"
+#include "pod-covers.h"
 #include "pod-download.h"
 #include "pod-net.h"
 #include "pod-settings.h"
@@ -143,6 +144,15 @@ refresh_done (Refresh *r, const char *error)
 {
   PodRefresher *self = r->owner;
 
+  if (!error)
+    {
+      g_autoptr (PodFeed) feed = pod_store_feed (pod_store_get_default (), r->feed_id);
+
+      /* its cover: fetched when it is not on disk yet (so that it shows with no network too), fetched anew when the
+       * feed names another, asked about when it is due; in the background */
+      if (feed)
+        pod_covers_feed_refreshed (pod_covers_get_default (), feed->url, feed->image);
+    }
   g_signal_emit (self, signals[FEED_DONE], 0, r->feed_id, error);
   refresh_free (r);
   self->running--;

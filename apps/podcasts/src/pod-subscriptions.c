@@ -173,7 +173,7 @@ update_cell (PodSubscriptions *self, GtkWidget *cell)
       GtkWidget *badge = g_object_get_data (G_OBJECT (cell), "pod-badge");
       g_autofree char *text = g_strdup_printf ("%u", count);
 
-      pod_cover_set (g_object_get_data (G_OBJECT (cell), "pod-cover"), feed->image, pod_feed_get_title (feed));
+      pod_cover_set_feed (g_object_get_data (G_OBJECT (cell), "pod-cover"), feed);
       gtk_label_set_text (g_object_get_data (G_OBJECT (cell), "pod-title"), pod_feed_get_title (feed));
       gtk_label_set_text (g_object_get_data (G_OBJECT (cell), "pod-author"), feed->author ? feed->author : "");
       gtk_widget_set_visible (g_object_get_data (G_OBJECT (cell), "pod-author"), feed->author && *feed->author);

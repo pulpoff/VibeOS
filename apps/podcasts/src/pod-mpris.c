@@ -1,6 +1,6 @@
 /* pod-mpris: see pod-mpris.h */
 #include "pod-mpris.h"
-#include "pod-net.h"
+#include "pod-covers.h"
 #include "pod-player.h"
 #include "pod-settings.h"
 
@@ -125,19 +125,14 @@ metadata (PodPlayer *p)
       g_variant_builder_add (&b, "{sv}", "xesam:album", g_variant_new_string (e->feed_title ? e->feed_title : ""));
       if (length > 0)
         g_variant_builder_add (&b, "{sv}", "mpris:length", g_variant_new_int64 (length * 1000));
-      if (pod_episode_get_image (e))
-        {
-          g_autofree char *path = pod_net_image_path (pod_episode_get_image (e));
+      {
+        /* the cover once it is in the cache (the lists load it): the episode's own, else its podcast's */
+        g_autofree char *path = pod_covers_episode_file (e);
+        g_autofree char *uri = path ? g_filename_to_uri (path, NULL, NULL) : NULL;
 
-          /* the cover once it is in the cache (the lists load it) */
-          if (g_file_test (path, G_FILE_TEST_EXISTS))
-            {
-              g_autofree char *uri = g_filename_to_uri (path, NULL, NULL);
-
-              if (uri)
-                g_variant_builder_add (&b, "{sv}", "mpris:artUrl", g_variant_new_string (uri));
-            }
-        }
+        if (uri)
+          g_variant_builder_add (&b, "{sv}", "mpris:artUrl", g_variant_new_string (uri));
+      }
       if (e->link)
         g_variant_builder_add (&b, "{sv}", "xesam:url", g_variant_new_string (e->link));
     }
@@ -294,13 +289,8 @@ tell (gboolean force_metadata)
 
   if (!mpris || !mpris->bus)
     return;
-  if (e && pod_episode_get_image (e))
-    {
-      g_autofree char *path = pod_net_image_path (pod_episode_get_image (e));
-
-      if (g_file_test (path, G_FILE_TEST_EXISTS))
-        art = g_steal_pointer (&path);
-    }
+  if (e)
+    art = pod_covers_episode_file (e);
   g_variant_builder_init (&changed, G_VARIANT_TYPE ("a{sv}"));
   if (g_strcmp0 (status, mpris->status))
     {
@@ -394,6 +384,13 @@ on_queue (PodStore *store, gpointer data)
   tell (FALSE);
 }
 
+/* a cover come into the cache: the episode's art, when it had none */
+static void
+on_cover (PodCovers *covers, const char *slot, gpointer data)
+{
+  tell (FALSE);
+}
+
 void
 pod_mpris_start (GDBusConnection *bus, void (*raise) (gpointer data), gpointer data)
 {
@@ -421,6 +418,7 @@ pod_mpris_start (GDBusConnection *bus, void (*raise) (gpointer data), gpointer d
   g_signal_connect (p, "episode-changed", G_CALLBACK (on_episode), NULL);
   g_signal_connect (p, "seeked", G_CALLBACK (on_seeked), NULL);
   g_signal_connect (pod_store_get_default (), "queue-changed", G_CALLBACK (on_queue), NULL);
+  g_signal_connect (pod_covers_get_default (), "changed", G_CALLBACK (on_cover), NULL);
   watch_episode (p, NULL);
   tell (TRUE);
 }
@@ -438,6 +436,7 @@ pod_mpris_stop (void)
   g_signal_handlers_disconnect_by_func (p, on_episode, NULL);
   g_signal_handlers_disconnect_by_func (p, on_seeked, NULL);
   g_signal_handlers_disconnect_by_func (pod_store_get_default (), on_queue, NULL);
+  g_signal_handlers_disconnect_by_func (pod_covers_get_default (), on_cover, NULL);
   if (watched)
     g_signal_handlers_disconnect_by_func (watched, on_episode_changed, NULL);
   g_clear_object (&watched);

@@ -4,6 +4,7 @@
  * an episode in progress, played ones, favorites, a download, one downloading, and an episode in the mini player.
  * Then each screen in turn, as POD_STEPS would walk to it (pod-window.h), checked to show without a warning; with
  * POD_TEST_SHOTS=DIR, a picture of each at the screen's size: DIR/NAME-SCREEN.png. */
+#include "../src/pod-covers.h"
 #include "../src/pod-feed.h"
 #include "../src/pod-net.h"
 #include "../src/pod-parse.h"
@@ -164,11 +165,12 @@ shot (const char *what)
 
 /* ---- the library -------------------------------------------------------------------------------------------- */
 
-/* a cover: two of the podcast's colours and its initial, written where the cache keeps the picture at `url` */
+/* a cover: two of the podcast's colours and its initial, written where the cache keeps the picture at `url` (by its
+ * address, as 0.3.1 did: a podcast's is taken into its slot when it is first shown) */
 static void
 draw_cover (const char *url, const char *title, double hue)
 {
-  g_autofree char *path = pod_net_image_path (url);
+  g_autofree char *path = pod_covers_file (url);
   cairo_surface_t *surface = cairo_image_surface_create (CAIRO_FORMAT_RGB24, 600, 600);
   cairo_t *cr = cairo_create (surface);
   cairo_pattern_t *gradient = cairo_pattern_create_linear (0, 0, 600, 600);
@@ -363,7 +365,7 @@ draw_directory_covers (void)
       for (guint j = 0; results && j < results->len; j++)
         {
           PodSearchResult *r = results->pdata[j];
-          g_autofree char *cached = r->image ? pod_net_image_path (r->image) : NULL;
+          g_autofree char *cached = r->image ? pod_covers_file (r->image) : NULL;
 
           if (cached && !g_file_test (cached, G_FILE_TEST_EXISTS))
             draw_cover (r->image, r->title, fmod (n++ * 0.37, 1.0));

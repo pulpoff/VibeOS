@@ -1,7 +1,9 @@
 /* pod-widgets: the pieces every screen of Podcasts is made of.
  *
- *   PodCover        a podcast's or an episode's picture, rounded, loaded from the cache (downloaded first when it is
- *                   not there yet), at the size it is drawn; a tinted square with the podcast's initial meanwhile
+ *   PodCover        a podcast's or an episode's picture, rounded, loaded from the cache (pod-covers: downloaded
+ *                   first when it is not there yet), at the size it is drawn; an episode's own picture has its
+ *                   podcast's cover in its place until it is there (or when it cannot be had), and a tinted square
+ *                   with the podcast's initial shows only for a picture never had
  *   PodEpisodeRow   an episode in a list, as the original shows it: its cover, title, the date, length and size with
  *                   small marks (queued, downloaded, favorite), a dot for a new one, how far it was heard, and at its
  *                   end the button that plays, streams, downloads or cancels, with the download's progress round it
@@ -24,17 +26,32 @@ G_DECLARE_FINAL_TYPE (PodCover, pod_cover, POD, COVER, GtkWidget)
 
 /* a cover `size` dp square (0: it fills the space it gets, square, as a grid's tiles do) */
 GtkWidget *pod_cover_new          (int size);
-/* the picture at `url` (NULL: the placeholder), `title` giving the placeholder its initial and tint */
+/* the picture at `url` (NULL: the placeholder), kept under its address; `title` giving the placeholder its initial
+ * and tint (a directory's podcast, a preview) */
 void       pod_cover_set          (PodCover *self, const char *url, const char *title);
+/* a podcast's cover, kept under the podcast whichever picture its feed names */
+void       pod_cover_set_feed     (PodCover *self, PodFeed *feed);
+/* an episode's picture: its own, its podcast's cover standing in while that is not there; `picture` (may be NULL)
+ * another in its place (a chapter's, `title` its), the episode's own standing in for it */
+void       pod_cover_set_episode  (PodCover *self, PodEpisode *episode, const char *picture, const char *title);
+/* the picture at `url` kept under `slot` (NULL: its address), the one at `fallback_url` under `fallback_slot`
+ * shown until it is there */
+void       pod_cover_set_picture  (PodCover *self, const char *slot, const char *url, const char *fallback_slot,
+                                   const char *fallback_url, const char *title);
 void       pod_cover_set_radius   (PodCover *self, double radius);
 /* the picture shown; NULL while the placeholder shows (none, or still loading) */
 GdkTexture *pod_cover_get_texture (PodCover *self);
-/* a picture (a chapter's, for one) from the cache into a GdkTexture about `px` pixels across, in the background */
-void       pod_texture_load       (const char *url, int px, GCancellable *cancellable, GAsyncReadyCallback callback,
-                                   gpointer data);
+/* the picture shown is the one standing in (the podcast's cover) */
+gboolean   pod_cover_shows_fallback (PodCover *self);
+/* a picture (a chapter's, for one) from the cache into a GdkTexture about `px` pixels across, in the background:
+ * the one at `url`, kept under `slot` (NULL: its address) */
+void       pod_texture_load       (const char *slot, const char *url, int px, GCancellable *cancellable,
+                                   GAsyncReadyCallback callback, gpointer data);
 GdkTexture *pod_texture_load_finish (GAsyncResult *result, GError **error);
 /* for the tests: the decodes run so far, and those dropped before they started (no one waited any longer) */
 void       pod_texture_counts     (guint *run, guint *dropped);
+/* for the tests: the textures kept in memory let go, as at a new start */
+void       pod_texture_cache_clear (void);
 
 /* ---- an episode's row ---- */
 
