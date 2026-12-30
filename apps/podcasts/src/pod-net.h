@@ -1,4 +1,5 @@
-/* pod-net: the app's HTTP, on one libsoup session: feeds, the directories' answers, chapters and pictures.
+/* pod-net: the app's HTTP, on one libsoup session: feeds, the directories' answers, chapters and pictures (kept
+ * by pod-covers).
  *
  * A fetch follows up to ten redirects itself, so that it knows whether every one of them was permanent (301 or 308):
  * a feed moved for good is then kept under its new address, as podcast apps do. A feed is asked for conditionally
@@ -50,12 +51,5 @@ guint       pod_net_error_status (const GError *error);
 void        pod_net_fetch_full (const char *url, const char *etag, const char *last_modified, gsize max_bytes,
                                 PodFetchProgress progress, gpointer progress_data, GCancellable *cancellable,
                                 GAsyncReadyCallback callback, gpointer data);
-
-/* the file a picture is cached in (the cache's covers/, by a hash of its address), whether it is there yet or not */
-char       *pod_net_image_path (const char *url);
-/* the picture at `url` into its cache file (not again when it is there); the path, or NULL and `error` */
-void        pod_net_cache_image (const char *url, GCancellable *cancellable, GAsyncReadyCallback callback,
-                                 gpointer data);
-char       *pod_net_cache_image_finish (GAsyncResult *result, GError **error);
 
 G_END_DECLS

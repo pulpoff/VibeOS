@@ -6,7 +6,10 @@
  *   scrolled to. The download's start and end change that row, and the list stays as it was.
  * - Covers: a picture still loading is not loaded again by its row's updates, it is decoded once however often it is
  *   asked for, and its small copy is kept on disk; covers asked for and let go at once (a list flung past them) are
- *   never decoded. */
+ *   never decoded.
+ * - A cover spoilt on disk is fetched again and shown; an episode's row shows its podcast's cover while its own
+ *   picture is not there or cannot be shown, and its own once it is. */
+#include "../src/pod-covers.h"
 #include "../src/pod-feed.h"
 #include "../src/pod-net.h"
 #include "../src/pod-parse.h"
@@ -15,6 +18,7 @@
 #include "../src/pod-store.h"
 #include "../src/pod-widgets.h"
 #include "../src/pod-window.h"
+#include "pod-test-server.h"
 
 #include <cairo.h>
 #include <glib/gstdio.h>
@@ -27,6 +31,7 @@
 
 static GtkWidget *window;
 static gint64 feed_id;
+static PodTestServer *server;
 
 static void
 pump (guint ms)
@@ -88,7 +93,8 @@ add_big_podcast (void)
   parsed = pod_feed_parse (xml->str, xml->len, url, &error);
   g_assert_no_error (error);
   {
-    g_autofree char *path = pod_net_image_path (image);
+    /* where 0.3.1 kept it, by its address: taken into the podcast's slot when it is first shown */
+    g_autofree char *path = pod_covers_file (image);
 
     draw_picture (path, 600, 0.3);
   }
@@ -295,15 +301,23 @@ static void
 test_covers (void)
 {
   const char *url = "https://example.org/one-cover.png";
-  g_autofree char *path = pod_net_image_path (url);
-  g_autofree char *hash = g_compute_checksum_for_string (G_CHECKSUM_SHA1, url, -1);
-  g_autofree char *thumb_name = g_strdup_printf ("%s-192.png", hash);
-  g_autofree char *thumb = g_build_filename (pod_cache_dir (), "thumbs", thumb_name, NULL);
+  g_autofree char *path = pod_covers_file (url);
+  g_autofree char *thumb = NULL;
   GtkWidget *cover = g_object_ref_sink (pod_cover_new (56)), *again = g_object_ref_sink (pod_cover_new (56));
   GPtrArray *flung = g_ptr_array_new_with_free_func (g_object_unref);
   guint run0, dropped0, run, dropped;
 
   draw_picture (path, 1500, 0.7);
+  {
+    /* its small copy is named by its bytes */
+    g_autofree char *data = NULL;
+    g_autofree char *sha1 = NULL;
+    gsize length;
+
+    g_assert_true (g_file_get_contents (path, &data, &length, NULL));
+    sha1 = g_compute_checksum_for_data (G_CHECKSUM_SHA1, (const guchar *) data, length);
+    thumb = pod_covers_thumb (sha1, 192);
+  }
   pod_texture_counts (&run0, &dropped0);
   /* a row updated over and over while its cover loads (as it was on each tick of a download) */
   for (int i = 0; i < 50; i++)
@@ -353,6 +367,79 @@ test_covers (void)
   g_object_unref (again);
 }
 
+static void
+wait_loaded (GtkWidget *cover)
+{
+  for (int i = 0; i < 250 && !cover_loaded (cover); i++)
+    pump (20);
+  g_assert_true (cover_loaded (cover));
+}
+
+static void
+test_spoilt (void)
+{
+  g_autofree char *url = pod_test_server_url (server, "/art/ui-spoilt.png");
+  g_autofree char *path = pod_covers_file (url);
+  g_autoptr (PodCoverInfo) info = NULL;
+  g_autoptr (GtkWidget) first = g_object_ref_sink (pod_cover_new (56));
+  g_autoptr (GtkWidget) again = g_object_ref_sink (pod_cover_new (56));
+  g_autofree char *data = NULL;
+  gsize length;
+
+  pod_cover_set (POD_COVER (first), url, "Spoilt");
+  wait_loaded (first);
+  g_assert_cmpuint (pod_test_server_hits (server, "/art/ui-spoilt.png"), ==, 1);
+  /* spoilt on disk, its small copies gone, nothing of it in memory */
+  info = pod_covers_open (url, url);
+  g_assert_nonnull (info->sha1);
+  for (guint i = 0; i < 3; i++)
+    {
+      g_autofree char *thumb = pod_covers_thumb (info->sha1, (int[]) { 96, 192, 400 }[i]);
+
+      g_unlink (thumb);
+    }
+  g_assert_true (g_file_set_contents (path, "<html>spoilt</html>", -1, NULL));
+  pod_texture_cache_clear ();
+  /* shown again: found spoilt, fetched again whole (not asked conditionally), shown */
+  pod_cover_set (POD_COVER (again), url, "Spoilt");
+  wait_loaded (again);
+  g_assert_cmpuint (pod_test_server_hits (server, "/art/ui-spoilt.png"), ==, 2);
+  g_assert_cmpuint (pod_test_server_not_modified (server, "/art/ui-spoilt.png"), ==, 0);
+  g_assert_true (g_file_get_contents (path, &data, &length, NULL));
+  g_assert_true (length > 8 && !memcmp (data, "\x89PNG", 4));
+}
+
+static void
+test_episode_fallback (void)
+{
+  g_autoptr (PodEpisode) e = g_object_new (POD_TYPE_EPISODE, NULL);
+  g_autoptr (GtkWidget) row = g_object_ref_sink (pod_cover_new (56));
+  g_autoptr (GtkWidget) later = g_object_ref_sink (pod_cover_new (56));
+
+  e->feed_url = g_strdup ("https://example.org/fallback.xml");
+  e->feed_title = g_strdup ("Fallback");
+  e->feed_image = pod_test_server_url (server, "/art/ui-podcast.png");
+  /* its own picture a web page (a captive portal's): the podcast's cover shown, not its initial */
+  e->image = pod_test_server_url (server, "/art-page/ui-own.png");
+  pod_cover_set_episode (POD_COVER (row), e, NULL, NULL);
+  wait_loaded (row);
+  for (int i = 0; i < 100 && pod_test_server_hits (server, "/art-page/ui-own.png") == 0; i++)
+    pump (20);
+  pump (200);
+  g_assert_true (cover_loaded (row));
+  g_assert_true (pod_cover_shows_fallback (POD_COVER (row)));
+  /* its own a picture: shown once it is there */
+  g_free (e->image);
+  e->image = pod_test_server_url (server, "/art/ui-own.png");
+  pod_cover_set_episode (POD_COVER (later), e, NULL, NULL);
+  for (int i = 0; i < 250 && (!cover_loaded (later) || pod_cover_shows_fallback (POD_COVER (later))); i++)
+    pump (20);
+  g_assert_true (cover_loaded (later));
+  g_assert_false (pod_cover_shows_fallback (POD_COVER (later)));
+  /* the podcast's cover fetched once for both */
+  g_assert_cmpuint (pod_test_server_hits (server, "/art/ui-podcast.png"), ==, 1);
+}
+
 static GLogWriterOutput
 fail_on_warnings (GLogLevelFlags level, const GLogField *fields, gsize n, gpointer data)
 {
@@ -382,6 +469,7 @@ main (int argc, char **argv)
   gtk_icon_theme_add_resource_path (gtk_icon_theme_get_for_display (gdk_display_get_default ()),
                                     "/vibeos/Podcasts/icons");
   g_test_init (&argc, &argv, NULL);
+  server = pod_test_server_new ();
   g_settings_set_uint (pod_settings (), "update-interval", 0);
   feed_id = add_big_podcast ();
   {
@@ -397,8 +485,11 @@ main (int argc, char **argv)
   g_log_set_writer_func (fail_on_warnings, &warnings, NULL);
   g_test_add_func ("/downloads-ui/progress", test_progress);
   g_test_add_func ("/downloads-ui/covers", test_covers);
+  g_test_add_func ("/downloads-ui/spoilt", test_spoilt);
+  g_test_add_func ("/downloads-ui/episode-fallback", test_episode_fallback);
   status = g_test_run ();
   gtk_window_destroy (GTK_WINDOW (window));
+  pod_test_server_free (server);
   if (warnings)
     {
       g_printerr ("# %u warnings\n", warnings);

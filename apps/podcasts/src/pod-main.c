@@ -10,6 +10,7 @@
  *                              without a window; in the app's process if it is running
  *
  * POD_STEPS in the environment walks the window through screens (pod-window.h), for screenshots. */
+#include "pod-covers.h"
 #include "pod-download.h"
 #include "pod-focus.h"
 #include "pod-mpris.h"
@@ -71,12 +72,13 @@ on_player_state (PodPlayer *player, GApplication *app)
     }
 }
 
-/* held while downloads or a refresh run */
+/* held while downloads, a refresh or the covers' fetches run */
 static void
 on_work_changed (GApplication *app)
 {
   gboolean busy = pod_downloader_busy (pod_downloader_get_default ())
-                  || pod_refresher_busy (pod_refresher_get_default ());
+                  || pod_refresher_busy (pod_refresher_get_default ())
+                  || pod_covers_busy (pod_covers_get_default ());
 
   if (busy && !held_work)
     {
@@ -93,8 +95,17 @@ on_work_changed (GApplication *app)
 static void
 on_refresh_finished (PodRefresher *refresher, guint found, GApplication *app)
 {
+  /* the covers kept under their limit, the subscriptions' never removed */
+  pod_covers_trim (pod_covers_get_default ());
   /* the auto downloads it started hold the app on their own */
   on_work_changed (app);
+}
+
+static gboolean
+trim_covers (gpointer data)
+{
+  pod_covers_trim (pod_covers_get_default ());
+  return G_SOURCE_REMOVE;
 }
 
 static void
@@ -140,6 +151,10 @@ on_startup (GApplication *app, gpointer data)
   g_signal_connect_swapped (pod_downloader_get_default (), "idle", G_CALLBACK (on_work_changed), app);
   g_signal_connect_swapped (pod_refresher_get_default (), "started", G_CALLBACK (on_work_changed), app);
   g_signal_connect (pod_refresher_get_default (), "finished", G_CALLBACK (on_refresh_finished), app);
+  /* the covers fetched in the background (a refresh's) hold the app too; kept under their limit a while after the
+   * start, when the window has drawn */
+  g_signal_connect_swapped (pod_covers_get_default (), "idle", G_CALLBACK (on_work_changed), app);
+  g_timeout_add_seconds (30, trim_covers, NULL);
   /* the shell's media controls, the lock screen, a headset; and making way for calls and alarms */
   pod_mpris_start (bus, raise_window, app);
   pod_focus_start (bus);

@@ -17,6 +17,10 @@
  *   /page.html            a web page whose <link rel="alternate"> names /feed.xml
  *   /chapters.json        Podcasting 2.0 chapters for episode 1
  *   /cover.png            a picture
+ *   /art/NAME.png         a picture (a real PNG, pod_test_png) of NAME's version (pod_test_server_set_art), ETag
+ *                         "art-NAME-vN" and Last-Modified: 304 to a request whose If-None-Match or If-Modified-Since
+ *                         has it (pod_test_server_not_modified counts those); its query is not read (a token)
+ *   /art-page/NAME.png    a web page (a sign-in) where the picture should be
  *   /directory/KIND       the directories' answers from POD_TEST_DATA (the UI test's tests/data/directory):
  *                         itunes, itunes-top, itunes-lookup, fyyd, gpodder; but fyyd's and gpodder.net's for the
  *                         title POD_TEST_ELSEWHERE (a podcast Apple lists without its feed): fyyd's at /gone.xml,
@@ -69,6 +73,14 @@ void           pod_test_server_set_many    (PodTestServer *server, guint many);
 
 /* a tone of `seconds` at `hz`, mono 16-bit 8 kHz WAV */
 GBytes        *pod_test_tone_wav       (guint seconds, guint hz);
+/* a PNG `size` pixels square of one colour (0xRRGGBB) */
+GBytes        *pod_test_png            (guint size, guint32 rgb);
+/* /art/NAME.png another picture from now on (`version` 1 at first): another ETag and Last-Modified */
+void           pod_test_server_set_art (PodTestServer *server, const char *name, int version);
+/* the colour of /art/NAME.png at `version` */
+guint32        pod_test_art_colour     (const char *name, int version);
+/* the requests for `path` answered 304 */
+guint          pod_test_server_not_modified (PodTestServer *server, const char *path);
 
 /* runs the default main context until `*flag` is set or `seconds` pass; whether it was set */
 gboolean       pod_test_wait           (gboolean *flag, guint seconds);

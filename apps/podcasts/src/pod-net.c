@@ -1,13 +1,10 @@
 /* pod-net: see pod-net.h */
 #include "pod-net.h"
-#include "pod-settings.h"
 
-#include <glib/gstdio.h>
 #include <string.h>
 
 #define MAX_REDIRECTS 10
 #define DEFAULT_MAX (64 * 1024 * 1024)
-#define IMAGE_MAX (16 * 1024 * 1024)
 #define TIMEOUT 30
 
 void
@@ -362,140 +359,6 @@ pod_net_fetch (const char *url, const char *etag, const char *last_modified, gsi
 
 PodFetch *
 pod_net_fetch_finish (GAsyncResult *result, GError **error)
-{
-  return g_task_propagate_pointer (G_TASK (result), error);
-}
-
-/* ---- pictures --------------------------------------------------------------------------------------------------- */
-
-char *
-pod_net_image_path (const char *url)
-{
-  static char *dir;
-  g_autofree char *hash = g_compute_checksum_for_string (G_CHECKSUM_SHA1, url, -1);
-
-  if (!dir || !g_file_test (dir, G_FILE_TEST_IS_DIR))
-    {
-      g_free (dir);
-      dir = g_build_filename (pod_cache_dir (), "covers", NULL);
-      g_mkdir_with_parents (dir, 0700);
-    }
-  return g_build_filename (dir, hash, NULL);
-}
-
-typedef struct {
-  char   *path;
-  GBytes *body;
-} ImageWrite;
-
-static void
-image_write_free (gpointer data)
-{
-  ImageWrite *w = data;
-
-  g_free (w->path);
-  g_bytes_unref (w->body);
-  g_free (w);
-}
-
-/* written (a picture may be megabytes) off the window's thread */
-static void
-image_write_in_thread (GTask *task, gpointer source, gpointer data, GCancellable *cancellable)
-{
-  ImageWrite *w = data;
-  g_autofree char *part = g_strconcat (w->path, ".part", NULL);
-  GError *error = NULL;
-
-  if (!g_file_set_contents (part, g_bytes_get_data (w->body, NULL), g_bytes_get_size (w->body), &error)
-      || g_rename (part, w->path) != 0)
-    {
-      g_unlink (part);
-      g_task_return_error (task, error ? error : g_error_new_literal (G_IO_ERROR, G_IO_ERROR_FAILED, "not written"));
-    }
-  else
-    g_task_return_pointer (task, g_strdup (w->path), g_free);
-}
-
-static void
-on_image_written (GObject *source, GAsyncResult *result, gpointer data)
-{
-  GTask *task = data;
-  GError *error = NULL;
-  char *path = g_task_propagate_pointer (G_TASK (result), &error);
-
-  if (path)
-    g_task_return_pointer (task, path, g_free);
-  else
-    g_task_return_error (task, error);
-  g_object_unref (task);
-}
-
-static void
-on_image (GObject *source, GAsyncResult *result, gpointer data)
-{
-  GTask *task = data;
-  g_autoptr (GError) error = NULL;
-  g_autoptr (PodFetch) fetch = pod_net_fetch_finish (result, &error);
-  ImageWrite *w;
-  GTask *write;
-
-  if (!fetch || !fetch->body)
-    {
-      g_task_return_error (task, error ? g_steal_pointer (&error)
-                                       : g_error_new_literal (G_IO_ERROR, G_IO_ERROR_FAILED, "no picture"));
-      g_object_unref (task);
-      return;
-    }
-  w = g_new0 (ImageWrite, 1);
-  w->path = g_strdup (g_task_get_task_data (task));
-  w->body = g_bytes_ref (fetch->body);
-  /* not cancelled: a picture fetched is kept */
-  write = g_task_new (NULL, NULL, on_image_written, task);
-  g_task_set_task_data (write, w, image_write_free);
-  g_task_run_in_thread (write, image_write_in_thread);
-  g_object_unref (write);
-}
-
-void
-pod_net_cache_image (const char *url, GCancellable *cancellable, GAsyncReadyCallback callback, gpointer data)
-{
-  GTask *task = g_task_new (NULL, cancellable, callback, data);
-  char *path;
-
-  if (!url || !*url)
-    {
-      g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT, "no picture");
-      g_object_unref (task);
-      return;
-    }
-  path = pod_net_image_path (url);
-  g_task_set_task_data (task, path, g_free);
-  if (g_file_test (path, G_FILE_TEST_EXISTS))
-    {
-      g_task_return_pointer (task, g_strdup (path), g_free);
-      g_object_unref (task);
-      return;
-    }
-  /* a local file (a test's, a folder's cover) is its own cache */
-  if (g_str_has_prefix (url, "file://"))
-    {
-      g_autofree char *local = g_filename_from_uri (url, NULL, NULL);
-
-      g_task_return_pointer (task, g_steal_pointer (&local), g_free);
-      g_object_unref (task);
-      return;
-    }
-  if (!pod_settings_net_allowed (POD_NET_IMAGES))
-    {
-      g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_NETWORK_UNREACHABLE, "not over mobile data");
-      g_object_unref (task);
-      return;
-    }
-  pod_net_fetch (url, NULL, NULL, IMAGE_MAX, cancellable, on_image, task);
-}
-
-char *
-pod_net_cache_image_finish (GAsyncResult *result, GError **error)
 {
   return g_task_propagate_pointer (G_TASK (result), error);
 }

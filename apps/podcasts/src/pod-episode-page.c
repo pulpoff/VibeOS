@@ -160,7 +160,7 @@ update (PodEpisodePage *self)
   gboolean current = is_current (self);
   g_autofree char *meta = pod_episode_meta (e);
 
-  pod_cover_set (POD_COVER (self->cover), pod_episode_get_image (e), e->feed_title);
+  pod_cover_set_episode (POD_COVER (self->cover), e, NULL, NULL);
   gtk_label_set_text (GTK_LABEL (self->podcast), e->feed_title ? e->feed_title : "");
   gtk_label_set_text (GTK_LABEL (self->title), e->title ? e->title : "");
   if (e->state == POD_STATE_PLAYED)

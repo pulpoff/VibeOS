@@ -81,8 +81,8 @@ struct _PodEpisode {
   gint64  downloaded;           /* its bytes on disk */
   PodDownloadState download;
   char   *download_error;
-  /* from its podcast */
-  char   *feed_title, *feed_image;
+  /* from its podcast: its title as shown, its cover's address, its feed's address */
+  char   *feed_title, *feed_image, *feed_url;
   /* not kept: whether it is queued (the store keeps it current), how far its download is (0 to 1) */
   gboolean in_queue;
   double  progress;

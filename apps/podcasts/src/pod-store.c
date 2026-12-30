@@ -97,6 +97,7 @@ pod_episode_finalize (GObject *object)
   g_free (e->download_error);
   g_free (e->feed_title);
   g_free (e->feed_image);
+  g_free (e->feed_url);
   G_OBJECT_CLASS (pod_episode_parent_class)->finalize (object);
 }
 
@@ -1113,7 +1114,7 @@ pod_store_save_feed_settings (PodStore *self, PodFeed *feed)
   " e.chapters_type, e.transcript_url, e.transcript_type, e.episode_type, e.chapters, e.size, e.pub_date," \
   " e.duration, e.added, e.season, e.number, e.state, e.position, e.last_played, e.completed, e.played_ms," \
   " e.favorite, e.file, e.downloaded, e.download, e.download_error," \
-  " COALESCE(NULLIF(f.custom_title, ''), f.title, f.url), f.image, (q.episode_id IS NOT NULL)"
+  " COALESCE(NULLIF(f.custom_title, ''), f.title, f.url), f.image, (q.episode_id IS NOT NULL), f.url"
 #define EPISODE_FROM \
   " FROM episodes e JOIN feeds f ON f.id = e.feed_id LEFT JOIN queue q ON q.episode_id = e.id"
 
@@ -1166,6 +1167,7 @@ episode_from_row (PodStore *self, sqlite3_stmt *s)
   set_text (&e->feed_title, s, 31);
   set_text (&e->feed_image, s, 32);
   e->in_queue = sqlite3_column_int (s, 33);
+  set_text (&e->feed_url, s, 34);
   return e;
 }
 

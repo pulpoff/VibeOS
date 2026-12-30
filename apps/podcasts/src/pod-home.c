@@ -153,7 +153,7 @@ episode_card (Home *home, PodEpisode *e, gboolean play)
   card->home = home;
   card->episode = g_object_ref (e);
   card->play = play;
-  pod_cover_set (POD_COVER (cover), pod_episode_get_image (e), e->feed_title);
+  pod_cover_set_episode (POD_COVER (cover), e, NULL, NULL);
   gtk_box_append (GTK_BOX (box), cover);
   card->progress = gtk_progress_bar_new ();
   gtk_widget_add_css_class (card->progress, "pod-progress");

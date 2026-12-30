@@ -480,7 +480,7 @@ pod_feed_card_new (PodFeed *feed, int size)
   const char *name = pod_feed_get_title (feed);
   GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 6), *cover = pod_cover_new (size), *title, *card;
 
-  pod_cover_set (POD_COVER (cover), feed->image, name);
+  pod_cover_set_feed (POD_COVER (cover), feed);
   gtk_box_append (GTK_BOX (box), cover);
   title = gtk_label_new (name);
   gtk_widget_add_css_class (title, "pod-tile-title");
