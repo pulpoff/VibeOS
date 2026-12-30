@@ -4,8 +4,10 @@
 #include "sw-api.h"
 #include "sw-installer.h"
 #include "sw-json.h"
+#include "sw-menu.h"
 #include "sw-pages.h"
 #include "sw-updates.h"
+#include "sw-viewer.h"
 #include "sw-widgets.h"
 
 #include <glib/gi18n.h>
@@ -21,6 +23,9 @@
 typedef struct {
   GtkWidget  *window, *stack, *tabs, *tab_stack, *nav, *rail, *snackbar, *marker;
   GtkWidget  *area;             /* beside the rail (a tablet): the pages, the snackbar and a search over them */
+  GtkWidget  *root, *content;   /* the window's own box, and what in it is made again in a new language */
+  gboolean    language_pending; /* a new language waits for text typed into the window to go */
+  guint       language_idle;
   VibeosLayout *layout;
   GtkWidget  *homes[4];
   int         tab;
@@ -127,10 +132,14 @@ on_back_key (GtkWidget *widget, GVariant *args, gpointer data)
   return back (data);
 }
 
+static void language_try (Win *win);
+
 static void
 on_top_changed (VibeosPageStack *stack, Win *win)
 {
   update_marker (win);
+  /* a page with typed text may have gone */
+  language_try (win);
 }
 
 /* ---- pages ----------------------------------------------------------------------------------------------------- */
@@ -370,12 +379,14 @@ update_layout (Win *win)
   update_marker (win);
 }
 
-/* back in front after a while: the updates may be old */
+/* back in front after a while: the updates may be old. Left: a new language that waited may come now */
 static void
 on_active_changed (GtkWindow *window, GParamSpec *pspec, gpointer data)
 {
   if (gtk_window_is_active (window))
     sw_updates_check_if_stale (sw_updates_get_default ());
+  else
+    language_try (g_object_get_data (G_OBJECT (window), "sw-win"));
 }
 
 static void
@@ -819,6 +830,7 @@ win_free (gpointer data)
   Win *win = data;
 
   g_clear_handle_id (&win->step_timeout, g_source_remove);
+  g_clear_handle_id (&win->language_idle, g_source_remove);
   g_strfreev (win->steps);
   g_clear_pointer (&win->tab_fade, vibeos_anim_free);
   if (win->layout)
@@ -829,22 +841,17 @@ win_free (gpointer data)
   g_free (win);
 }
 
-GtkWidget *
-sw_window_new (GtkApplication *app)
+/* what the window shows, made in the language of the moment: the tabs and their bar or rail, the pages over them,
+ * the snackbar and Back's marker, in the window's own box */
+static void
+build (Win *win)
 {
-  Win *win = g_new0 (Win, 1);
-  GtkWidget *window = vibeos_window_new (app), *root = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
   GtkWidget *overlay = gtk_overlay_new (), *page_row = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
-  GtkEventController *shortcuts = gtk_shortcut_controller_new ();
-  GtkShortcutAction *action;
   static const char *const icons[] = { "sw-featured-symbolic", "sw-apps-symbolic", "sw-games-symbolic",
                                        "sw-mine-symbolic" };
   static const char *const labels[] = { N_("Featured"), N_("Apps"), N_("Games"), N_("Mine") };
 
-  win->window = window;
-  g_object_set_data_full (G_OBJECT (window), "sw-win", win, win_free);
-  gtk_window_set_title (GTK_WINDOW (window), _("Software"));
-  gtk_widget_add_css_class (window, "sw-window");
+  gtk_window_set_title (GTK_WINDOW (win->window), _("Software"));
 
   /* the tabs: the four homes over the nav bar, or beside the rail (which is the window's, beside the pages) */
   win->tabs = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
@@ -889,13 +896,201 @@ sw_window_new (GtkApplication *app)
   gtk_box_append (GTK_BOX (page_row), win->rail);
   gtk_box_append (GTK_BOX (page_row), overlay);
   gtk_widget_set_vexpand (page_row, TRUE);
-  gtk_box_append (GTK_BOX (root), page_row);
+  win->content = page_row;
+  gtk_box_prepend (GTK_BOX (win->root), page_row);
 
   win->marker = g_object_new (GTK_TYPE_BOX, "accessible-role", GTK_ACCESSIBLE_ROLE_DIALOG, NULL);
   gtk_accessible_update_property (GTK_ACCESSIBLE (win->marker), GTK_ACCESSIBLE_PROPERTY_LABEL, _("Software"), -1);
   gtk_widget_set_can_target (win->marker, FALSE);
-  gtk_box_append (GTK_BOX (root), win->marker);
-  vibeos_window_set_content (GTK_WINDOW (window), root);
+  gtk_box_append (GTK_BOX (win->root), win->marker);
+}
+
+/* ---- a new language ------------------------------------------------------------------------------------------- *
+ *
+ * Settings changes the session's language at once (libvibeos's vibeos-locale.h): systemd and the bus start apps in
+ * it from then on, and the apps that follow it hear vibeos.Locale.Changed. Software follows it while it runs, as
+ * Android recreates an activity after a configuration change: its environment, C locale and ICU's default locale
+ * are the new ones (vibeos_locale_watch), and the window's content is made again in it. It keeps the tab that
+ * showed, and the app pages and search results over it, each made again from what it showed; the other pages
+ * (lists, the account's, a review) go, and so do the search, a sheet, a dialog, a menu and the screenshot viewer
+ * over the window. Text the user typed (a search, a sign-in, a review) would go with them: the content waits while
+ * the window holds any, and is made again once a page with it has gone or the user has left Software. Before, the
+ * window stayed in the language Software had started in until it was closed and opened again (the owner, 12-30:
+ * German to English, "in software everything is still in german"). The store's own text (names, descriptions,
+ * categories) is the same in every language: the store is asked in none, so its kept answers stay. */
+
+/* text typed into @widget: a field or a text view with something in it */
+static gboolean
+holds_text (GtkWidget *widget)
+{
+  if (GTK_IS_TEXT (widget))
+    {
+      const char *text = gtk_editable_get_text (GTK_EDITABLE (widget));
+
+      return gtk_editable_get_editable (GTK_EDITABLE (widget)) && text && *text;
+    }
+  if (GTK_IS_TEXT_VIEW (widget))
+    return gtk_text_view_get_editable (GTK_TEXT_VIEW (widget))
+           && gtk_text_buffer_get_char_count (gtk_text_view_get_buffer (GTK_TEXT_VIEW (widget))) > 0;
+  for (GtkWidget *child = gtk_widget_get_first_child (widget); child; child = gtk_widget_get_next_sibling (child))
+    if (holds_text (child))
+      return TRUE;
+  return FALSE;
+}
+
+/* what is over the overlay's content (a search, a sheet, a dialog) holds typed text */
+static gboolean
+overlays_hold_text (GtkWidget *overlay)
+{
+  for (GtkWidget *child = overlay ? gtk_widget_get_first_child (overlay) : NULL; child;
+       child = gtk_widget_get_next_sibling (child))
+    if (child != gtk_overlay_get_child (GTK_OVERLAY (overlay)) && holds_text (child))
+      return TRUE;
+  return FALSE;
+}
+
+/* text the user typed that a new language would lose: on a page over the tabs (not one going out), or in what is
+ * over the pages or the window */
+static gboolean
+window_holds_text (Win *win)
+{
+  VibeosPageStack *stack = VIBEOS_PAGE_STACK (win->stack);
+
+  for (guint i = 1; i < vibeos_page_stack_get_depth (stack); i++)
+    if (holds_text (vibeos_page_stack_get_page (stack, i)))
+      return TRUE;
+  return overlays_hold_text (win->area)
+         || overlays_hold_text (GTK_WIDGET (vibeos_window_get_overlay (win->window)));
+}
+
+/* @page made again in the language now, showing what it showed: an app's page, a search's results; NULL for any
+ * other page */
+static GtkWidget *
+page_again (GtkWidget *page)
+{
+  GtkWidget *again = sw_app_page_new_again (page);
+  const char *query = g_object_get_data (G_OBJECT (page), "sw-query");
+
+  if (!again && query)
+    again = sw_search_results_new (query, g_object_get_data (G_OBJECT (page), "sw-type"));
+  return again;
+}
+
+static void
+rebuild (Win *win)
+{
+  VibeosPageStack *stack = VIBEOS_PAGE_STACK (win->stack);
+  GtkWidget *overlay = GTK_WIDGET (vibeos_window_get_overlay (win->window)), *child, *next;
+  g_autoptr (GPtrArray) pages = g_ptr_array_new_with_free_func (g_object_unref);
+  int tab = win->tab;
+
+  win->language_pending = FALSE;
+  for (guint i = 1; i < vibeos_page_stack_get_depth (stack); i++)
+    {
+      GtkWidget *again = page_again (vibeos_page_stack_get_page (stack, i));
+
+      if (again)
+        g_ptr_array_add (pages, g_object_ref_sink (again));
+    }
+  /* over the window (the phone's search, sheets, dialogs, menus, the viewer); the window mode's own parts stay */
+  for (child = overlay ? gtk_widget_get_first_child (overlay) : NULL; child; child = next)
+    {
+      next = gtk_widget_get_next_sibling (child);
+      if (VIBEOS_IS_SEARCH_VIEW (child) || VIBEOS_IS_SHEET (child) || VIBEOS_IS_DIALOG (child)
+          || VIBEOS_IS_MENU (child) || SW_IS_MENU (child) || SW_IS_VIEWER (child))
+        gtk_overlay_remove_overlay (GTK_OVERLAY (overlay), child);
+    }
+  g_clear_pointer (&win->tab_fade, vibeos_anim_free);
+  /* nothing of the old content calls back as it goes */
+  g_signal_handlers_disconnect_by_data (win->stack, win);
+  g_signal_handlers_disconnect_by_data (win->nav, win);
+  g_signal_handlers_disconnect_by_data (win->rail, win);
+  gtk_box_remove (GTK_BOX (win->root), win->content);
+  gtk_box_remove (GTK_BOX (win->root), win->marker);
+  build (win);
+  /* the tab that showed, as it shows: no fade */
+  win->tab = tab;
+  select_tab (win, tab);
+  update_layout (win);
+  on_updates_changed (sw_updates_get_default (), win->window);
+  vibeos_page_stack_set_transition (VIBEOS_PAGE_STACK (win->stack), VIBEOS_PAGE_TRANSITION_NONE);
+  for (guint i = 0; i < pages->len; i++)
+    vibeos_page_stack_push (VIBEOS_PAGE_STACK (win->stack), pages->pdata[i]);
+  vibeos_page_stack_set_transition (VIBEOS_PAGE_STACK (win->stack), VIBEOS_PAGE_TRANSITION_SHARED_AXIS);
+  g_debug ("the window is in the new language now (%u pages made again)", pages->len);
+}
+
+static gboolean
+language_idle (gpointer data)
+{
+  Win *win = data;
+
+  win->language_idle = 0;
+  if (!win->language_pending)
+    return G_SOURCE_REMOVE;
+  if (window_holds_text (win))
+    g_debug ("a new language waits for the text typed into the window");
+  else
+    rebuild (win);
+  return G_SOURCE_REMOVE;
+}
+
+/* the window in the new language if one waits, from the main loop: never from inside the page stack's signal or a
+ * handler of a widget that goes with the content */
+static void
+language_try (Win *win)
+{
+  if (win && win->language_pending && !win->language_idle)
+    win->language_idle = g_idle_add (language_idle, win);
+}
+
+static void
+language_changed (gpointer data)
+{
+  GtkApplication *app = data;
+
+  /* Hebrew reads right to left, the others left to right */
+  gtk_widget_set_default_direction (gtk_get_locale_direction ());
+  for (GList *l = gtk_application_get_windows (app); l; l = l->next)
+    {
+      Win *win = g_object_get_data (G_OBJECT (l->data), "sw-win");
+
+      if (win)
+        {
+          win->language_pending = TRUE;
+          language_try (win);
+        }
+    }
+}
+
+void
+sw_window_follow_language (GtkApplication *app)
+{
+  vibeos_locale_watch (language_changed, app, NULL);
+}
+
+gboolean
+sw_window_language_pending (GtkWidget *window)
+{
+  Win *win = g_object_get_data (G_OBJECT (window), "sw-win");
+
+  return win && win->language_pending;
+}
+
+GtkWidget *
+sw_window_new (GtkApplication *app)
+{
+  Win *win = g_new0 (Win, 1);
+  GtkWidget *window = vibeos_window_new (app);
+  GtkEventController *shortcuts = gtk_shortcut_controller_new ();
+  GtkShortcutAction *action;
+
+  win->window = window;
+  g_object_set_data_full (G_OBJECT (window), "sw-win", win, win_free);
+  gtk_widget_add_css_class (window, "sw-window");
+  win->root = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+  build (win);
+  vibeos_window_set_content (GTK_WINDOW (window), win->root);
   /* a search bar runs across the top: as a window of its own on a tablet, a grip at the top's middle is its handle
    * (libvibeos's vibeos-window-mode.h) */
   vibeos_window_mode_add_grip (GTK_WINDOW (window));

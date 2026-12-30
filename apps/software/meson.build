@@ -84,3 +84,14 @@ test('tile', executable('test-tile', 'tests/test-tile.c', resources, include_dir
      env: ['GSETTINGS_SCHEMA_DIR=' + meson.current_build_dir(), 'GSETTINGS_BACKEND=memory', 'GTK_A11Y=none',
            'NO_AT_BRIDGE=1'],
      depends: schemas, timeout: 60)
+# a new language from Settings while Software runs: the window made in German follows English and back (on the tab
+# and the app page it showed), and waits while a page holds typed text. A bus of its own; the catalogues built here;
+# a store that cannot be reached. Skipped (77) without a display (GDK_BACKEND=broadway with gtk4-broadwayd will do),
+# dbus-daemon or the de_DE.UTF-8 locale
+test('language', executable('test-language', 'tests/test-language.c', resources, include_directories: src,
+                            link_with: [ui, core], dependencies: ui_deps,
+                            c_args: '-DSW_TEST_LOCALEDIR="@0@"'.format(meson.current_build_dir() / 'po')),
+     env: ['GSETTINGS_SCHEMA_DIR=' + meson.current_build_dir(), 'GSETTINGS_BACKEND=memory', 'GTK_A11Y=none',
+           'NO_AT_BRIDGE=1', 'VIBEOS_STORE_URL=http://127.0.0.1:9', 'GIO_USE_NETWORK_MONITOR=base',
+           'GIO_USE_PROXY_RESOLVER=dummy'],
+     depends: [schemas] + sw_gettext[0], timeout: 60)
