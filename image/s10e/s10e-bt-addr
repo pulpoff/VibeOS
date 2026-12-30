@@ -1,0 +1,23 @@
+#!/bin/sh
+# Give hci0 the phone's own Bluetooth address, read from Samsung's EFS
+# partition (bt_addr). Without it the BCM4375 comes up as 43:75:B1:00:1F:AC.
+set -e
+# and, however it ends, the controller's SCO audio on HCI for hands-free calls (s10e-bt-sco: a no-op if it is, or
+# if Bluetooth is not up; exynos-callaudio runs it again before each call)
+trap /usr/local/sbin/s10e-bt-sco EXIT
+# wait until hci_bcm has loaded the patch: before that the address reads 00:00:...
+ready() { btmgmt --index 0 info 2>/dev/null | grep -q 'addr ' && ! btmgmt --index 0 info | grep -q 'addr 00:00:00:00:00:00'; }
+for i in $(seq 1 60); do ready && break; sleep 1; done
+ready || exit 0
+# read with debugfs: efs is never mounted (an ext4 mount, even ro, replays a journal left dirty: a write to efs)
+addr=$(debugfs -R "cat /bluetooth/bt_addr" /dev/disk/by-partlabel/efs 2>/dev/null | tr -d '\r\n ' || true)
+echo "$addr" | grep -Eq '^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$' || exit 0
+# The kernel takes a new address only while the controller is down. For two seconds after its patch it is up without
+# being "on", and "btmgmt power off" does nothing to it then. Given its address there it left the kernel's list for
+# good (hci_power_on() returns early and leaves HCI_CONFIG set), and the phone had no Bluetooth until a start at which
+# bluetoothd was quicker and had it on already (2026-12-29 and -30). hciconfig takes it down in either case.
+hciconfig hci0 down
+btmgmt --index 0 public-addr "$addr"
+# the kernel opens it again with the new address, and lists it once that is done
+for i in $(seq 1 40); do btmgmt --index 0 info 2>/dev/null | grep -q 'addr ' && break; sleep 0.1; done
+btmgmt --index 0 power on >/dev/null
