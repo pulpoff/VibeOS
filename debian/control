@@ -231,6 +231,8 @@ Depends: adduser,
          iproute2,
          iw,
          libglib2.0-bin,
+         gsettings-desktop-schemas,
+         tzdata,
          ${shlibs:Depends},
          ${misc:Depends},
 Description: VibeOS system helpers
@@ -248,6 +250,11 @@ Description: VibeOS system helpers
     kernel's cgroup BPF counters, per day, for Settings' Data usage (over
     D-Bus, vibeos.DataUsage), and says when a data warning is reached. The
     figures stay on the device, in /var/lib/vibeos-datausage;
+  * vibeos-timezone sets the time zone from the mobile network, as Android
+    does, while Automatic time zone is on: the country from the network's
+    mobile country code, and where the country has several offsets, the zone
+    of the offset the network sends (NITZ). A notification says when it
+    changes; mobile data and Location are not needed;
   * input-boost raises the GPU's and the CPUs' clock floors while the screen
     is touched (with a finger or a pen) and while a camera or a recording
     runs. It is not enabled by default: the device's package enables it, with

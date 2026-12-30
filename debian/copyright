@@ -450,6 +450,20 @@ Comment:
  CC0 asks for no credit; it is given as OBDex asks for one: "OBD-II code
  data: obdex (CC0-1.0)".
 
+Files: timezone/tz-tables.h
+Copyright: The Android Open Source Project
+License: Apache-2.0
+Comment:
+ vibeos-timezone's tables, the countries of each mobile country code and the
+ zones of each country in the order Android tries them, are the Android Open
+ Source Project's: platform/system/timezone at commit
+ 0470df3d38d8e08932ebbe08b3d8ec9bbdcd403f (IANA 2025a), its
+ input_data/android/telephonylookup.txt and countryzones.txt, which their
+ headers put under the Apache License 2.0. timezone/tools/tz-tables.py made
+ them into this file, with the zone ids tzdata's zone.tab has (an older id
+ swapped for the one Android lists as its alternative) and the zones Android
+ keeps only for past times left out; nothing else is changed.
+
 Files: apps/getit/data/vibeos.Getit.svg
        apps/getit/data/fontawesome/*
 Copyright: 2025 Fonticons, Inc. (Font Awesome Free 7.3.1)

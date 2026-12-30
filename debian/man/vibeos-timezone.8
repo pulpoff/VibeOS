@@ -1,0 +1,20 @@
+.TH VIBEOS-TIMEZONE 8 "2026-12-30" "vibeos 0.3.2" "VibeOS"
+.SH NAME
+vibeos-timezone \- set the time zone from the mobile network
+.SH SYNOPSIS
+.B /usr/libexec/vibeos-timezone
+.SH DESCRIPTION
+Sets the system's time zone from the mobile network the modem is registered on, as Android's "Use network-provided time zone" does, while Settings' Automatic time zone (the GSettings key org.gnome.desktop.datetime automatic-timezone) is on. The country comes from the network's mobile country code (ModemManager's Modem3gpp OperatorCode); where the country has zones of different offsets, the network's own offset (NITZ, ModemManager's Modem.Time NetworkTimezone and GetNetworkTime) picks the zone. A country of one zone, or of one offset, needs no offset: MCC 425 is Asia/Jerusalem, 262 Europe/Berlin. The tables are Android's (the Android Open Source Project's telephonylookup.txt and countryzones.txt) with tzdata's zone ids.
+.PP
+The zone is set with timedated's SetTimezone, which polkit allows the active local session (50-vibeos-timezone.rules), and a notification says so. A modem that is gone or not registered changes nothing, so the last zone stays; the zone also stays where the network leaves it open (the United States with no offset), and it asks the modem again after 30 s, 2 and 10 min. In a country of several offsets it asks the modem for the network's offset once an hour, as ModemManager reads it only at a registration and a drive over a zone's line is none. Mobile data and Location are not needed. What it found is kept in the GSettings schema vibeos.Timezone (network-zone, network-country), for Settings. Only the network's code (MCC and MNC) and the zone are logged.
+.PP
+It runs in the user's session, from the systemd user unit vibeos-timezone.service.
+.SH ENVIRONMENT
+.TP
+.B VIBEOS_TIMEZONE_SETTLE_MS
+How long it waits after a change for the rest of the registration to arrive, in milliseconds (1500); the tests' own.
+.TP
+.B VIBEOS_TIMEZONE_RECHECK_MS
+How often it asks again in a country of several offsets, in milliseconds (an hour); the tests' own.
+.SH SEE ALSO
+timedatectl(1), mmcli(1), gsettings(1)
