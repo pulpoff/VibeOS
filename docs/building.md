@@ -59,6 +59,7 @@ shell; the device images do.
 | `vibeos-unifiedpush` | Push messages for the apps: one connection to the push server for all of them (UnifiedPush) |
 | `libvibeos-1-0`, `libspongy-1-0`, `libspongy-gtk-1-0`, `gir1.2-spongy-1`, `fonts-vibeos-roboto` | The apps' Material 3 widgets, Android-style scroll physics, and Roboto |
 | `fonts-vibeos-sansflex` | Google Sans Flex, unmodified from Google's release: the shell's own font where it is installed, and a choice in Settings' Font (`vibeos` recommends it) |
+| `fonts-vibeos-selawik` | Selawik, Microsoft's open font metric-compatible with Segoe UI, unmodified from its release: a choice in Settings' Font |
 
 Dictate's and Vibe's speech recognisers are [Moonshine](https://github.com/moonshine-ai/moonshine) (MIT; English, German,
 Spanish, with punctuation) and [Vosk](https://alphacephei.com/vosk/) (Apache-2.0; French, Italian, Russian). They are

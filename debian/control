@@ -124,6 +124,7 @@ Recommends: vibeos-session (= ${source:Version}),
             vibeos-iconpack-dark-glass (>= ${source:Version}),
             vibeos-parallax-solar-system (>= ${source:Version}),
             fonts-vibeos-sansflex (>= ${source:Version}),
+            fonts-vibeos-selawik (>= ${source:Version}),
             fonts-inter-variable,
             fonts-pretendard,
             fonts-adwaita-sans,
@@ -488,6 +489,22 @@ Description: Google Sans Flex variable font, as Google releases it
  .
  "Google", "Google Sans" and "Google Sans Flex" are trademarks of Google LLC;
  this package is not affiliated with or endorsed by Google.
+
+Package: fonts-vibeos-selawik
+Architecture: all
+Multi-Arch: foreign
+Section: fonts
+Depends: ${misc:Depends},
+Description: Selawik, Microsoft's open sans-serif, as Microsoft releases it
+ Selawik 1.01 in its five weights (Light, Semilight, Regular, Semibold and
+ Bold), unmodified from its upstream release, for Latin text. It is
+ metric-compatible with Segoe UI: its letters take the room Segoe UI's
+ do, so text laid out for Segoe UI keeps its length. With it installed,
+ Settings offers it as a font in the languages it covers.
+ .
+ "Selawik" is a trademark of Microsoft Corporation and a Reserved Font Name
+ of its licence; this package is not affiliated with or endorsed by
+ Microsoft.
 
 Package: vibeos-calculator
 Architecture: any

@@ -153,6 +153,7 @@ fonts_conf = configuration_data()
 fonts_conf.set('ROBOTO', meson.current_source_dir() / '..' / '..' / 'libvibeos' / 'fonts')
 fonts_conf.set('MONO', meson.current_source_dir() / '..' / 'camera' / 'data' / 'fonts')
 fonts_conf.set('SANSFLEX', meson.current_source_dir() / '..' / '..' / 'fonts' / 'sansflex')
+fonts_conf.set('SELAWIK', meson.current_source_dir() / '..' / '..' / 'fonts' / 'selawik')
 fonts_conf.set('CACHE', meson.current_build_dir() / 'test-fonts-cache')
 # Debian's Inter (fonts-inter-variable) and Pretendard (fonts-pretendard) where the build machine has them: the test
 # checks them too

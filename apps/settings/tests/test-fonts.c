@@ -1,6 +1,7 @@
 /* Which fonts Settings offers in a language (ns-fonts.c), on a fontconfig of the test's own with the repository's
- * three fonts: VibeOS Roboto (Latin, Cyrillic, Vietnamese), Droid Sans Mono (Latin, Cyrillic) and Google Sans Flex as
- * fonts-vibeos-sansflex ships it (Latin, Vietnamese), none with Hebrew; and Debian's Inter and Pretendard where the
+ * four fonts: VibeOS Roboto (Latin, Cyrillic, Vietnamese), Droid Sans Mono (Latin, Cyrillic), Google Sans Flex as
+ * fonts-vibeos-sansflex ships it (Latin, Vietnamese) and Selawik as fonts-vibeos-selawik does (Latin), none with
+ * Hebrew; and Debian's Inter and Pretendard where the
  * build machine has them (TEST_INTER, TEST_PRETENDARD). Run by meson with FONTCONFIG_FILE naming the configuration it
  * writes. */
 #include "../src/ns-fonts.h"
@@ -26,6 +27,14 @@ test_covers (void)
   g_assert_false (ns_font_covers ("Google Sans Flex", "ru"));
   g_assert_false (ns_font_covers ("Google Sans Flex", "uk"));
   g_assert_false (ns_font_covers ("Google Sans Flex", "he"));
+  /* Selawik: the Latin languages, nothing else */
+  for (const char *const *l = latin; *l; l++)
+    g_assert_true (ns_font_covers ("Selawik", *l));
+  g_assert_false (ns_font_covers ("Selawik", "ru"));
+  g_assert_false (ns_font_covers ("Selawik", "uk"));
+  g_assert_false (ns_font_covers ("Selawik", "el"));
+  g_assert_false (ns_font_covers ("Selawik", "vi"));
+  g_assert_false (ns_font_covers ("Selawik", "he"));
   /* a family that is not installed has no letters; nor does fontconfig's substitute for it count */
   g_assert_false (ns_font_covers ("No Such Font", "en"));
   g_assert_false (ns_font_covers ("sans-serif", "en"));
@@ -116,8 +125,8 @@ joined (GPtrArray *choices)
 }
 
 /* Settings' own list: Google Sans Flex first, offered in a Latin language and not in Russian or Hebrew, then Inter and
- * Pretendard where they are here, in Russian too; of the image's other fonts, none is in this fontconfig, so none is
- * offered */
+ * Pretendard where they are here, in Russian too, and Selawik, in a Latin language only; of the image's other fonts,
+ * none is in this fontconfig, so none is offered */
 static void
 test_offered (void)
 {
@@ -138,6 +147,7 @@ test_offered (void)
       g_string_append (en_want, ", Pretendard");
       g_string_append_printf (ru_want, "%sPretendard", ru_want->len ? ", " : "");
     }
+  g_string_append (en_want, ", Selawik");
   g_assert_cmpstr (ns_fonts[0], ==, "Google Sans Flex");
   g_assert_cmpstr (en_s, ==, en_want->str);
   g_assert_cmpstr (ru_s, ==, ru_want->str);
