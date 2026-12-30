@@ -263,6 +263,9 @@ Description: VibeOS system helpers
     mobile country code, and where the country has several offsets, the zone
     of the offset the network sends (NITZ). A notification says when it
     changes; mobile data and Location are not needed;
+  * vibeos-charge-limit stops charging at 88 % and lets it go on from 83 %,
+    also while the phone sleeps: a battery kept full on the charger ages fast
+    and swells. It runs on every device, from boot;
   * input-boost raises the GPU's and the CPUs' clock floors while the screen
     is touched (with a finger or a pen) and while a camera or a recording
     runs. It is not enabled by default: the device's package enables it, with

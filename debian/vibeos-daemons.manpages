@@ -1,5 +1,6 @@
 debian/man/input-boost.8
 debian/man/vibeos-wakeup.8
+debian/man/vibeos-charge-limit.8
 debian/man/vibeos-datausage.8
 debian/man/vibeos-timezone.8
 debian/man/vibeos-theme.1
