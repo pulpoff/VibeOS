@@ -282,6 +282,12 @@ endif
 if gjs.found()
   test('tile-order', find_program('tests/tile-order.sh'), args: [meson.current_source_dir()], timeout: 60)
 endif
+# the switches that take a while (Wi-Fi, Bluetooth, Airplane mode, mobile data...): a tap shown at once, the
+# backend's states on the way coalesced, the last tap winning, a rollback on a refusal or a timeout, and nothing asked
+# of a backend for its own signals, against stand-ins on a clock of the test's own (tests/tile-switch.sh); needs gjs
+if gjs.found()
+  test('tile-switch', find_program('tests/tile-switch.sh'), args: [meson.current_source_dir()], timeout: 60)
+endif
 # what an NFC tag opens, and what it never does (tests/nfc-records.sh); needs gjs
 if gjs.found()
   test('nfc-records', find_program('tests/nfc-records.sh'), args: [meson.current_source_dir()], timeout: 60)

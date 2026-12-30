@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-shell\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-28 11:05+0100\n"
+"POT-Creation-Date: 2026-12-30 01:28+0100\n"
 "PO-Revision-Date: 2026-11-25 22:34+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: Polish\n"
@@ -586,6 +586,17 @@ msgstr "Blokada"
 msgid "Restart to recovery"
 msgstr "Tryb Recovery"
 
+# android: SystemUI quick_settings_bluetooth_secondary_label_transient
+#. TRANSLATORS: a quick settings tile's second line while it turns on (Wi-Fi, Bluetooth...)
+#: qs.js
+msgid "Turning on…"
+msgstr "Włączam…"
+
+#. TRANSLATORS: a quick settings tile's second line while it turns off (Wi-Fi, Bluetooth...)
+#: qs.js
+msgid "Turning off…"
+msgstr "Wyłączam…"
+
 # android: SystemUI quick_settings_wifi_label (several translations, short)
 #: qs.js
 msgid "Wi-Fi"
@@ -703,6 +714,22 @@ msgstr "Menu zasilania"
 #: qs.js tileedit.js
 msgid "Edit tiles"
 msgstr "Edytuj kafelki"
+
+#. TRANSLATORS: a toast, after a quick settings tile went back off: %s is the tile's name (Wi-Fi,
+#. Bluetooth, Mobile data, Airplane mode, Battery Saver, Flashlight). Where the name would have to change
+#. in the sentence, it may be "%s: ..."
+#: qs.js
+#, javascript-format
+msgid "%s couldn't turn on"
+msgstr "%s: nie udało się włączyć"
+
+#. TRANSLATORS: a toast, after a quick settings tile went back on: %s is the tile's name (Wi-Fi, Bluetooth,
+#. Mobile data, Airplane mode, Battery Saver, Flashlight). Where the name would have to change in the
+#. sentence, it may be "%s: ..."
+#: qs.js
+#, javascript-format
+msgid "%s couldn't turn off"
+msgstr "%s: nie udało się wyłączyć"
 
 #. TRANSLATORS: an amount of memory; %s is the number of gigabytes ("1.5")
 #: recents.js

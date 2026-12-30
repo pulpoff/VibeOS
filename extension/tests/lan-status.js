@@ -138,6 +138,7 @@ function newState() {
     st._client = client;
     st._cancellable = null;
     st._changed = () => {};
+    st.switches = st._makeSwitches();
     st._initEthernetSwitch();
     st._syncDevices();
     return st;
