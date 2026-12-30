@@ -9,6 +9,8 @@ add_project_arguments('-DGETTEXT_PACKAGE="libvibeos-1"',
 
 libm = meson.get_compiler('c').find_library('m')
 gtk4 = dependency('gtk4', version: '>= 4.14')
+# the connection to the desktop, for vibeos-display-lost.c
+wayland_deps = [dependency('gtk4-wayland'), dependency('wayland-client')]
 spongy_dep = dependency('spongy-1')
 spongy_gtk_dep = dependency('spongy-gtk-1')
 tonal_dep = dependency('tonal-1')
@@ -69,6 +71,7 @@ vibeos_headers = files(
 subdir('unifiedpush')
 vibeos_lib = shared_library('vibeos-1',
   'vibeos-style.c',
+  'vibeos-display-lost.c',
   'vibeos-business.c',
   'vibeos-space.c',
   'vibeos-baked.c',
@@ -111,7 +114,7 @@ vibeos_lib = shared_library('vibeos-1',
   vibeos_resources,
   c_args: ['-DVIBEOS_RELEASE="@0@"'.format(vibeos_release)],
   link_whole: vibeos_unified_push_lib,
-  dependencies: [gtk4, libm, spongy_dep, spongy_gtk_dep, tonal_dep, icu_dep],
+  dependencies: [gtk4, libm, spongy_dep, spongy_gtk_dep, tonal_dep, icu_dep, wayland_deps],
   version: '0.1.0',
   install: true)
 vibeos_dep = declare_dependency(link_with: vibeos_lib, include_directories: include_directories('.'),
