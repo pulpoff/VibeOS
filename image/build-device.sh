@@ -527,6 +527,14 @@ s10e)
 	install -m 755 "$T/s10e/s10e-airplane" "$P/usr/local/sbin/s10e-airplane"
 	install -m 644 "$T/s10e/s10e-airplane.service" "$P/etc/systemd/system/s10e-airplane.service"
 	log "airplane mode: s10e-airplane ($(sha256sum < "$T/s10e/s10e-airplane" | cut -c1-16)) switches the CP's radio with WwanEnabled <- s10e/exynos-cpd-airplane.diff"
+	# The time zone from the network (2026-12-30): exynos-cpd reads the network's time and zone (NITZ), MISC 0a:05 as
+	# Samsung's RIL does, and answers +CCLK? with it, so that ModemManager's Time interface has the network's zone
+	# (NetworkTimezone, GetNetworkTime) for vibeos-timezone, which sets the phone's from it as Android does. Without
+	# the network's time, unregistered or on another country's network, +CCLK? is a bare OK: the interface stays,
+	# with no zone (test/cpd-nitz-test.sh)
+	patch --no-backup-if-mismatch -s -p1 -d "$P" < "$T/s10e/exynos-cpd-nitz.diff" ||
+		{ echo "s10e/exynos-cpd-nitz.diff does not apply to the stage's exynos-cpd" >&2; exit 1; }
+	log "network time zone: exynos-cpd's +CCLK from the network's NITZ <- s10e/exynos-cpd-nitz.diff"
 	# A crash comes back to VibeOS (2026-12-19): a running VibeOS found S-Boot's recovery in the PMU's INFORM3 with
 	# nothing in Linux writing it, so a panic or a watchdog bite went to LineageOS recovery, whose kernel overwrote the
 	# ramoops record. s10e-inform puts U-Boot's normal-boot values back early at each boot and every five minutes,

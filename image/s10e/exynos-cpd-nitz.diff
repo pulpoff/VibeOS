@@ -1,0 +1,91 @@
+--- a/usr/local/sbin/exynos-cpd
++++ b/usr/local/sbin/exynos-cpd
+@@ -10,7 +10,7 @@
+ # Protocols are from the Android capture (kit/modem/private/rfsboot.*) and
+ # libsamsung-ipc: IPC frame = u16 len, u8 mseq, u8 aseq, u8 group, u8 index,
+ # u8 type, data; RFS frame = u32 len, u8 index, u8 id, data.
+-import argparse, errno, hashlib, os, re, select, struct, subprocess, sys, time
++import argparse, calendar, errno, hashlib, os, re, select, struct, subprocess, sys, time
+ 
+ GROUP = {1: 'PWR', 2: 'CALL', 4: 'SMS', 5: 'SEC', 6: 'PB', 7: 'DISP', 8: 'NET', 9: 'SND',
+          0xa: 'MISC', 0xb: 'SVC', 0xc: 'SS', 0xd: 'GPRS', 0xe: 'SAT', 0xf: 'CFG',
+@@ -386,6 +386,7 @@
+         self.cfun = 1                   # +CFUN the CP took last: 1 radio on (POWER_ON's normal), 0 or 4 radio off
+         self.cp_pwr = None              # the CP's own PWR 01:07 word: 0x01 low power, 0x02 normal
+         self.radio_wait = None          # a PWR_PHONE_STATE on its way: [the word the CP is to answer with, callbacks]
++        self.nitz = None                # the network's time (MISC 0a:05): (UTC, boot clock then, tz, DST, MCC)
+ 
+     # --- output
+     def out(self, txt):
+@@ -564,6 +565,8 @@
+             st['imsi'] = d[1:1 + d[0]].decode(errors='replace').strip('\0')
+         elif (g, i) == (0x0a, 0x03) and len(d) > 2 and d[0] == 0x01:
+             st['imei'] = d[2:2 + d[1]].split(b'\0')[0].decode(errors='replace')[:15]
++        elif (g, i) == (0x0a, 0x05) and len(d) >= 10:
++            self.nitz_rx(d)
+         elif (g, i) == (0x04, 0x0a) and t == GET and d:
+             st['smsc'] = d[:1 + d[0]]       # length-prefixed SCA, zero-padded to 12
+         elif (g, i) == (0x02, 0x02):
+@@ -595,6 +598,45 @@
+                 self.ring_until = 0
+                 self.audio_off()
+ 
++    # --- the network's time (NITZ). The CP sends MISC 0a:05 as the network gives it, at the registration and when it
++    # changes, in libsamsung-ipc's ipc_misc_time_info layout (as Samsung's RIL reads it): tz_valid, daylight_valid,
++    # year (from 2000), month, day, hour, minute, second (UTC), tz (signed, quarter-hours from UTC, daylight saving
++    # time included), dl (daylight saving time, hours), dv, then the network's PLMN ("26202#"; the S10's CP has one
++    # byte more before it). +CCLK? answers with it: ModemManager's Time interface (NetworkTimezone, GetNetworkTime)
++    # and so vibeos-timezone, which sets the zone from it
++    def nitz_rx(self, d):
++        if not d[0]:
++            return
++        yy, mo, dd, hh, mi, ss = d[2:8]
++        tz = struct.unpack_from('b', d, 8)[0]
++        if not (1 <= mo <= 12 and 1 <= dd <= 31 and hh < 24 and mi < 60 and ss < 62 and -64 <= tz <= 64):
++            log('network time: not a time (%d bytes)' % len(d))
++            return
++        utc = calendar.timegm((2000 + yy, mo, dd, hh, mi, ss, 0, 0, 0))
++        m = re.search(rb'\d{5,6}', d[10:])
++        mcc = m.group(0)[:3].decode() if m else ''
++        dst = d[9] if d[1] else None
++        self.nitz = (utc, time.clock_gettime(time.CLOCK_BOOTTIME), tz, dst, mcc)
++        log('network time: UTC%s%02d:%02d%s from %s' % ('-' if tz < 0 else '+', abs(tz) // 4, abs(tz) % 4 * 15,
++                                                       '' if dst is None else ', daylight saving time %d h' % dst,
++                                                       m.group(0).decode() if m else 'a network with no code'))
++
++    def nitz_now(self):
++        """the network's local time for +CCLK? ("yy/MM/dd,hh:mm:ss+zz", zz in quarter-hours), or None: no time from
++        the network, no registration, or a network of another country than the one that sent it (ModemManager reads
++        no zone from an answer without the time: a time with no zone would be UTC's)"""
++        if not self.nitz:
++            return None
++        utc, then, tz, dst, mcc = self.nitz
++        st = self.st
++        if self.stat_at(st['cs'][0]) not in (1, 5) and self.stat_at(st['ps'][0]) not in (1, 5):
++            return None
++        if mcc and st['plmn'][:3] and mcc != st['plmn'][:3]:
++            return None
++        t = time.gmtime(utc + int(time.clock_gettime(time.CLOCK_BOOTTIME) - then) + tz * 900)
++        return '%02d/%02d/%02d,%02d:%02d:%02d%s%02d' % (t.tm_year % 100, t.tm_mon, t.tm_mday, t.tm_hour, t.tm_min,
++                                                       t.tm_sec, '-' if tz < 0 else '+', abs(tz))
++
+     def hold_call(self):
+         # awake for as long as a call rings or is up, as Android's in-call screen keeps it
+         self.call_lock_at = time.time()
+@@ -806,6 +848,16 @@
+         elif name == '+CHUP':
+             self.hangup()
+             return False
++        elif name == '+CCLK':
++            # the network's time and zone, else only OK: ModemManager's Time interface is there either way (its check
++            # wants an OK), and it reads no zone from an answer without +CCLK (rather than UTC's from the AP's clock)
++            if q:
++                t = self.nitz_now()
++                if t:
++                    info('+CCLK: "%s"' % t)
++            elif not test:
++                self.final(False, 3)        # the clock is not set from here: NTP sets the AP's
++                return False
+         elif name in ('+CLIP', '+COLP', '+CCWA', '+CRC', '+CSSN', '+CNMI', '+CSMS',
+                       '+CGEREP', '+CMER', '+CTZR', '+CTZU', '+CLIR'):
+             if q or test:
