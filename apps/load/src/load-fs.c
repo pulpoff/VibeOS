@@ -75,12 +75,42 @@ load_fs_free (LoadFs *fs)
   g_free (fs);
 }
 
+/* under a fixture's root (LOAD_ROOT), the space is the fixture's own, from its .load-usage: a line a file system,
+ * "DIRECTORY TOTAL FREE AVAILABLE", the directory as mountinfo writes it and the sizes in bytes. (statvfs there would
+ * give the space of the disk the fixture is on.) */
+static gboolean
+fixture_usage (const char *directory, guint64 *total, guint64 *free_, guint64 *available)
+{
+  g_autofree char *text = load_read ("/.load-usage");
+  g_auto(GStrv) lines = g_strsplit (text ? text : "", "\n", -1);
+
+  for (char **line = lines; *line; line++)
+    {
+      g_auto(GStrv) f = g_strsplit (*line, " ", -1);
+      g_autofree char *name = NULL;
+
+      if (g_strv_length (f) != 4)
+        continue;
+      name = load_mount_unescape (f[0]);
+      if (strcmp (name, directory))
+        continue;
+      *total = g_ascii_strtoull (f[1], NULL, 10);
+      *free_ = g_ascii_strtoull (f[2], NULL, 10);
+      *available = g_ascii_strtoull (f[3], NULL, 10);
+      return TRUE;
+    }
+  return FALSE;
+}
+
 static gboolean
 statvfs_usage (const char *directory, guint64 *total, guint64 *free_, guint64 *available, gpointer data)
 {
-  g_autofree char *path = load_path (directory);
+  g_autofree char *path = NULL;
   struct statvfs st;
 
+  if (strcmp (load_root_get (), "/"))
+    return fixture_usage (directory, total, free_, available);
+  path = load_path (directory);
   if (statvfs (path, &st) != 0)
     return FALSE;
   *total = (guint64) st.f_blocks * st.f_frsize;

@@ -64,7 +64,11 @@ SIGKILL, SIGSTOP or SIGCONT, sets only nice values from \-20 to 19, and refuses 
 .B LOAD_ROOT
 a directory read in place of
 .IR / ,
-for the tests: its processes are a fixture's, so Load acts on none of them.
+for the tests: its processes are a fixture's, so Load acts on none of them, and its file systems' space is that its
+.I .load-usage
+lists, a line each: the directory as
+.I /proc/self/mountinfo
+writes it, the size, the free space and the space available, in bytes.
 .SH FILES
 .TP
 .I ~/.config/vibeos-load/settings.ini

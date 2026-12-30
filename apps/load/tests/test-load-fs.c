@@ -2,6 +2,7 @@
 #include "load-fs.h"
 #include "load-sys.h"
 
+#include <glib/gstdio.h>
 #include <string.h>
 
 #define GB (1000ull * 1000 * 1000)
@@ -109,6 +110,47 @@ test_parts (void)
   g_assert_cmpint (load_fs_kind ("overlay", "overlay", "/"), ==, LOAD_FS_OTHER);
 }
 
+/* under a fixture's root, no usage function: the space from the fixture's .load-usage (statvfs would measure the disk
+ * the fixture is on), a directory with mountinfo's escapes; one it does not list is left out */
+static void
+test_fixture_usage (void)
+{
+  g_autofree char *tmp = g_dir_make_tmp ("load-fs-XXXXXX", NULL);
+  g_autofree char *proc = g_build_filename (tmp, "proc", NULL);
+  g_autofree char *self = g_build_filename (proc, "self", NULL);
+  g_autofree char *mountinfo = g_build_filename (self, "mountinfo", NULL);
+  g_autofree char *usage_file = g_build_filename (tmp, ".load-usage", NULL);
+  g_autoptr(GPtrArray) list = NULL;
+  LoadFs *fs;
+
+  g_assert_cmpint (g_mkdir_with_parents (self, 0700), ==, 0);
+  g_assert_true (g_file_set_contents (mountinfo,
+                                      "29 1 179:30 / / rw,relatime shared:1 - ext4 /dev/mmcblk0p30 rw\n"
+                                      "40 29 179:97 / /media/user/My\\040Card rw shared:20 - exfat /dev/mmcblk1p1 rw\n"
+                                      "41 29 179:31 / /cache rw shared:21 - ext4 /dev/mmcblk0p31 rw\n", -1, NULL));
+  g_assert_true (g_file_set_contents (usage_file,
+                                      "/ 64000000000 16000000000 12000000000\n"
+                                      "/media/user/My\\040Card 128000000000 96000000000 96000000000\n", -1, NULL));
+  load_root_set (tmp);
+  list = load_fs_list (FALSE, NULL, NULL);
+  g_assert_cmpuint (list->len, ==, 2);
+  fs = list->pdata[0];
+  g_assert_cmpstr (fs->directory, ==, "/");
+  g_assert_cmpuint (fs->total, ==, 64 * GB);
+  g_assert_cmpuint (fs->used, ==, 48 * GB);
+  g_assert_cmpint (fs->percent, ==, 80);
+  fs = list->pdata[1];
+  g_assert_cmpstr (fs->directory, ==, "/media/user/My Card");
+  g_assert_cmpuint (fs->available, ==, 96 * GB);
+  g_assert_cmpint (fs->percent, ==, 25);
+  load_root_set (NULL);
+  g_remove (usage_file);
+  g_remove (mountinfo);
+  g_rmdir (self);
+  g_rmdir (proc);
+  g_rmdir (tmp);
+}
+
 /* this system's own, through statvfs: the root has a size */
 static void
 test_live (void)
@@ -140,6 +182,7 @@ main (int argc, char **argv)
   g_test_add_func ("/load-fs/list", test_list);
   g_test_add_func ("/load-fs/all", test_all);
   g_test_add_func ("/load-fs/parts", test_parts);
+  g_test_add_func ("/load-fs/fixture-usage", test_fixture_usage);
   g_test_add_func ("/load-fs/live", test_live);
   return g_test_run ();
 }
