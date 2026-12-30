@@ -436,6 +436,9 @@ ns_page_extra_fonts (GtkWidget *row, gpointer data)
   g = ns_group (c, NULL);
   ns_row_button (g, _("Install downloaded font"), FALSE, install_clicked, e);
   e->status = ns_note (c, "");
+  /* a downloaded file's name, which it shows, may have no space or hyphen to break at
+   * ("SpaceQuestFontCopy2.zip"): broken anywhere then, so that it never makes the page wider than the phone */
+  gtk_label_set_wrap_mode (GTK_LABEL (e->status), PANGO_WRAP_WORD_CHAR);
   gtk_widget_set_visible (e->status, FALSE);
   /* TRANSLATORS: before a link to alefalefalef.co.il, a site whose free Hebrew fonts each user downloads there */
   more = g_markup_printf_escaped ("%s <a href=\"%s\">alefalefalef.co.il</a>", _("More Hebrew fonts:"), ALEF_URL);
