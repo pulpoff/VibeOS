@@ -1506,13 +1506,21 @@ starlte)
 	# Divider", which it takes only during a call, so no sudo rule
 	install -D -m 755 "$S9/exynos-callaudio-mask" "$P/usr/local/sbin/exynos-callaudio-mask"
 	install -D -m 755 "$S9/s9-call-pitch" "$P/usr/local/sbin/s9-call-pitch"
+	# Calliope boots once per power-up of the AUD block: with aud_power_cycle (on from 0.3.1+3, owner 12-30), its stop
+	# at a call's end powers the block off and on, so that every call boots it again. In /usr/lib/modprobe.d, so that
+	# a file of the same name in /etc/modprobe.d takes its place (the file says how: off, or the cycle with Calliope
+	# in WFI)
+	install -D -m 644 "$S9/60-starlte-abox.conf" "$P/usr/lib/modprobe.d/60-starlte-abox.conf"
+	grep -qx 'options snd_soc_exynos9810_abox aud_power_cycle=1' "$S9/60-starlte-abox.conf" ||
+		{ echo "starlte: 60-starlte-abox.conf does not turn aud_power_cycle on" >&2; exit 1; }
+	# the A-Box module must have what these files use: PCM 2 (abox-call-rec), the two controls and both parameters;
+	# without, calls at p2 would have no sound
 	k=$(find "$P/usr/lib/modules/$KVER" -name 'snd-soc-exynos9810-abox.ko*' | head -n 1)
 	case $k in *.zst) z="zstd -dcq" ;; *.xz) z="xz -dc" ;; *) z=cat ;; esac
-	if $z "$k" 2>/dev/null | grep -q -a 'abox-call-rec'; then
-		log "call audio starlte: p2, Call Record and voice masking (exynos-callaudio-mask $(sha256sum < "$S9/exynos-callaudio-mask" | cut -c1-16))"
-	else
-		log "call audio starlte: $KVER's A-Box has no Call Record: calls with the voice firmware only, no sound"
-	fi
+	for s in abox-call-rec 'Call Active' 'Call Mic Clock Divider' 'parm=aud_power_cycle:' 'parm=aud_cycle_wfi:'; do
+		$z "$k" 2>/dev/null | grep -q -a -F "$s" || { echo "starlte: $KVER's A-Box module has no $s" >&2; exit 1; }
+	done
+	log "call audio starlte: p2, Call Record, voice masking (exynos-callaudio-mask $(sha256sum < "$S9/exynos-callaudio-mask" | cut -c1-16)), aud_power_cycle on"
 	# the cameras' tuning (libcamera's soft ISP; CC0-1.0)
 	for f in s5k2l3.yaml s5k3h1.yaml; do install -D -m 644 "$S9/libcamera/$f" "$P/usr/share/libcamera/ipa/simple/$f"; done
 	# the GPU (Mali-G72, panfrost: AFBC off), the video decoder's untried codecs to software, memory, core files,
