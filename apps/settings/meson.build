@@ -150,7 +150,6 @@ test('apn-nm', find_program('sh'),
                                                 dependencies: [gio, libnm]), standin],
      timeout: 600)
 fonts_conf = configuration_data()
-fonts_conf.set('ROBOTO', meson.current_source_dir() / '..' / '..' / 'libvibeos' / 'fonts')
 fonts_conf.set('MONO', meson.current_source_dir() / '..' / 'camera' / 'data' / 'fonts')
 fonts_conf.set('SANSFLEX', meson.current_source_dir() / '..' / '..' / 'fonts' / 'sansflex')
 fonts_conf.set('ROBOTOFLEX', meson.current_source_dir() / '..' / '..' / 'fonts' / 'robotoflex')

@@ -15,8 +15,8 @@ import {drawnRect, navBarParts, stripDividers, stripSlots} from './geometry.js';
 import {paintKeyIcon} from './icons.js';
 
 const FAMILY = 'VibeOS Roboto';
-// Roboto's vertical metrics, per px of the size: the ascent and descent its lines are set with, and the top of its
-// glyphs' bounding box
+// Roboto's vertical metrics, per px of the size: the ascent and descent its lines are set with (Roboto Flex's, the
+// apps' VibeOS Roboto now, are the same), and the top of Roboto 3's glyphs' bounding box, where the hints sit
 const ASCENT = 1900 / 2048;
 const DESCENT = 500 / 2048;
 const BOX_TOP = 2163 / 2048;
@@ -41,15 +41,25 @@ const trunc = Math.trunc;
 
 let context = null;
 const texts = new Map();
+// the monitor's screen pixels to a dp (setDensity): the text's optical size is its size in dp
+let density = 1;
+
+// The keyboard's screen pixels to a dp, before its text is measured or drawn. Its text is set in screen pixels, which
+// fontconfig would take for the optical size: Roboto Flex's cut for display sizes, too fine and tight for keys
+export function setDensity(d) {
+    density = d > 0 ? d : 1;
+}
 
 // A laid-out line of text: its advance width, its ink's top and height, its baseline from the layout's top
 function text(str, size, bold) {
-    const key = `${bold ? 'b' : 'r'}${size}\u0000${str}`;
+    const opsz = (size / density).toFixed(1);
+    const key = `${bold ? 'b' : 'r'}${size}/${opsz}\u0000${str}`;
     let t = texts.get(key);
     if (!t) {
         context ??= PangoCairo.FontMap.get_default().create_context();
         const layout = Pango.Layout.new(context);
-        layout.set_font_description(Pango.FontDescription.from_string(`${FAMILY}${bold ? ' Bold' : ''} ${size}px`));
+        layout.set_font_description(
+            Pango.FontDescription.from_string(`${FAMILY}${bold ? ' Bold' : ''} ${size}px @opsz=${opsz}`));
         layout.set_text(str, -1);
         const [ink, logical] = layout.get_extents();
         t = {

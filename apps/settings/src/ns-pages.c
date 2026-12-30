@@ -1658,7 +1658,8 @@ accent_picker (GSettings *theme)
  * VibeOS apps follow vibeos.Interface font at once (libvibeos, extension/theme.js); GNOME's own apps follow
  * org.gnome.desktop.interface font-name, set with it. */
 
-/* a label in `family`'s face, NULL for the system's (the apps' VibeOS Roboto), over the stylesheet's family */
+/* a label in `family`'s face, NULL for the system's (the apps' VibeOS Roboto: Roboto Flex), over the stylesheet's
+ * family */
 static GtkWidget *
 font_label (const char *text, const char *family, const char *css_class)
 {

@@ -1,12 +1,10 @@
 /* Which fonts Settings offers in a language (ns-fonts.c), on a fontconfig of the test's own with the repository's
- * ten fonts: VibeOS Roboto (Latin, Cyrillic, Vietnamese), Droid Sans Mono (Latin, Cyrillic), Google Sans Flex as
- * fonts-vibeos-sansflex ships it (Latin, Vietnamese), Roboto Flex as fonts-vibeos-robotoflex does (Latin, Greek,
- * Cyrillic, Vietnamese), Selawik as fonts-vibeos-selawik does (Latin), Exo 2 (Latin,
- * Cyrillic, Vietnamese), Orbitron (Latin but Polish) and Audiowide (Latin) as fonts-vibeos-display does, none with
- * Hebrew, and Noto Sans Hebrew and Heebo (Hebrew, Latin) as fonts-vibeos-noto-hebrew and fonts-vibeos-heebo do; and
- * Debian's Inter and Pretendard where the
- * build machine has them (TEST_INTER, TEST_PRETENDARD). Run by meson with FONTCONFIG_FILE naming the configuration it
- * writes. */
+ * nine fonts: Droid Sans Mono (Latin, Cyrillic), Google Sans Flex as fonts-vibeos-sansflex ships it (Latin,
+ * Vietnamese), Roboto Flex as fonts-vibeos-robotoflex does (Latin, Greek, Cyrillic, Vietnamese), Selawik as
+ * fonts-vibeos-selawik does (Latin), Exo 2 (Latin, Cyrillic, Vietnamese), Orbitron (Latin but Polish) and Audiowide
+ * (Latin) as fonts-vibeos-display does, none with Hebrew, and Noto Sans Hebrew and Heebo (Hebrew, Latin) as
+ * fonts-vibeos-noto-hebrew and fonts-vibeos-heebo do; and Debian's Inter and Pretendard where the build machine has
+ * them (TEST_INTER, TEST_PRETENDARD). Run by meson with FONTCONFIG_FILE naming the configuration it writes. */
 #include "../src/ns-fonts.h"
 
 #include <fontconfig/fontconfig.h>
@@ -14,13 +12,13 @@
 static void
 test_covers (void)
 {
-  g_assert_true (ns_font_covers ("VibeOS Roboto", "en"));
-  g_assert_true (ns_font_covers ("VibeOS Roboto", "ru"));
-  g_assert_true (ns_font_covers ("VibeOS Roboto", "uk"));
-  g_assert_true (ns_font_covers ("VibeOS Roboto", "pl"));
-  g_assert_false (ns_font_covers ("VibeOS Roboto", "he"));
+  g_assert_true (ns_font_covers ("Roboto Flex", "en"));
+  g_assert_true (ns_font_covers ("Roboto Flex", "ru"));
+  g_assert_true (ns_font_covers ("Roboto Flex", "uk"));
+  g_assert_true (ns_font_covers ("Roboto Flex", "pl"));
+  g_assert_false (ns_font_covers ("Roboto Flex", "he"));
   /* a language with its territory, as gettext names it */
-  g_assert_true (ns_font_covers ("VibeOS Roboto", "pt_BR"));
+  g_assert_true (ns_font_covers ("Roboto Flex", "pt_BR"));
   g_assert_true (ns_font_covers ("Droid Sans Mono", "de"));
   g_assert_false (ns_font_covers ("Droid Sans Mono", "vi"));
   /* Google Sans Flex: every language Settings is in with a Latin alphabet, none of the others */
@@ -82,8 +80,7 @@ test_covers (void)
 static void
 assert_choices (const char *lang, const char *expected)
 {
-  static const char *const families[] = { "Droid Sans Mono", "No Such Font", "Google Sans Flex", "VibeOS Roboto",
-                                           NULL };
+  static const char *const families[] = { "Droid Sans Mono", "No Such Font", "Google Sans Flex", "Roboto Flex", NULL };
   g_autoptr (GPtrArray) choices = ns_font_choices (families, lang);
   g_autoptr (GString) got = g_string_new (NULL);
 
@@ -96,9 +93,9 @@ assert_choices (const char *lang, const char *expected)
 static void
 test_choices (void)
 {
-  assert_choices ("en", "Droid Sans Mono, Google Sans Flex, VibeOS Roboto");
-  assert_choices ("ru", "Droid Sans Mono, VibeOS Roboto");
-  assert_choices ("vi", "Google Sans Flex, VibeOS Roboto");
+  assert_choices ("en", "Droid Sans Mono, Google Sans Flex, Roboto Flex");
+  assert_choices ("ru", "Droid Sans Mono, Roboto Flex");
+  assert_choices ("vi", "Google Sans Flex, Roboto Flex");
   assert_choices ("he", "");
 }
 

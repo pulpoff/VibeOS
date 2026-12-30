@@ -1,6 +1,6 @@
-/* VibeosFitLabel's scale without a display, on real text in VibeOS's own font (the one in libvibeos/fonts, so the
- * build machine's fonts play no part): words that fit are not shrunk, a word a little too wide is shrunk just enough
- * and one far too wide only down to the smallest scale, and text with too many lines is shrunk until it has few
+/* VibeosFitLabel's scale without a display, on real text in the apps' font, Roboto Flex (the one in fonts/robotoflex,
+ * so the build machine's fonts play no part): words that fit are not shrunk, a word a little too wide is shrunk just
+ * enough and one far too wide only down to the smallest scale, and text with too many lines is shrunk until it has few
  * enough, the largest scale that does it. Soft hyphens play no part in the scale. */
 #include <fontconfig/fontconfig.h>
 #include <math.h>
@@ -21,7 +21,7 @@ static PangoLayout *
 layout_new (const char *text)
 {
   PangoLayout *layout = pango_layout_new (context);
-  PangoFontDescription *font = pango_font_description_from_string ("VibeOS Roboto 16px");
+  PangoFontDescription *font = pango_font_description_from_string ("Roboto Flex 16px");
 
   pango_layout_set_font_description (layout, font);
   pango_font_description_free (font);

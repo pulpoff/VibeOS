@@ -1,9 +1,12 @@
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-<!-- test-labels: the repository's VibeOS Roboto, and DejaVu for Hebrew's letters where the system has it (the phone
-     falls back to it as well) -->
+<!-- test-labels: the repository's VibeOS Roboto, Roboto Flex and Roboto 3 behind it, and Noto Sans Hebrew for
+     Hebrew's letters, as the phone's 56-vibeos-roboto.conf has them, and DejaVu behind them where the system has it -->
 <fontconfig>
+  <dir>@ROBOTOFLEX@</dir>
   <dir>@ROBOTO@</dir>
+  <dir>@NOTO_HEBREW@</dir>
   <dir>@DEJAVU@</dir>
+  <include>@ROBOTO_CONF@</include>
   <cachedir>@CACHE@</cachedir>
 </fontconfig>

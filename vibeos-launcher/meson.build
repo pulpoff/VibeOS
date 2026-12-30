@@ -115,9 +115,13 @@ test('pieces', executable('test-pieces', 'tests/test-pieces.c', 'src/pieces.c',
                           dependencies: [dependency('glib-2.0'), libm]))
 
 # the text in the font picked in Settings, and the glyph atlas emptied for a new font: on the repository's VibeOS Roboto
-# and Droid Sans Mono alone, with a renderer of the test's own
+# (Roboto Flex, then Roboto 3, as 56-vibeos-roboto.conf has them) and Droid Sans Mono alone, with a renderer of the
+# test's own
+roboto_conf = meson.current_source_dir() / '..' / 'libvibeos' / 'fonts' / '56-vibeos-roboto.conf'
 text_fonts = configuration_data()
 text_fonts.set('ROBOTO', meson.current_source_dir() / '..' / 'libvibeos' / 'fonts')
+text_fonts.set('ROBOTOFLEX', meson.current_source_dir() / '..' / 'fonts' / 'robotoflex')
+text_fonts.set('ROBOTO_CONF', roboto_conf)
 text_fonts.set('MONO', meson.current_source_dir() / '..' / 'apps' / 'camera' / 'data' / 'fonts')
 text_fonts.set('CACHE', meson.current_build_dir() / 'test-text-cache')
 test('text', executable('test-text', 'tests/test-text.c', 'src/text.c',
@@ -150,6 +154,9 @@ test('replaced', executable('test-replaced', 'tests/test-replaced.c', 'src/model
 # languages on one or two lines without "…"
 labels_fonts = configuration_data()
 labels_fonts.set('ROBOTO', meson.current_source_dir() / '..' / 'libvibeos' / 'fonts')
+labels_fonts.set('ROBOTOFLEX', meson.current_source_dir() / '..' / 'fonts' / 'robotoflex')
+labels_fonts.set('NOTO_HEBREW', meson.current_source_dir() / '..' / 'fonts' / 'noto-hebrew')
+labels_fonts.set('ROBOTO_CONF', roboto_conf)
 labels_fonts.set('DEJAVU', '/usr/share/fonts/truetype/dejavu')
 labels_fonts.set('CACHE', meson.current_build_dir() / 'test-labels-cache')
 test('labels', executable('test-labels', 'tests/test-labels.c', 'src/labels.c', 'src/text.c',

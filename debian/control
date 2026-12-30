@@ -467,17 +467,22 @@ Package: fonts-vibeos-roboto
 Architecture: all
 Multi-Arch: foreign
 Section: fonts
-Depends: ${misc:Depends},
-Description: Roboto variable font as Android ships it, for the VibeOS apps
- Roboto 3 as a variable font (weight 100-900, width 75-100), as Android
- ships it, under the family name "VibeOS Roboto" so that a static Roboto
- installed on the system never stands in for it. libvibeos draws the VibeOS
- apps' text with it.
+Depends: fonts-vibeos-robotoflex (= ${source:Version}),
+         ${misc:Depends},
+Description: VibeOS Roboto, the VibeOS apps' font family: Roboto Flex and Roboto 3
+ "VibeOS Roboto" is the family libvibeos and the launcher draw the VibeOS
+ apps' text in, a name of VibeOS's own so that a static Roboto installed
+ on the system never stands in for it. Its fontconfig rules make it Roboto
+ Flex (fonts-vibeos-robotoflex), then Roboto 3 as Android ships it, a
+ variable font (weight 100-900, width 75-100) under that family name, for
+ the letters and signs Roboto Flex lacks: African Latin, polytonic Greek,
+ phonetic letters, fractions, super- and subscripts, mathematical signs.
  .
- It also comes before DejaVu Sans wherever text falls back to sans-serif,
- so that Cyrillic and Greek, which the user's font may lack, look the same
- in the shell, every app and web pages as in the launcher; Noto Sans
- Hebrew (fonts-vibeos-noto-hebrew) comes next, for Hebrew.
+ They also put VibeOS Roboto before DejaVu Sans wherever text falls back
+ to sans-serif, so that Cyrillic and Greek, which the user's font may
+ lack, look the same in the shell, every app and web pages as in the
+ launcher; Noto Sans Hebrew (fonts-vibeos-noto-hebrew) comes next, for
+ Hebrew.
 
 Package: fonts-vibeos-sansflex
 Architecture: all
@@ -504,8 +509,9 @@ Description: Roboto Flex variable font, as Google releases it
  Roboto Flex 3.200, Google's variable Roboto (weight 100-1000, width
  25-151, optical size 8-144, grade, slant and the parametric axes),
  unmodified from its upstream release, for Latin, Greek, Cyrillic and
- Vietnamese text. With it installed, Settings offers it as a font in the
- languages it covers, for the shell and the apps alike.
+ Vietnamese text: the VibeOS apps' font, as "VibeOS Roboto"
+ (fonts-vibeos-roboto). Settings also offers it as a font in the
+ languages it covers, which sets the shell's text in it too.
  .
  "Roboto" is a trademark of Google LLC; this package is not affiliated
  with or endorsed by Google.
