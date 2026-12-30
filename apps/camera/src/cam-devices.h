@@ -1,7 +1,8 @@
 /* cam-devices: the phone's cameras, as libcamera reports them, and the flash LED.
  *
  * The cameras come from libcamera's own GStreamer device provider ("libcameraprovider"), which gives each camera's
- * id (libcamerasrc's camera-name), its properties (Location, Rotation, PixelArraySize, Model) and its stream formats.
+ * id (libcamerasrc's camera-name), its properties (Location, Rotation, PixelArraySize or, from libcamera 0.8 on,
+ * PixelArrayArea, and Model) and its stream formats.
  * Nothing here knows a phone: front and back are properties::Location, the rotation is properties::Rotation, the
  * sizes are what libcamera lists. A wrong value there is the kernel's (the sensor's devicetree "orientation" and
  * "rotation") to fix, not the app's.
@@ -29,7 +30,7 @@ typedef struct {
   CamFacing  facing;            /* properties::Location */
   int        orientation;       /* clockwise degrees that turn a frame upright on the phone held upright,
                                  * from properties::Rotation (anticlockwise) */
-  int        pixels_w, pixels_h;/* properties::PixelArraySize, 0 if not reported */
+  int        pixels_w, pixels_h;/* properties::PixelArraySize (PixelArrayArea's in 0.8), 0 if not reported */
   GstCaps   *caps;              /* the stream formats */
   gboolean   flash;             /* a flash LED to light for it (back-facing, and the phone has one) */
   double     zoom_ratio;        /* its place on the facing's zoom axis, the main camera being 1; 0: not placed, so
@@ -39,6 +40,9 @@ typedef struct {
 /* All cameras libcamera reports, in its order (CamCamera *, owned by the array). Never NULL; empty if none. It
  * waits on libcamera, which opens the camera devices: never on the main loop (cam-startup.h). */
 GPtrArray *cam_devices_enumerate   (void);
+/* Fills @camera's model, facing, orientation and pixels from a device's "camera-properties" (NULL: the defaults), as
+ * libcamera 0.7 and 0.8 each write them. cam_devices_enumerate does it; the tests give it the text of both. */
+void       cam_camera_read_props   (CamCamera *camera, const GstStructure *props);
 /* The main camera for the facing: the one with the largest pixel array; NULL if none faces so */
 CamCamera *cam_devices_main_for    (GPtrArray *cameras, CamFacing facing);
 /* Gives each camera its zoom_ratio: the facing's main one 1, the others by their sensor (the table), else 0.

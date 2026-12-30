@@ -25,18 +25,58 @@ prop_int (const GstStructure *props, const char *name, int fallback)
   return props && gst_structure_get_int (props, name, &value) ? value : fallback;
 }
 
+/* The sensor's pixels, 0 if not reported: libcamera up to 0.7 gives PixelArraySize, a Size (width, height), and 0.8
+ * PixelArrayArea, a Rectangle (x, y, width, height), each as a GstValueArray of ints. */
 static void
-prop_size (const GstStructure *props, const char *name, int *w, int *h)
+prop_pixels (const GstStructure *props, int *w, int *h)
 {
-  const GValue *value = props ? gst_structure_get_value (props, name) : NULL;
+  static const struct {
+    const char *name;
+    guint       ints;
+  } ARRAYS[] = {
+    { "api.libcamera.PixelArraySize", 2 },
+    { "api.libcamera.PixelArrayArea", 4 },
+  };
 
   *w = *h = 0;
-  /* an array of two ints (libcamera's Size), as GstValueArray */
-  if (value && GST_VALUE_HOLDS_ARRAY (value) && gst_value_array_get_size (value) == 2)
+  for (guint i = 0; props && i < G_N_ELEMENTS (ARRAYS); i++)
     {
-      *w = g_value_get_int (gst_value_array_get_value (value, 0));
-      *h = g_value_get_int (gst_value_array_get_value (value, 1));
+      const GValue *value = gst_structure_get_value (props, ARRAYS[i].name);
+      guint n = ARRAYS[i].ints;
+
+      if (!value || !GST_VALUE_HOLDS_ARRAY (value) || gst_value_array_get_size (value) != n)
+        continue;
+      *w = g_value_get_int (gst_value_array_get_value (value, n - 2));
+      *h = g_value_get_int (gst_value_array_get_value (value, n - 1));
+      return;
     }
+}
+
+/* Where the camera looks. libcamera up to 0.7 names an enumerated value in full, "CameraLocationFront"; 0.8 without
+ * the property's own name, "Front". Back when it says nothing. */
+static CamFacing
+prop_facing (const GstStructure *props)
+{
+  const char *location = props ? gst_structure_get_string (props, "api.libcamera.Location") : NULL;
+
+  if (location && g_str_has_prefix (location, "CameraLocation"))
+    location += strlen ("CameraLocation");
+  return !g_strcmp0 (location, "Front") ? CAM_FACING_FRONT
+       : !g_strcmp0 (location, "External") ? CAM_FACING_EXTERNAL : CAM_FACING_BACK;
+}
+
+void
+cam_camera_read_props (CamCamera *camera, const GstStructure *props)
+{
+  int rotation = prop_int (props, "api.libcamera.Rotation", 0);
+
+  g_free (camera->model);
+  camera->model = g_strdup (props ? gst_structure_get_string (props, "api.libcamera.Model") : NULL);
+  camera->facing = prop_facing (props);
+  /* libcamera counts its Rotation anticlockwise; the orientation kept here is the clockwise turn that makes
+   * the frame upright (as libcamera's own Android HAL converts it: orientation_ = (360 - rotation) % 360) */
+  camera->orientation = ((360 - rotation) % 360 + 360) % 360;
+  prop_pixels (props, &camera->pixels_w, &camera->pixels_h);
 }
 
 /* VIBEOS_CAMERA_TEST_SOURCE (cam-pipeline.c): a back camera turned 90° and a front one turned 270°, as on most phones,
@@ -102,22 +142,11 @@ cam_devices_enumerate (void)
       GstDevice *device = l->data;
       g_autoptr(GstStructure) props = gst_device_get_properties (device);
       CamCamera *camera = g_new0 (CamCamera, 1);
-      const char *location = props ? gst_structure_get_string (props, "api.libcamera.Location") : NULL;
-      const char *model = props ? gst_structure_get_string (props, "api.libcamera.Model") : NULL;
+
       /* the display name is the camera's id (gstlibcameraprovider.cpp gives "name" and "display-name" both
        * camera->id(); its "name" is write-only) */
-      g_autofree char *name = gst_device_get_display_name (device);
-      int rotation;
-
-      camera->id = g_strdup (name);
-      camera->model = g_strdup (model);
-      camera->facing = !g_strcmp0 (location, "CameraLocationFront") ? CAM_FACING_FRONT
-                     : !g_strcmp0 (location, "CameraLocationExternal") ? CAM_FACING_EXTERNAL : CAM_FACING_BACK;
-      /* libcamera counts its Rotation anticlockwise; the orientation kept here is the clockwise turn that makes
-       * the frame upright (as libcamera's own Android HAL converts it: orientation_ = (360 - rotation) % 360) */
-      rotation = prop_int (props, "api.libcamera.Rotation", 0);
-      camera->orientation = ((360 - rotation) % 360 + 360) % 360;
-      prop_size (props, "api.libcamera.PixelArraySize", &camera->pixels_w, &camera->pixels_h);
+      camera->id = gst_device_get_display_name (device);
+      cam_camera_read_props (camera, props);
       camera->caps = gst_device_get_caps (device);
       camera->flash = camera->facing == CAM_FACING_BACK && cam_flash_led () != NULL;
       if (camera->id)
