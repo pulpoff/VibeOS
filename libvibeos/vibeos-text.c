@@ -100,6 +100,11 @@ vibeos_sp_at_scale (double sp, double scale)
 /* ---- stylesheets ----------------------------------------------------------------------------------------------- */
 
 #define BOLD_EXTRA 300
+/* Bold text's optical size for Roboto Flex (the apps' VibeOS Roboto), at the least: at its own size's (its cut for
+ * text, 8 to 24) Roboto Flex is 5 to 9 % wider than Android's Roboto 3 at 700 and 800, which Bold text makes 400 and
+ * 500, and a line takes fewer words; at its cut for headlines 1 to 2 % at 700 and 3 to 4 % at 800, the letters the
+ * same (wdth would narrow them: 50 to be as narrow). 32 and 36 are no nearer at 700 */
+#define BOLD_OPSZ 28
 
 static int
 weight_for (int weight, gboolean bold)
@@ -174,6 +179,28 @@ value_end (const char *p)
   return p;
 }
 
+/* whether the first family of a font-family's value, `p` to `end`, is Roboto Flex: by its name or as the apps'
+ * VibeOS Roboto, which is Roboto Flex first (56-vibeos-roboto.conf), and Roboto and sans-serif, which go to it */
+static gboolean
+first_is_roboto_flex (const char *p, const char *end)
+{
+  static const char *const flex[] = { "Roboto Flex", "VibeOS Roboto", "Roboto", "sans-serif", "system-ui" };
+  g_autofree char *value = g_strndup (p, end - p);
+  g_auto (GStrv) names = g_strsplit (value, ",", 2);
+  char *name = g_strstrip (names[0]);
+  gsize length = strlen (name);
+
+  if (length >= 2 && (name[0] == '"' || name[0] == '\'') && name[length - 1] == name[0])
+    {
+      name[length - 1] = '\0';
+      name++;
+    }
+  for (gsize i = 0; i < G_N_ELEMENTS (flex); i++)
+    if (g_ascii_strcasecmp (name, flex[i]) == 0)
+      return TRUE;
+  return FALSE;
+}
+
 /* whether a font-family's value, `p` to `end`, names one of the system's sans-serif families */
 static gboolean
 names_system_family (const char *p, const char *end)
@@ -212,6 +239,16 @@ vibeos_css_convert_full (const char *css, double scale, gboolean bold, const cha
   int depth = 0;
   gboolean declaration_start = FALSE;   /* the next name may be a property's */
   gboolean font_weight = FALSE;         /* in a font-weight declaration */
+  gboolean font_size = FALSE;           /* in a font-size declaration */
+  /* Bold text's optical size (BOLD_OPSZ), for Roboto Flex only: the system's font (the apps' VibeOS Roboto) or
+   * Roboto Flex picked. A block gets it whose font-weight it made heavier, its own font-size's optical size when that
+   * is larger, and so does a block whose font-size is larger without a font-weight (what it is in, window.vibeos,
+   * has 28, which it would take, font-variation-settings being inherited). A block that names a family of its own
+   * that is not Roboto Flex (Google Sans Flex, which has an opsz axis too, a monospaced one) gets "normal" instead:
+   * its font at its size's, as without Bold text. Nothing for a block that sets font-variation-settings itself */
+  gboolean flex = bold && (!family || g_ascii_strcasecmp (family, "Roboto Flex") == 0);
+  gboolean heavier = FALSE, other_family = FALSE, variations = FALSE, separated = TRUE;
+  double size_px = 0;
 
   g_return_val_if_fail (css != NULL, NULL);
   if (family && !family_is_valid (family))
@@ -235,9 +272,24 @@ vibeos_css_convert_full (const char *css, double scale, gboolean bold, const cha
         }
       else if (*p == '{' || *p == '}' || *p == ';')
         {
+          /* px to points, as Pango sets opsz from the size: 0.75 pt to a px */
+          if (*p == '}' && flex && !variations && (other_family || heavier || size_px * 0.75 > BOLD_OPSZ))
+            {
+              char opsz[G_ASCII_DTOSTR_BUF_SIZE];
+
+              g_ascii_formatd (opsz, sizeof opsz, "%g", MAX (BOLD_OPSZ, size_px * 0.75));
+              /* after the last declaration's ';', or in place of the space before the '}' */
+              while (!separated && out->len && g_ascii_isspace (out->str[out->len - 1]))
+                g_string_truncate (out, out->len - 1);
+              g_string_append_printf (out, "%sfont-variation-settings: %s%s; ", separated ? "" : "; ",
+                                      other_family ? "normal" : "\"opsz\" ", other_family ? "" : opsz);
+            }
+          if (*p != ';')
+            heavier = other_family = variations = FALSE, size_px = 0;
+          separated = TRUE;
           depth += *p == '{' ? 1 : *p == '}' ? -1 : 0;
           declaration_start = depth > 0;
-          font_weight = FALSE;
+          font_weight = font_size = FALSE;
           g_string_append_c (out, *p++);
         }
       else if (is_number_start (p))
@@ -262,11 +314,19 @@ vibeos_css_convert_full (const char *css, double scale, gboolean bold, const cha
           else if (end - unit == 2 && g_ascii_strncasecmp (unit, "dp", 2) == 0)
             append_px (out, value);
           else if (unit == end && font_weight && bold && value == floor (value))
-            g_string_append_printf (out, "%d", weight_for ((int) value, TRUE));
+            {
+              g_string_append_printf (out, "%d", weight_for ((int) value, TRUE));
+              heavier = TRUE;
+            }
           else
             g_string_append_len (out, start, end - start);
+          if (font_size && end - unit == 2)
+            size_px = g_ascii_strncasecmp (unit, "sp", 2) == 0 ? vibeos_sp_at_scale (value, scale)
+                    : g_ascii_strncasecmp (unit, "dp", 2) == 0 || g_ascii_strncasecmp (unit, "px", 2) == 0 ? value
+                    : size_px;
           p = end;
           declaration_start = FALSE;
+          separated = FALSE;
         }
       else if (is_name_char (*p) || *p == '#' || *p == '@' || *p == '.')
         {
@@ -293,6 +353,20 @@ vibeos_css_convert_full (const char *css, double scale, gboolean bold, const cha
           else if (declaration_start && *after == ':')
             {
               font_weight = length == 11 && g_ascii_strncasecmp (start, "font-weight", 11) == 0;
+              font_size = length == 9 && g_ascii_strncasecmp (start, "font-size", 9) == 0;
+              if (length == 23 && g_ascii_strncasecmp (start, "font-variation-settings", 23) == 0)
+                variations = TRUE;
+              if (length == 11 && g_ascii_strncasecmp (start, "font-family", 11) == 0)
+                {
+                  const char *value = after + 1;
+
+                  while (*value == ' ' || *value == '\t' || *value == '\n' || *value == '\r')
+                    value++;
+                  /* Roboto Flex when it comes first, or when it is the font picked and goes first */
+                  if (!(first_is_roboto_flex (value, value_end (value))
+                        || (family && names_system_family (value, value_end (value)))))
+                    other_family = TRUE;
+                }
               g_string_append_len (out, start, length);
               if (family && length == 11 && g_ascii_strncasecmp (start, "font-family", 11) == 0)
                 {
@@ -310,12 +384,19 @@ vibeos_css_convert_full (const char *css, double scale, gboolean bold, const cha
                 }
             }
           else if (font_weight && bold && length == 6 && g_ascii_strncasecmp (start, "normal", 6) == 0)
-            g_string_append_printf (out, "%d", weight_for (400, TRUE));
+            {
+              g_string_append_printf (out, "%d", weight_for (400, TRUE));
+              heavier = TRUE;
+            }
           else if (font_weight && bold && length == 4 && g_ascii_strncasecmp (start, "bold", 4) == 0)
-            g_string_append_printf (out, "%d", weight_for (700, TRUE));
+            {
+              g_string_append_printf (out, "%d", weight_for (700, TRUE));
+              heavier = TRUE;
+            }
           else
             g_string_append_len (out, start, length);
           declaration_start = FALSE;
+          separated = FALSE;
         }
       else
         g_string_append_c (out, *p++);
