@@ -1,6 +1,7 @@
 /* The Battery and Thermal tabs (info-tabs.h): the kernel's power supplies (/sys/class/power_supply, their uevent),
  * with UPower's answers for what those do not say, and every thermal zone and hardware monitor's temperature. */
 #include "info-format.h"
+#include "info-live.h"
 #include "info-sysfs.h"
 #include "info-tabs.h"
 
@@ -373,35 +374,38 @@ mirrored (const char *hwmon)
   return target && (strstr (target, "/thermal/thermal_zone") || strstr (target, "/power_supply/"));
 }
 
-InfoTable *
-info_tab_thermal (InfoState *state, const InfoPrefs *prefs, const InfoEnv *env)
+/* a hardware monitor's temperature or fan */
+typedef struct {
+  char    *path, *id, *label;
+  gboolean fan;
+} Monitor;
+
+static void
+monitor_free (gpointer data)
 {
-  InfoTable *t = info_table_new ();
-  g_autoptr(GPtrArray) all = supplies ();
-  Supply *b = system_battery (all);
-  g_autoptr(GPtrArray) zones = info_dir ("/sys/class/thermal", "thermal_zone");
+  Monitor *m = data;
+
+  g_free (m->path);
+  g_free (m->id);
+  g_free (m->label);
+  g_free (m);
+}
+
+/* a computer's sensors: the CPU package and cores, the drives, the GPU, the fans */
+static GPtrArray *
+monitors (InfoState *state)
+{
   g_autoptr(GPtrArray) hwmons = info_dir ("/sys/class/hwmon", "hwmon");
-  gint64 v;
-  gboolean grouped = FALSE;
+  GPtrArray *out;
+  gboolean same = state->monitors && state->monitors_of->len == hwmons->len;
 
-  /* the battery's first, as the original has it */
-  if (b && prop_int (b, "TEMP", &v))
-    info_table_take (t, INFO_ITEM_ROW, "battery", _("Battery"), info_format_temperature (v / 10.0, prefs->fahrenheit));
+  for (guint i = 0; same && i < hwmons->len; i++)
+    same = !strcmp (hwmons->pdata[i], state->monitors_of->pdata[i]);
+  if (same)
+    return state->monitors;
+  g_clear_pointer (&state->monitors, g_ptr_array_unref);
+  out = state->monitors = g_ptr_array_new_with_free_func (monitor_free);
 
-  for (guint i = 0; i < zones->len; i++)
-    {
-      const char *zone = zones->pdata[i];
-      g_autofree char *type = info_readf ("/sys/class/thermal/%s/type", zone);
-      g_autofree char *id = g_strdup_printf ("tz.%s", zone + strlen ("thermal_zone"));
-
-      /* the battery's own zone (the kernel makes one for a power supply that reads its temperature), shown above */
-      if (b && type && !strcmp (type, b->name))
-        continue;
-      info_table_take (t, INFO_ITEM_ROW, id, type ? type : zone,
-                       info_read_intf (&v, "/sys/class/thermal/%s/temp", zone) ? temperature (v, prefs) : NULL);
-    }
-
-  /* a computer's sensors: the CPU package and cores, the drives, the GPU, the fans */
   for (guint i = 0; i < hwmons->len; i++)
     {
       const char *hwmon = hwmons->pdata[i];
@@ -417,27 +421,78 @@ info_tab_thermal (InfoState *state, const InfoPrefs *prefs, const InfoEnv *env)
           const char *file = files->pdata[f];
           gboolean temp = g_str_has_prefix (file, "temp") && g_str_has_suffix (file, "_input");
           gboolean fan = g_str_has_prefix (file, "fan") && g_str_has_suffix (file, "_input");
-          g_autofree char *base = NULL, *label = NULL, *row = NULL, *id = NULL;
+          g_autofree char *base = NULL, *label = NULL;
+          Monitor *m;
 
           if (!temp && !fan)
             continue;
           base = g_strndup (file, strlen (file) - strlen ("_input"));
           label = info_readf ("%s/%s_label", dir, base);
-          row = g_strdup_printf ("%s %s", name ? name : hwmon, label ? label : base);
-          id = g_strdup_printf ("hwmon.%s.%s", hwmon, base);
-          if (!grouped)
-            {
-              info_table_group (t, "hwmon", _("Hardware monitors"));
-              grouped = TRUE;
-            }
-          if (!info_read_intf (&v, "%s/%s", dir, file))
-            info_table_add (t, INFO_ITEM_ROW, id, row, NULL);
-          else if (temp)
-            info_table_take (t, INFO_ITEM_ROW, id, row, temperature (v, prefs));
-          else
-            /* TRANSLATORS: a fan's speed in revolutions per minute */
-            info_table_take (t, INFO_ITEM_ROW, id, row, g_strdup_printf (_("%d RPM"), (int) v));
+          m = g_new0 (Monitor, 1);
+          m->path = g_strdup_printf ("%s/%s", dir, file);
+          m->id = g_strdup_printf ("hwmon.%s.%s", hwmon, base);
+          m->label = g_strdup_printf ("%s %s", name ? name : hwmon, label ? label : base);
+          m->fan = fan;
+          g_ptr_array_add (out, m);
         }
+    }
+  g_clear_pointer (&state->monitors_of, g_ptr_array_unref);
+  state->monitors_of = g_steal_pointer (&hwmons);
+  return out;
+}
+
+InfoTable *
+info_tab_thermal (InfoState *state, const InfoPrefs *prefs, const InfoEnv *env)
+{
+  InfoTable *t = info_table_new ();
+  g_autoptr(GPtrArray) all = supplies ();
+  Supply *b = system_battery (all);
+  g_autoptr(GPtrArray) zones = info_dir ("/sys/class/thermal", "thermal_zone");
+  GPtrArray *mons = monitors (state);
+  gint64 v;
+
+  /* every sensor is asked at once, and none is waited for: some take seconds (info-live.h) */
+  for (guint i = 0; i < zones->len; i++)
+    {
+      g_autofree char *path = g_strdup_printf ("/sys/class/thermal/%s/temp", (char *) zones->pdata[i]);
+
+      info_live_ask (path);
+    }
+  for (guint i = 0; i < mons->len; i++)
+    info_live_ask (((Monitor *) mons->pdata[i])->path);
+  info_live_wait ();
+
+  /* the battery's first, as the original has it */
+  if (b && prop_int (b, "TEMP", &v))
+    info_table_take (t, INFO_ITEM_ROW, "battery", _("Battery"), info_format_temperature (v / 10.0, prefs->fahrenheit));
+
+  for (guint i = 0; i < zones->len; i++)
+    {
+      const char *zone = zones->pdata[i];
+      g_autofree char *type = info_readf ("/sys/class/thermal/%s/type", zone);
+      g_autofree char *id = g_strdup_printf ("tz.%s", zone + strlen ("thermal_zone"));
+      g_autofree char *path = g_strdup_printf ("/sys/class/thermal/%s/temp", zone);
+
+      /* the battery's own zone (the kernel makes one for a power supply that reads its temperature), shown above */
+      if (b && type && !strcmp (type, b->name))
+        continue;
+      info_table_take (t, INFO_ITEM_ROW, id, type ? type : zone,
+                       info_live_get (path, &v) ? temperature (v, prefs) : NULL);
+    }
+
+  if (mons->len)
+    info_table_group (t, "hwmon", _("Hardware monitors"));
+  for (guint i = 0; i < mons->len; i++)
+    {
+      Monitor *m = mons->pdata[i];
+
+      if (!info_live_get (m->path, &v))
+        info_table_add (t, INFO_ITEM_ROW, m->id, m->label, NULL);
+      else if (m->fan)
+        /* TRANSLATORS: a fan's speed in revolutions per minute */
+        info_table_take (t, INFO_ITEM_ROW, m->id, m->label, g_strdup_printf (_("%d RPM"), (int) v));
+      else
+        info_table_take (t, INFO_ITEM_ROW, m->id, m->label, temperature (v, prefs));
     }
   if (info_table_size (t) == 0)
     info_table_add (t, INFO_ITEM_NOTE, "none", _("No temperature sensors"), "");

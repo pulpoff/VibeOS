@@ -15,9 +15,9 @@ src = include_directories('src')
 
 # what the tabs show, read from /proc and /sys under a root the tests point at their fixtures: no GTK, so the tests
 # link it alone
-core = static_library('info-core', 'src/info-sysfs.c', 'src/info-table.c', 'src/info-format.c', 'src/info-socdb.c',
-                      'src/info-cpu.c', 'src/info-gpu.c', 'src/info-tabs.c', 'src/info-tab-device.c',
-                      'src/info-tab-power.c', 'src/info-tab-sensors.c', 'src/info-prefs.c',
+core = static_library('info-core', 'src/info-sysfs.c', 'src/info-live.c', 'src/info-table.c', 'src/info-format.c',
+                      'src/info-socdb.c', 'src/info-cpu.c', 'src/info-gpu.c', 'src/info-tabs.c',
+                      'src/info-tab-device.c', 'src/info-tab-power.c', 'src/info-tab-sensors.c', 'src/info-prefs.c',
                       dependencies: [gio, m])
 
 gtk = dependency('gtk4', version: '>= 4.14')
@@ -40,7 +40,7 @@ subdir('po')
 
 test_env = ['LANG=C.UTF-8', 'LANGUAGE=', 'LC_ALL=', 'LC_NUMERIC=', 'LC_MESSAGES=',
             'INFO_FIXTURES=' + meson.current_source_dir() / 'tests/fixtures']
-foreach name : ['info-sysfs', 'info-format', 'info-cpu', 'info-tabs', 'info-prefs']
+foreach name : ['info-sysfs', 'info-live', 'info-format', 'info-cpu', 'info-tabs', 'info-prefs']
   test(name, executable('test-' + name, 'tests/test-' + name + '.c', include_directories: src, link_with: core,
                         dependencies: [gio, m]),
        env: test_env)
