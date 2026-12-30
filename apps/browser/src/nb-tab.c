@@ -1113,7 +1113,13 @@ make_view (NbTab *t)
   WebKitFindController *fc = webkit_web_view_get_find_controller (v);
   g_signal_connect (fc, "counted-matches", G_CALLBACK (on_counted), t);
   g_signal_connect (fc, "failed-to-find-text", G_CALLBACK (on_not_found), t);
-  gtk_overlay_set_child (GTK_OVERLAY (t->view_overlay), GTK_WIDGET (v));
+  /* the page's pictures go to the desktop as they are, on a surface of their own: GTK does not draw each of them into
+   * the window's picture first. What lies over the page (the selection's handles, the pull-to-refresh circle, a menu)
+   * is drawn over that surface; where that cannot be, GTK draws the page into the window as before. */
+  GtkWidget *layer = gtk_graphics_offload_new (GTK_WIDGET (v));
+  gtk_widget_set_hexpand (layer, TRUE);
+  gtk_widget_set_vexpand (layer, TRUE);
+  gtk_overlay_set_child (GTK_OVERLAY (t->view_overlay), layer);
   /* the page has the focus, not the URL field (see nb_tab_new); a tab behind the one shown takes nothing */
   if (!t->editing && nb_tab_is_shown (t))
     gtk_window_set_focus (GTK_WINDOW (t->win), GTK_WIDGET (v));
