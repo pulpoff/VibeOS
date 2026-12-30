@@ -487,6 +487,108 @@ spongy_velocity_get (const SpongyVelocity *v, double now, float *vx, float *vy)
   *vy = lsq_slope (t, ys, m);
 }
 
+/* ---- the finger between its reports ---------------------------------------------------------------------------- */
+
+/* InputConsumer's limits: no speed from reports closer than MIN_DELTA or further apart than MAX_DELTA, and past the
+ * last report at most half their distance and MAX_AHEAD */
+#define FINGER_MIN_DELTA_MS  2.0
+#define FINGER_MAX_DELTA_MS  20.0
+#define FINGER_MAX_AHEAD_MS  8.0
+/* how much of a change of the lag each frame takes: a frame begun a little early or late is not to be seen */
+#define FINGER_LAG_FOLLOWS   0.1
+#define FINGER_LAG_JUMPS_MS  20.0
+
+static bool
+finger_take (SpongyFinger *f, double t, float px, float py, float *x, float *y)
+{
+  f->taken_ms = t;
+  f->taken_x = *x = px;
+  f->taken_y = *y = py;
+  return true;
+}
+
+void
+spongy_finger_down (SpongyFinger *f, double t, float x, float y)
+{
+  f->n = 0;
+  f->lag_ms = 0;
+  spongy_finger_report (f, t, x, y, true);
+}
+
+void
+spongy_finger_report (SpongyFinger *f, double t, float x, float y, bool moved)
+{
+  /* two reports with one time (the clock counts whole ms): the later one */
+  if (f->n && t <= f->t[f->n - 1]) {
+    t = f->t[f->n - 1];
+    f->n--;
+  }
+  if (f->n == SPONGY_FINGER_HISTORY) {
+    f->n--;
+    memmove (f->t, f->t + 1, f->n * sizeof *f->t);
+    memmove (f->x, f->x + 1, f->n * sizeof *f->x);
+    memmove (f->y, f->y + 1, f->n * sizeof *f->y);
+  }
+  f->t[f->n] = t;
+  f->x[f->n] = x;
+  f->y[f->n++] = y;
+  if (moved)
+    finger_take (f, t, x, y, &x, &y);
+}
+
+bool
+spongy_finger_behind (const SpongyFinger *f)
+{
+  return f->n && (f->taken_x != f->x[f->n - 1] || f->taken_y != f->y[f->n - 1]);
+}
+
+bool
+spongy_finger_last (SpongyFinger *f, float *x, float *y)
+{
+  int i = f->n - 1;
+  return spongy_finger_behind (f) && finger_take (f, fmax (f->t[i], f->taken_ms), f->x[i], f->y[i], x, y);
+}
+
+bool
+spongy_finger_at (SpongyFinger *f, double t, float *x, float *y)
+{
+  int i = f->n - 1;
+  if (i < 0)
+    return false;
+  if (t < f->t[i]) {
+    if (t <= f->taken_ms || t < f->t[0])
+      return false;
+    while (f->t[i - 1] > t)
+      i--;
+    double u = (t - f->t[i - 1]) / (f->t[i] - f->t[i - 1]);
+    return finger_take (f, t, (float) (f->x[i - 1] + (f->x[i] - f->x[i - 1]) * u),
+                        (float) (f->y[i - 1] + (f->y[i] - f->y[i - 1]) * u), x, y);
+  }
+  double delta = i ? f->t[i] - f->t[i - 1] : 0, ahead = t - f->t[i];
+  /* it rests (nothing reported for a while): where it said last */
+  if (ahead > FINGER_MAX_DELTA_MS || delta < FINGER_MIN_DELTA_MS || delta > FINGER_MAX_DELTA_MS)
+    return spongy_finger_last (f, x, y);
+  ahead = fmin (ahead, fmin (delta / 2, FINGER_MAX_AHEAD_MS));
+  if (f->t[i] + ahead <= f->taken_ms)
+    return false;
+  double u = ahead / delta;
+  return finger_take (f, f->t[i] + ahead, (float) (f->x[i] + (f->x[i] - f->x[i - 1]) * u),
+                      (float) (f->y[i] + (f->y[i] - f->y[i - 1]) * u), x, y);
+}
+
+bool
+spongy_finger_frame (SpongyFinger *f, double frame, double now, float *x, float *y)
+{
+  /* The frame's time may be well before or after the clock (when it will be seen; GTK's frame time is some 6 ms ahead
+   * of it): the time to show is taken from the clock, its even steps from the frames */
+  double lag = frame - now + SPONGY_FINGER_LATENCY_MS;
+  if (f->lag_ms == 0 || fabs (lag - f->lag_ms) > FINGER_LAG_JUMPS_MS)
+    f->lag_ms = lag;
+  else
+    f->lag_ms += (lag - f->lag_ms) * FINGER_LAG_FOLLOWS;
+  return spongy_finger_at (f, frame - f->lag_ms, x, y);
+}
+
 /* ---- springs --------------------------------------------------------------------------------------------------- */
 
 #define THRESHOLD_MULTIPLIER           0.75
