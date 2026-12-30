@@ -24,14 +24,11 @@ vibeos (1:0.3.2~rc2) unstable; urgency=medium
     and restarts the phone into its recovery (TWRP or LineageOS Recovery)
     on the Galaxy S10, S10e, S10+ and S20 FE, with their device packages'
     update. It is never shown on the lock screen.
-  * The home screen's app drawer opens, scrolls and closes at 117 to 120
-    frames a second on the POCO X3 NFC's 120 Hz screen (73 to 106
-    before), and the home screen draws nothing while the phone lies
-    still: after 10 s without movement, the wallpaper follows a tilt
-    again after the next touch.
-  * The top shade's blur takes about a quarter less of the graphics
-    processor's time: the POCO X3 NFC pulls the shade at 110 to 115
-    frames a second (66 to 79 before), and the Galaxy S10e keeps the blur
+  * The home screen's app drawer draws faster as it opens, scrolls and
+    closes, and the home screen draws nothing while the phone lies still:
+    after 10 s without movement, the wallpaper follows a tilt again after
+    the next touch.
+  * The top shade's blur draws faster, and the Galaxy S10e keeps the blur
     instead of turning the shade opaque.
   * GNOME Shell no longer crashes when an app's GTK 3 window closes
     (vibeos-mobile-shell 51.1.mobile.22-1+vibeos3).
@@ -39,9 +36,8 @@ vibeos (1:0.3.2~rc2) unstable; urgency=medium
     of a fast core while the screen is touched, and the display's and the
     sound's threads can run in real time again, so animations stall less,
     with the device package's update.
-  * Settings' Wallpaper and style page scrolls at 109 to 117 frames a
-    second on the POCO X3 NFC's 120 Hz screen (48 to 65 before). Only the
-    chosen card has a ring now; on the Business and Space themes every
+  * Settings' Wallpaper and style page draws faster as it scrolls. Only
+    the chosen card has a ring now; on the Business and Space themes every
     card had a faint one.
   * Unlocking the phone no longer stalls for about a tenth of a second:
     the date menu's calendar, hidden on a phone, is built when it is
