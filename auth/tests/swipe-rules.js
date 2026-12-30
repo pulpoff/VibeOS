@@ -1,6 +1,6 @@
-// swipe-rules.js RULES_DIR [SOURCE_ROOT]: 45-vibeos-swipe.rules and 50-vibeos-set-screen-lock.rules as polkitd runs
-// them, against a stand-in of its polkit object and of its subjects. Runs under node or gjs (meson runs whichever it
-// finds).
+// swipe-rules.js RULES_DIR [SOURCE_ROOT]: 45-vibeos-swipe.rules, 50-vibeos-set-screen-lock.rules and
+// 50-vibeos-timezone.rules as polkitd runs them, against a stand-in of its polkit object and of its subjects. Runs
+// under node or gjs (meson runs whichever it finds).
 //
 //   - with Swipe (the user in vibeos-swipe and in sudo, in the active local session on seat0), install, uninstall and
 //     the Settings actions are YES, at once and without a prompt;
@@ -17,7 +17,9 @@
 //     user not in vibeos-swipe, or one in it who is not an administrator; nor to a process outside any session when
 //     the user's graphical session is not local or not active;
 //   - set-screen-lock: YES for the active local session, NO for anything else;
-//   - both files are ES5, as polkitd's duktape needs: no arrow functions, let, const, classes or template strings.
+//   - the time zone (50-vibeos-timezone.rules): YES for the active local session with any screen lock (the network's
+//     zone from vibeos-timezone, the user's from Settings), left to polkit for anything else;
+//   - all three files are ES5, as polkitd's duktape needs: no arrow functions, let, const, classes or template strings.
 /* eslint-disable no-var */
 var isNode = typeof process !== 'undefined' && !!(process.versions && process.versions.node);
 var readFile, args, out;
@@ -336,6 +338,22 @@ check('set-screen-lock: no for a session in the background',
     setLock(action('org.vibeos.set-screen-lock'), subject({active: false})) === Result.NO);
 check('set-screen-lock: other actions are not its business',
     setLock(action('org.freedesktop.packagekit.package-install'), subject({})) === Result.NOT_HANDLED);
+
+var zone = load('50-vibeos-timezone.rules');
+var setZone = action('org.freedesktop.timedate1.set-timezone');
+check('timezone: the active local session with a PIN or pattern without a prompt',
+    zone(setZone, subject({groups: ['user', 'sudo']})) === Result.YES);
+check('timezone: a user who is no administrator too', zone(setZone, subject({groups: ['user']})) === Result.YES);
+check('timezone: outside any session, the graphical session\'s (polkit\'s view of a user service)',
+    zone(setZone, subject({seat: '', session: '', groups: ['user']})) === Result.YES);
+check('timezone: an ssh login is left to polkit', zone(setZone, subject({local: false})) === Result.NOT_HANDLED);
+check('timezone: a session in the background is left to polkit',
+    zone(setZone, subject({active: false})) === Result.NOT_HANDLED);
+['org.freedesktop.timedate1.set-time', 'org.freedesktop.timedate1.set-ntp',
+    'org.freedesktop.timedate1.set-local-rtc'].forEach(function (id) {
+    check('timezone: ' + id + ' is not its business',
+        zone(action(id), subject({groups: ['user']})) === Result.NOT_HANDLED);
+});
 
 out(failures ? failures + ' FAILED' : 'ALL PASSED');
 if (failures) {
