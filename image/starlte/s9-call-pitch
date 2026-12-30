@@ -1,0 +1,39 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# s9-call-pitch: the far end of a call hears this phone's voice lower, in hardware, with no delay: the call's mic
+# interface (the A-Box's UAIF0) clocked faster than the 48 kHz the call takes its samples at. exynos9810-abox sets
+# CMU_AUD's UAIF0 divider to /16 (1.536 MHz bit clock, 16-bit slots, 48 kHz frames) as a call starts and puts it back
+# at hangup; its "Call Mic Clock Divider" control takes 10 to 16 during a call only (the kernel refuses it otherwise),
+# so no root and no /dev/mem: a smaller divisor sends the codec's 48 kHz samples in faster frames, and the call plays
+# them slower and lower: /12 is 64 kHz, a fourth low, as the S10e's /24 of /32.
+#   s9-call-pitch            the divisor now
+#   s9-call-pitch 12         /12 (10 to 16)
+#   s9-call-pitch normal     /16
+# The same interface as s10e-call-pitch, for exynos-callaudio-mask (CALLAUDIO_MASK_PITCH).
+set -u
+CARD=${S9_CALL_PITCH_CARD:-S9}
+CTL="name=Call Mic Clock Divider"
+NORMAL=16 LOW=10 HIGH=16
+die() { echo "s9-call-pitch: $*" >&2; exit 1; }
+now() { amixer -c "$CARD" cget "$CTL" 2>/dev/null | sed -n 's/^ *: values=\([0-9]*\)$/\1/p'; }
+active() { amixer -c "$CARD" cget "name=Call Active" 2>/dev/null | grep -q '^ *: values=on$'; }
+
+n=$(now)
+[ -n "$n" ] || die "no \"Call Mic Clock Divider\" on card $CARD: a kernel without it"
+if [ $# -eq 0 ]; then
+	echo "/$n ($((48000 * NORMAL / n)) Hz)"
+	exit 0
+fi
+case $1 in
+normal) want=$NORMAL ;;
+*[!0-9]*|'') die "a divisor from $LOW to $HIGH, or normal" ;;
+*) want=$1 ;;
+esac
+[ "$want" -ge $LOW ] && [ "$want" -le $HIGH ] || die "a divisor from $LOW to $HIGH, or normal"
+active || die "no call audio up: the divider is set only during a call"
+amixer -q -c "$CARD" cset "$CTL" "$want" > /dev/null 2>&1 || die "the divider was refused (no call audio up?)"
+back=$(now)
+[ "$back" = "$want" ] || die "the divider reads /$back after /$want"
+msg="UAIF0 /$n -> /$back ($((48000 * NORMAL / back)) Hz)"
+logger -t s9-call-pitch -- "$msg" 2>/dev/null
+echo "$msg"

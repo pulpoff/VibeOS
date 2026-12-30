@@ -7,13 +7,21 @@
 # The voice firmware (VSS) runs on the A-Box's Cortex-A7 (Calliope), not in the
 # modem: without it the modem resets 12 s into the call. Calliope boots only with
 # every card PCM closed, so the card's PipeWire profile goes "off" first, then
-# the firmware boots, then "call" (START_VSS, voice mode, the call DMAs; with the
-# P2 kernel also the handset routing). /etc/exynos-callaudio.conf: MODE=p1 (the
-# firmware only: the modem survives, no sound) or MODE=p2 (the Voice Call UCM verb
-# through alsaucm, keep-alive streams on PCM 0 and 1 for the codec and amps, the
-# earpiece at -12 dB, never above stock).
-# "stop": "hangup", the firmware's stop (the A-Box's registers back as before),
-# the card's profile back.
+# the firmware boots, then "call" (START_VSS, voice mode, the call DMAs, the
+# handset routing). /etc/exynos-callaudio.conf: MODE=p1 (the firmware only: the
+# modem survives, no sound) or MODE=p2 (the Voice Call UCM verb through alsaucm,
+# keep-alive streams on PCM 0 and 1 for the codec and amps, the earpiece at
+# -12 dB, never above stock).
+# With p2 and a kernel whose card has PCM 2, "Call Record" (both sides of the
+# call), the call can be recorded: a PipeWire source on it (api.alsa.path
+# hw:S9,2, as the UCM's "Capture Voice" names it, which the Phone app's recorder
+# looks for) for the call's length; and voice masking (Phone's Settings > Voice
+# masking): exynos-callaudio-mask as the session's user, which lowers the voice
+# the far end hears through the kernel's "Call Mic Clock Divider" (s9-call-pitch).
+# "stop": masking and the source gone, "hangup", the firmware's stop (the A-Box's
+# registers back as before), the card's profile back.
+# Calliope boots once per power-up of the A-Box's power domain unless the kernel's
+# aud_power_cycle is on: then every call boots it again.
 set -u
 F=/sys/kernel/debug/exynos9810-abox/firmware
 RUN=/run/exynos-callaudio
@@ -38,7 +46,50 @@ want = sys.argv[1]
 for o in json.load(sys.stdin):
     for p in ((o.get("info") or {}).get("params") or {}).get("EnumProfile", []):
         if p.get("name") == want: print(p.get("index")); sys.exit()' "$3" 2>/dev/null; }
-pcms_closed() { for s in /proc/asound/card0/pcm*/sub0/status; do [ "$(head -1 $s)" = closed ] || return 1; done; }
+# PCMs 0 and 1 (the amps', the codec's): PCM 2, "Call Record", claims nothing of the A-Box
+pcms_closed() { for s in /proc/asound/card0/pcm[01][pc]/sub0/status; do [ -e "$s" ] || continue; [ "$(head -1 $s)" = closed ] || return 1; done; }
+
+# the call's PipeWire source on PCM 2 ("Call Record"), for the call's length: the card's profile is "off" meanwhile,
+# so it is a node of its own (lingering, made and destroyed here); never a default by priority
+REC_NODE=starlte.call-record
+rec_nodes() { asuser "$1" pw-dump 2>/dev/null | python3 -I -c '
+import json, sys
+for o in json.load(sys.stdin):
+    p = (o.get("info") or {}).get("props") or {}
+    if o.get("type") == "PipeWire:Interface:Node" and p.get("node.name") == sys.argv[1]: print(o["id"])' "$REC_NODE" 2>/dev/null; }
+rec_start() {
+	[ -e /proc/asound/card0/pcm2c ] && [ -n "${uid:-}" ] || return 0
+	for id in $(rec_nodes "$uid"); do asuser "$uid" pw-cli destroy "$id" >/dev/null 2>&1; done
+	asuser "$uid" pw-cli create-node adapter "{ factory.name = api.alsa.pcm.source node.name = $REC_NODE node.description = \"Call Record\" media.class = Audio/Source api.alsa.path = \"hw:S9,2\" audio.format = S16LE audio.rate = 48000 audio.channels = 2 audio.position = [ FL FR ] priority.session = 0 priority.driver = 0 object.linger = true }" >/dev/null 2>&1
+	id=$(rec_nodes "$uid" | head -n 1)
+	if [ -n "$id" ]; then echo "$id" > $RUN/recnode; else log "no Call Record source: this call cannot be recorded"; fi
+}
+rec_stop() {
+	[ -f $RUN/recnode ] || return 0
+	u=$(session_uid)
+	[ -n "$u" ] && asuser "$u" pw-cli destroy "$(cat $RUN/recnode)" >/dev/null 2>&1
+	rm -f $RUN/recnode
+}
+
+# voice masking: exynos-callaudio-mask as the session's user (it stands aside by itself when the setting is off),
+# started straight as setpriv so that its PID is the helper's own; stopped (SIGTERM) before the call's audio goes,
+# which puts the call's own divider back
+MASK=/usr/local/sbin/exynos-callaudio-mask
+mask_start() {
+	[ -x $MASK ] && [ -e /proc/asound/card0/pcm2c ] && [ -n "${uid:-}" ] || return 0
+	setpriv --reuid="$uid" --regid="$(id -g "$uid")" --init-groups env XDG_RUNTIME_DIR=/run/user/$uid $MASK \
+		</dev/null >/dev/null 2>&1 9>&- &
+	echo $! > $RUN/mask.pid
+}
+mask_stop() {
+	[ -f $RUN/mask.pid ] || return 0
+	p=$(cat $RUN/mask.pid); rm -f $RUN/mask.pid
+	case $p in ''|*[!0-9]*) return 0 ;; esac
+	tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null | grep -q exynos-callaudio-mask || return 0
+	kill -TERM "$p" 2>/dev/null || return 0
+	n=0
+	while kill -0 "$p" 2>/dev/null && [ $n -lt 30 ]; do n=$((n + 1)); sleep 0.1; done
+}
 
 start() {
 	[ -e $F ] || { log "no A-Box firmware control: call without voice firmware"; exit 1; }
@@ -51,6 +102,10 @@ start() {
 	fi
 	for i in $(seq 30); do pcms_closed && break; sleep 0.1; done
 	pcms_closed || log "a card PCM is still open: the firmware will refuse to boot"
+	if ! grep -q '^state: running' $F && grep -q 'Calliope has run since it powered up' $F &&
+		! grep -q 'aud_power_cycle on' $F; then
+		log "Calliope already ran since the A-Box powered up and aud_power_cycle is off: no second boot, the modem resets in this call"
+	fi
 	grep -q '^state: running' $F || echo boot > $F || { log "firmware boot failed"; stop; exit 1; }
 	if [ "$MODE" = p2 ]; then
 		# the Voice Call verb straight through ALSA (PipeWire keeps the card "off" for the call), then the
@@ -66,12 +121,27 @@ start() {
 		fi
 	fi
 	echo call > $F || { log "call setup refused"; stop; exit 1; }
+	if [ "$MODE" = p2 ] && [ -f $RUN/ucm ]; then
+		rec_start
+		mask_start
+	fi
 	log "call audio on ($MODE)"
 }
 
-kill_pid() { [ -f $RUN/$1.pid ] || return 0; kill "$(cat $RUN/$1.pid)" 2>/dev/null; rm -f $RUN/$1.pid; }
+# a keep-alive stream stopped, and waited for (2 s at most): its PCM closed before the firmware's stop, which powers
+# the A-Box's block off and on only with no stream open
+kill_pid() {
+	[ -f $RUN/$1.pid ] || return 0
+	p=$(cat $RUN/$1.pid); rm -f $RUN/$1.pid
+	kill "$p" 2>/dev/null || return 0
+	n=0
+	while kill -0 "$p" 2>/dev/null && [ $n -lt 20 ]; do n=$((n + 1)); sleep 0.1; done
+}
 
 stop() {
+	# masking first, while the call's audio is still up, so that it puts the divider back itself
+	mask_stop
+	rec_stop
 	if [ -e $F ] && grep -q '^state: running' $F; then
 		echo hangup > $F
 		kill_pid play; kill_pid rec

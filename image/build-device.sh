@@ -1489,13 +1489,30 @@ starlte)
 	install -D -m 644 "$SM/78-exynos9810-cp-net.rules" "$P/usr/lib/udev/rules.d/78-exynos9810-cp-net.rules"
 	install -D -m 644 "$S9/exynos-callaudio.conf" "$P/etc/exynos-callaudio.conf"
 	install -d -m 700 "$P/var/lib/exynos-cp"
-	# sound: the card's UCM (HiFi only: no Voice Call verb, so calls connect with no sound yet; exynos-callaudio.conf
-	# MODE=p1, the voice firmware only, which keeps the modem up) and WirePlumber leaving the snd-aloop card out
+	# sound: the card's UCM, HiFi and the Voice Call verb, which it lists only with a kernel whose card has PCM 2
+	# ("Call Record", exynos9810-abox's abox-call-rec: without it calls run with the voice firmware only and no sound,
+	# as up to 0.3.1); exynos-callaudio.conf MODE=p2 (the earpiece and the mics through that verb, with keep-alive
+	# streams); WirePlumber leaving the snd-aloop card out and the card's profile around a call to exynos-callaudio
 	install -D -m 644 "$S9/ucm/conf.d/starlte/starlte.conf" "$P/usr/share/alsa/ucm2/conf.d/starlte/starlte.conf"
 	install -D -m 644 "$S9/ucm/Samsung/starlte/HiFi.conf" "$P/usr/share/alsa/ucm2/Samsung/starlte/HiFi.conf"
-	! grep -q -i 'voice' "$S9/ucm/conf.d/starlte/starlte.conf" && grep -qx 'MODE=p1' "$S9/exynos-callaudio.conf" ||
-		{ echo "starlte: the call audio ships as p1, with no Voice Call verb" >&2; exit 1; }
+	install -D -m 644 "$S9/ucm/Samsung/starlte/VoiceCall.conf" "$P/usr/share/alsa/ucm2/Samsung/starlte/VoiceCall.conf"
+	grep -q 'pcm2c' "$S9/ucm/conf.d/starlte/starlte.conf" && grep -qx 'MODE=p2' "$S9/exynos-callaudio.conf" ||
+		{ echo "starlte: the Voice Call verb only behind PCM 2, and exynos-callaudio at p2" >&2; exit 1; }
 	install -D -m 644 "$S9/50-s9-no-aloop.conf" "$P/etc/wireplumber/wireplumber.conf.d/50-s9-no-aloop.conf"
+	install -D -m 644 "$S9/61-exynos-callaudio-profile.conf" "$P/etc/wireplumber/wireplumber.conf.d/61-exynos-callaudio-profile.conf"
+	# call recording and voice masking (the Phone app's Settings > Voice masking): exynos-callaudio makes a PipeWire
+	# source on PCM 2 for the call's length and runs exynos-callaudio-mask (the S10e's, with the S9's divider) as the
+	# session's user, which lowers the voice the far end hears through s9-call-pitch: the kernel's "Call Mic Clock
+	# Divider", which it takes only during a call, so no sudo rule
+	install -D -m 755 "$S9/exynos-callaudio-mask" "$P/usr/local/sbin/exynos-callaudio-mask"
+	install -D -m 755 "$S9/s9-call-pitch" "$P/usr/local/sbin/s9-call-pitch"
+	k=$(find "$P/usr/lib/modules/$KVER" -name 'snd-soc-exynos9810-abox.ko*' | head -n 1)
+	case $k in *.zst) z="zstd -dcq" ;; *.xz) z="xz -dc" ;; *) z=cat ;; esac
+	if $z "$k" 2>/dev/null | grep -q -a 'abox-call-rec'; then
+		log "call audio starlte: p2, Call Record and voice masking (exynos-callaudio-mask $(sha256sum < "$S9/exynos-callaudio-mask" | cut -c1-16))"
+	else
+		log "call audio starlte: $KVER's A-Box has no Call Record: calls with the voice firmware only, no sound"
+	fi
 	# the cameras' tuning (libcamera's soft ISP; CC0-1.0)
 	for f in s5k2l3.yaml s5k3h1.yaml; do install -D -m 644 "$S9/libcamera/$f" "$P/usr/share/libcamera/ipa/simple/$f"; done
 	# the GPU (Mali-G72, panfrost: AFBC off), the video decoder's untried codecs to software, memory, core files,
