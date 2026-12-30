@@ -1,0 +1,385 @@
+Description: A scroll moves on the scrolling thread, by one even step a refresh
+ A refresh's step was applied by the scrolling thread when the main thread was late, and by the
+ main thread's rendering update when it was not, some milliseconds apart: a picture had no step
+ in it, or two. Now the scrolling thread applies each step itself, whatever the main thread is
+ doing. (A page that needs its scrolling done on the main thread stays there.)
+ .
+ A step was as long as the time since the last one was worked out, and that moment moves about
+ by milliseconds. Now it goes by the time of the frame it is for, which the display link takes
+ along from GTK's frame clock.
+ .
+ That time can lie a little before the start of an animation that began since. The smooth
+ scroll, the fling and the keyboard's scroll ran backwards there, or read before the fling's
+ table: they now stay at their start.
+Author: pulpoff <pashkovsky@gmail.com>
+Forwarded: no
+Last-Update: 2026-12-30
+diff --git a/Source/WebCore/page/scrolling/ScrollingTree.h b/Source/WebCore/page/scrolling/ScrollingTree.h
+index 194a860..c42c4ae 100644
+--- a/Source/WebCore/page/scrolling/ScrollingTree.h
++++ b/Source/WebCore/page/scrolling/ScrollingTree.h
+@@ -257,7 +257,7 @@ public:
+ 
+     WEBCORE_EXPORT void windowScreenDidChange(PlatformDisplayID, std::optional<FramesPerSecond> nominalFramesPerSecond);
+     PlatformDisplayID displayID();
+-    WEBCORE_EXPORT virtual void displayDidRefresh(PlatformDisplayID) { }
++    WEBCORE_EXPORT virtual void displayDidRefresh(PlatformDisplayID, MonotonicTime = { }) { }
+ 
+     WEBCORE_EXPORT void willProcessWheelEvent();
+ 
+diff --git a/Source/WebCore/page/scrolling/ThreadedScrollingTree.cpp b/Source/WebCore/page/scrolling/ThreadedScrollingTree.cpp
+index 77e274b..2868a31 100644
+--- a/Source/WebCore/page/scrolling/ThreadedScrollingTree.cpp
++++ b/Source/WebCore/page/scrolling/ThreadedScrollingTree.cpp
+@@ -243,6 +243,11 @@ void ThreadedScrollingTree::scrollingTreeNodeDidScroll(ScrollingTreeScrollingNod
+ {
+     ScrollingTree::scrollingTreeNodeDidScroll(node, scrollingLayerPositionAction);
+ 
++    {
++        assertIsHeld(m_treeLock);
++        m_scrolledSinceLayersMoved = true;
++    }
++
+     RefPtr scrollingCoordinator = m_scrollingCoordinator;
+     if (!scrollingCoordinator)
+         return;
+@@ -442,6 +447,12 @@ void ThreadedScrollingTree::willStartRenderingUpdate()
+     if (!hasRecentActivity())
+         return;
+ 
++    {
++        Locker locker { m_treeLock };
++        if (scrollsOnEveryRefresh())
++            return;
++    }
++
+     tracePoint(ScrollingThreadRenderUpdateSyncStart);
+ 
+     // Wait for the scrolling thread to acquire m_treeLock. This ensures that any pending wheel events are processed.
+@@ -546,7 +557,38 @@ void ThreadedScrollingTree::delayedRenderingUpdateDetectionTimerFired()
+     m_state = SynchronizationState::Desynchronized;
+ }
+ 
+-void ThreadedScrollingTree::displayDidRefreshOnScrollingThread()
++// The page moves on the scrolling thread, by one step a refresh, whatever the main thread is doing. In step with the main
++// thread instead (as on macOS), a refresh's step was applied by the scrolling thread when the main thread was late and by
++// the main thread's rendering update when it was not, some milliseconds apart: a picture had no step or two.
++bool ThreadedScrollingTree::scrollsOnEveryRefresh() const
++{
++#if USE(COORDINATED_GRAPHICS)
++    return canUpdateLayersOnScrollingThread();
++#else
++    return false;
++#endif
++}
++
++// The time to move animations to for a refresh: evenly spaced as its frame's time, and as Android's (a frame shows where
++// the finger was 5 ms before it) that much behind now, so that a fling carries on where the finger's last frame ended. A
++// frame clock's times may be a few milliseconds before or behind the clock: that is followed slowly.
++MonotonicTime ThreadedScrollingTree::animationTime(MonotonicTime frameTime, MonotonicTime now)
++{
++    static constexpr Seconds latency = 5_ms;
++    static constexpr double leadFollows = 0.1;
++    static constexpr Seconds leadJumps = 20_ms;
++    if (!frameTime)
++        return now - latency;
++
++    auto lead = frameTime - now;
++    if (!m_frameTimeLead || lead - *m_frameTimeLead > leadJumps || *m_frameTimeLead - lead > leadJumps)
++        m_frameTimeLead = lead;
++    else
++        *m_frameTimeLead += leadFollows * (lead - *m_frameTimeLead);
++    return frameTime - *m_frameTimeLead - latency;
++}
++
++void ThreadedScrollingTree::displayDidRefreshOnScrollingThread(MonotonicTime frameTime)
+ {
+     TraceScope tracingScope(ScrollingThreadDisplayDidRefreshStart, ScrollingThreadDisplayDidRefreshEnd, displayID());
+     ASSERT(ScrollingThread::isCurrentThread());
+@@ -555,7 +597,13 @@ void ThreadedScrollingTree::displayDidRefreshOnScrollingThread()
+     
+     auto now = MonotonicTime::now();
+     m_lastDisplayDidRefreshTime = now;
+-    serviceScrollAnimations(now);
++    serviceScrollAnimations(animationTime(frameTime, now));
++
++    if (scrollsOnEveryRefresh()) {
++        if (std::exchange(m_scrolledSinceLayersMoved, false))
++            applyLayerPositionsInternal();
++        return;
++    }
+ 
+     if (m_state != SynchronizationState::Idle && canUpdateLayersOnScrollingThread())
+         applyLayerPositionsInternal();
+@@ -576,7 +624,7 @@ void ThreadedScrollingTree::displayDidRefreshOnScrollingThread()
+     }
+ }
+ 
+-void ThreadedScrollingTree::displayDidRefresh(PlatformDisplayID displayID)
++void ThreadedScrollingTree::displayDidRefresh(PlatformDisplayID displayID, MonotonicTime frameTime)
+ {
+     bool scrollingThreadIsActive = hasRecentActivity();
+ 
+@@ -589,8 +637,8 @@ void ThreadedScrollingTree::displayDidRefresh(PlatformDisplayID displayID)
+     if (!scrollingThreadIsActive)
+         return;
+ 
+-    ScrollingThread::dispatch([protectedThis = Ref { *this }]() {
+-        protectedThis->displayDidRefreshOnScrollingThread();
++    ScrollingThread::dispatch([protectedThis = Ref { *this }, frameTime]() {
++        protectedThis->displayDidRefreshOnScrollingThread(frameTime);
+     });
+ }
+ 
+diff --git a/Source/WebCore/page/scrolling/ThreadedScrollingTree.h b/Source/WebCore/page/scrolling/ThreadedScrollingTree.h
+index fbe73cf..efbd4c8 100644
+--- a/Source/WebCore/page/scrolling/ThreadedScrollingTree.h
++++ b/Source/WebCore/page/scrolling/ThreadedScrollingTree.h
+@@ -59,7 +59,7 @@ public:
+ 
+     void invalidate() override;
+ 
+-    void displayDidRefresh(PlatformDisplayID) override;
++    void displayDidRefresh(PlatformDisplayID, MonotonicTime frameTime = { }) override;
+ 
+     void NODELETE didScheduleRenderingUpdate();
+     void willStartRenderingUpdate();
+@@ -114,7 +114,9 @@ private:
+     void didCommitTree() final;
+     void didCommitTreeOnScrollingThread() WTF_REQUIRES_LOCK(m_treeLock);
+ 
+-    void displayDidRefreshOnScrollingThread();
++    void displayDidRefreshOnScrollingThread(MonotonicTime frameTime);
++    MonotonicTime animationTime(MonotonicTime frameTime, MonotonicTime now);
++    bool scrollsOnEveryRefresh() const WTF_REQUIRES_LOCK(m_treeLock);
+     void waitForRenderingUpdateCompletionOrTimeout() WTF_REQUIRES_LOCK(m_treeLock);
+ 
+     bool NODELETE canUpdateLayersOnScrollingThread() const WTF_REQUIRES_LOCK(m_treeLock);
+@@ -151,6 +153,8 @@ private:
+     Condition m_waitingForBeganEventCondition;
+     
+     MonotonicTime m_lastDisplayDidRefreshTime;
++    std::optional<Seconds> m_frameTimeLead; // used on the scrolling thread only
++    bool m_scrolledSinceLayersMoved WTF_GUARDED_BY_LOCK(m_treeLock) { false };
+ 
+     // Dynamically allocated because it has to use the ScrollingThread's runloop.
+     std::unique_ptr<RunLoop::Timer> m_delayedRenderingUpdateDetectionTimer WTF_GUARDED_BY_LOCK(m_treeLock);
+diff --git a/Source/WebCore/platform/ScrollAnimationKeyboard.cpp b/Source/WebCore/platform/ScrollAnimationKeyboard.cpp
+index de4c43d..802bc63 100644
+--- a/Source/WebCore/platform/ScrollAnimationKeyboard.cpp
++++ b/Source/WebCore/platform/ScrollAnimationKeyboard.cpp
+@@ -204,7 +204,7 @@ bool ScrollAnimationKeyboard::animateScroll(MonotonicTime currentTime)
+     auto springForce = -displacement.scaled(parameters.springStiffness) - m_velocity.scaled(parameters.springDamping);
+     force += springForce * axesToApplySpring;
+ 
+-    float frameDuration = (currentTime - m_timeAtLastFrame).value();
++    float frameDuration = std::max((currentTime - m_timeAtLastFrame).value(), 0.); // (a frame's time can be a little before the start)
+     m_timeAtLastFrame = currentTime;
+ 
+     FloatSize acceleration = force.scaled(1. / parameters.springMass);
+diff --git a/Source/WebCore/platform/ScrollAnimationKinetic.cpp b/Source/WebCore/platform/ScrollAnimationKinetic.cpp
+index ca32a6e..6501857 100644
+--- a/Source/WebCore/platform/ScrollAnimationKinetic.cpp
++++ b/Source/WebCore/platform/ScrollAnimationKinetic.cpp
+@@ -195,7 +195,9 @@ bool ScrollAnimationKinetic::PerAxisData::animateScroll(Seconds elapsedTime)
+     }
+ 
+     double progress = time / m_splineDuration;
+-    int index = static_cast<int>(kineticFlingSplineSamples * progress);
++    // A frame's time can be a little before the fling's start, when the finger was still down: the page is then shown on
++    // the straight line that leads into the spline, at the finger's velocity.
++    int index = std::max(static_cast<int>(kineticFlingSplineSamples * progress), 0);
+     double distanceCoefficient = 1;
+     double velocityCoefficient = 0;
+     if (index < kineticFlingSplineSamples) {
+diff --git a/Source/WebCore/platform/ScrollAnimationSmooth.cpp b/Source/WebCore/platform/ScrollAnimationSmooth.cpp
+index 9f27c73..fb2f35d 100644
+--- a/Source/WebCore/platform/ScrollAnimationSmooth.cpp
++++ b/Source/WebCore/platform/ScrollAnimationSmooth.cpp
+@@ -117,7 +117,9 @@ void ScrollAnimationSmooth::serviceAnimation(MonotonicTime currentTime)
+ bool ScrollAnimationSmooth::animateScroll(MonotonicTime currentTime)
+ {
+     MonotonicTime endTime = m_startTime + m_duration;
+-    currentTime = std::min(currentTime, endTime);
++    // A frame's time can be a little before an animation that started since: its curve went on backwards there, at the
++    // animation's 1000 pixels a second.
++    currentTime = std::clamp(currentTime, m_startTime, endTime);
+ 
+     double fractionComplete = (currentTime - m_startTime) / m_duration;
+     float progress = protect(m_timingFunction)->transformProgress(fractionComplete, m_duration.value());
+diff --git a/Source/WebCore/platform/graphics/DisplayUpdate.h b/Source/WebCore/platform/graphics/DisplayUpdate.h
+index 53c6ffc..fe840f6 100644
+--- a/Source/WebCore/platform/graphics/DisplayUpdate.h
++++ b/Source/WebCore/platform/graphics/DisplayUpdate.h
+@@ -26,6 +26,7 @@
+ #pragma once
+ 
+ #include <WebCore/AnimationFrameRate.h>
++#include <wtf/MonotonicTime.h>
+ 
+ namespace WTF {
+ class TextStream;
+@@ -38,10 +39,13 @@ namespace WebCore {
+ struct DisplayUpdate {
+     unsigned updateIndex { 0 };
+     FramesPerSecond updatesPerSecond { 0 };
++    // The time of the frame the update is for, on its clock; none (0) when the update comes from no frame clock. Frames'
++    // times are evenly spaced, the moments the update is sent and received are not.
++    MonotonicTime frameTime { };
+     
+     DisplayUpdate nextUpdate() const
+     {
+-        return { (updateIndex + 1) % updatesPerSecond, updatesPerSecond };
++        return { (updateIndex + 1) % updatesPerSecond, updatesPerSecond, { } };
+     }
+     
+     WEBCORE_EXPORT bool NODELETE relevantForUpdateFrequency(FramesPerSecond) const;
+diff --git a/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in b/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
+index 2257ff9..6febf3d 100644
+--- a/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
++++ b/Source/WebKit/Shared/WebCoreArgumentCoders.serialization.in
+@@ -5531,6 +5531,7 @@ header: <WebCore/ResourceTiming.h>
+ struct WebCore::DisplayUpdate {
+     unsigned updateIndex;
+     WebCore::FramesPerSecond updatesPerSecond;
++    MonotonicTime frameTime;
+ }
+ 
+ struct WebCore::MediaUsageInfo {
+diff --git a/Source/WebKit/UIProcess/glib/DisplayLinkGLib.cpp b/Source/WebKit/UIProcess/glib/DisplayLinkGLib.cpp
+index b595474..50712fc 100644
+--- a/Source/WebKit/UIProcess/glib/DisplayLinkGLib.cpp
++++ b/Source/WebKit/UIProcess/glib/DisplayLinkGLib.cpp
+@@ -39,6 +39,7 @@ void DisplayLink::platformInitialize()
+     m_vblankMonitor->setHandler([this] {
+         m_fpsThrottleCallCounter++;
+         if (m_fpsThrottleCallCounter >= m_fpsThrottleRatio) {
++            m_currentUpdate.frameTime = m_vblankMonitor->frameTime();
+             notifyObserversDisplayDidRefresh();
+             m_fpsThrottleCallCounter = 0;
+         }
+diff --git a/Source/WebKit/UIProcess/glib/DisplayVBlankMonitor.h b/Source/WebKit/UIProcess/glib/DisplayVBlankMonitor.h
+index 2914735..36a1640 100644
+--- a/Source/WebKit/UIProcess/glib/DisplayVBlankMonitor.h
++++ b/Source/WebKit/UIProcess/glib/DisplayVBlankMonitor.h
+@@ -26,6 +26,7 @@
+ #pragma once
+ 
+ #include <wtf/Function.h>
++#include <wtf/MonotonicTime.h>
+ #include <wtf/TZoneMalloc.h>
+ 
+ namespace WebKit {
+@@ -48,6 +49,8 @@ public:
+     virtual Type type() const = 0;
+ 
+     unsigned refreshRate() const { return m_refreshRate; }
++    // In the handler: the time of the frame it is called for (a GTK frame clock's), if there is one.
++    MonotonicTime frameTime() const { return m_frameTime; }
+ 
+     virtual void start() = 0;
+     virtual void stop() = 0;
+@@ -60,6 +63,7 @@ protected:
+     explicit DisplayVBlankMonitor(unsigned);
+ 
+     unsigned m_refreshRate;
++    MonotonicTime m_frameTime;
+     Function<void()> m_handler;
+ };
+ 
+diff --git a/Source/WebKit/UIProcess/glib/DisplayVBlankMonitorThreaded.cpp b/Source/WebKit/UIProcess/glib/DisplayVBlankMonitorThreaded.cpp
+index 2bcb04c..7615159 100644
+--- a/Source/WebKit/UIProcess/glib/DisplayVBlankMonitorThreaded.cpp
++++ b/Source/WebKit/UIProcess/glib/DisplayVBlankMonitorThreaded.cpp
+@@ -68,7 +68,7 @@ public:
+     enum class Result { Ticked, NoClock, TimedOut, Interrupted };
+ 
+     // The monitor's thread: waits for a tick newer than lastTick.
+-    Result waitForTick(uint64_t& lastTick, Seconds timeout)
++    Result waitForTick(uint64_t& lastTick, MonotonicTime& frameTime, Seconds timeout)
+     {
+         Locker locker { m_lock };
+         if (!m_hasClock)
+@@ -84,6 +84,7 @@ public:
+         if (!m_hasClock)
+             return Result::NoClock;
+         lastTick = m_tickCount;
++        frameTime = m_tickFrameTime;
+         return Result::Ticked;
+     }
+ 
+@@ -139,10 +140,11 @@ public:
+     FrameClockTicker() = default;
+ 
+ private:
+-    static void frameClockUpdate(GdkFrameClock*, FrameClockTicker* ticker)
++    static void frameClockUpdate(GdkFrameClock* frameClock, FrameClockTicker* ticker)
+     {
+         Locker locker { ticker->m_lock };
+         ticker->m_tickCount++;
++        ticker->m_tickFrameTime = MonotonicTime::fromRawSeconds(gdk_frame_clock_get_frame_time(frameClock) / 1000000.);
+         ticker->m_condition.notifyAll();
+     }
+ 
+@@ -199,6 +201,7 @@ private:
+     Lock m_lock;
+     Condition m_condition;
+     uint64_t m_tickCount { 0 };
++    MonotonicTime m_tickFrameTime;
+     uint64_t m_interrupts { 0 };
+     bool m_hasClock { false };
+     Vector<const void*, 2> m_wanted;
+@@ -269,7 +272,8 @@ bool DisplayVBlankMonitorThreaded::startThreadIfNeeded()
+             if (wasStopped && FrameClockTicker::isEnabled())
+                 lastTick = FrameClockTicker::singleton().currentTick();
+ 
+-            auto result = FrameClockTicker::isEnabled() ? FrameClockTicker::singleton().waitForTick(lastTick, frameClockTimeout) : FrameClockTicker::Result::NoClock;
++            m_frameTime = { };
++            auto result = FrameClockTicker::isEnabled() ? FrameClockTicker::singleton().waitForTick(lastTick, m_frameTime, frameClockTimeout) : FrameClockTicker::Result::NoClock;
+             if (result == FrameClockTicker::Result::Interrupted)
+                 continue;
+             if (result != FrameClockTicker::Result::Ticked) {
+diff --git a/Source/WebKit/WebProcess/WebPage/EventDispatcher.cpp b/Source/WebKit/WebProcess/WebPage/EventDispatcher.cpp
+index 0fd4a98..a248fd0 100644
+--- a/Source/WebKit/WebProcess/WebPage/EventDispatcher.cpp
++++ b/Source/WebKit/WebProcess/WebPage/EventDispatcher.cpp
+@@ -378,12 +378,15 @@ void EventDispatcher::dispatchGestureEvent(FrameIdentifier frameID, PageIdentifi
+ }
+ #endif
+ 
+-void EventDispatcher::notifyScrollingTreesDisplayDidRefresh(PlatformDisplayID displayID)
++void EventDispatcher::notifyScrollingTreesDisplayDidRefresh(PlatformDisplayID displayID, MonotonicTime frameTime)
+ {
+ #if ENABLE(ASYNC_SCROLLING) && ENABLE(SCROLLING_THREAD)
+     Locker locker { m_scrollingTreesLock };
+     for (Ref scrollingTree : m_scrollingTrees.values())
+-        scrollingTree->displayDidRefresh(displayID);
++        scrollingTree->displayDidRefresh(displayID, frameTime);
++#else
++    UNUSED_PARAM(displayID);
++    UNUSED_PARAM(frameTime);
+ #endif
+ }
+ 
+@@ -398,7 +401,7 @@ void EventDispatcher::displayDidRefresh(PlatformDisplayID displayID, const Displ
+     m_momentumEventDispatcher->displayDidRefresh(displayID);
+ #endif
+ 
+-    notifyScrollingTreesDisplayDidRefresh(displayID);
++    notifyScrollingTreesDisplayDidRefresh(displayID, displayUpdate.frameTime);
+ 
+     if (!sendToMainThread)
+         return;
+diff --git a/Source/WebKit/WebProcess/WebPage/EventDispatcher.h b/Source/WebKit/WebProcess/WebPage/EventDispatcher.h
+index 37debc2..5055cd7 100644
+--- a/Source/WebKit/WebProcess/WebPage/EventDispatcher.h
++++ b/Source/WebKit/WebProcess/WebPage/EventDispatcher.h
+@@ -112,7 +112,7 @@ public:
+ 
+     void initializeConnection(IPC::Connection&);
+ 
+-    void notifyScrollingTreesDisplayDidRefresh(WebCore::PlatformDisplayID);
++    void notifyScrollingTreesDisplayDidRefresh(WebCore::PlatformDisplayID, MonotonicTime frameTime = { });
+ 
+ private:
+     // IPC::MessageReceiver overrides.

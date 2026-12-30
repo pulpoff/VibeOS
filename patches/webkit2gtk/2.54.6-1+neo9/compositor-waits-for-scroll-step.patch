@@ -1,0 +1,82 @@
+Description: While a page scrolls, its other changes go with the scroll's next step
+ The compositor draws a picture for each request: one for the scroll's step, and one for the
+ main thread's rendering update (new tiles, a changed layer), which comes at any time between
+ two steps. That second picture showed the page where it was, and the one with the next step
+ was then late. Now, as long as steps keep coming (25 ms), such a change waits for the next
+ step and is drawn with it.
+Author: pulpoff <pashkovsky@gmail.com>
+Forwarded: no
+Last-Update: 2026-12-30
+diff --git a/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/ThreadedCompositor.cpp b/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/ThreadedCompositor.cpp
+index 48944dc..98fe3d8 100644
+--- a/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/ThreadedCompositor.cpp
++++ b/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/ThreadedCompositor.cpp
+@@ -68,6 +68,9 @@ WTF_IGNORE_WARNINGS_IN_THIRD_PARTY_CODE_END
+ namespace WebKit {
+ using namespace WebCore;
+ 
++// a scroll moves as long as its steps are not further apart than this (one at 60 Hz, and then some)
++static constexpr Seconds scrollStepTimeout = 25_ms;
++
+ WTF_MAKE_TZONE_ALLOCATED_IMPL(ThreadedCompositor);
+ 
+ Ref<ThreadedCompositor> ThreadedCompositor::create(WebPage& webPage, LayerTreeHost& layerTreeHost, CoordinatedSceneState& sceneState)
+@@ -209,12 +212,20 @@ void ThreadedCompositor::updateRenderTimer()
+     }
+ 
+     if (m_state.isRenderTimerActive) {
+-        if (!m_renderTimer.isActive())
++        if (shouldWaitForScrollStep())
++            m_renderTimer.startOneShot(std::max(0_s, m_state.lastScrollStepTime + scrollStepTimeout - MonotonicTime::now()));
++        else if (!m_renderTimer.isActive() || m_renderTimer.secondsUntilFire() > 0_s)
+             m_renderTimer.startOneShot(0_s);
+     } else
+         m_renderTimer.stop();
+ }
+ 
++bool ThreadedCompositor::shouldWaitForScrollStep() const
++{
++    assertIsHeld(m_state.lock);
++    return !m_state.reasons.contains(CompositionReason::AsyncScrolling) && MonotonicTime::now() - m_state.lastScrollStepTime < scrollStepTimeout;
++}
++
+ bool ThreadedCompositor::isOnlyRenderingUpdatePendingAndWaitingForTiles() const
+ {
+     assertIsHeld(m_state.lock);
+@@ -633,6 +644,14 @@ void ThreadedCompositor::requestComposition(CompositionReason reason)
+ {
+     Locker locker { m_state.lock };
+     m_state.reasons.add(reason);
++    if (reason == CompositionReason::AsyncScrolling) {
++        m_state.lastScrollStepTime = MonotonicTime::now();
++        // a timer that waits for this step
++        if (m_state.state == State::Scheduled && m_state.isRenderTimerActive) {
++            updateRenderTimer();
++            return;
++        }
++    }
+     scheduleUpdateLocked();
+ }
+ 
+diff --git a/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/ThreadedCompositor.h b/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/ThreadedCompositor.h
+index 30c6b9e..71a36eb 100644
+--- a/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/ThreadedCompositor.h
++++ b/Source/WebKit/WebProcess/WebPage/CoordinatedGraphics/ThreadedCompositor.h
+@@ -120,6 +120,7 @@ private:
+     void startRenderTimer();
+     void stopRenderTimer();
+     void updateRenderTimer();
++    bool shouldWaitForScrollStep() const;
+     bool isOnlyRenderingUpdatePendingAndWaitingForTiles() const;
+ 
+     void scheduleUpdateLocked();
+@@ -173,6 +174,9 @@ private:
+         State state WTF_GUARDED_BY_LOCK(lock) { State::Idle };
+         bool isRenderTimerActive WTF_GUARDED_BY_LOCK(lock) { false };
+         bool isWaitingForTiles WTF_GUARDED_BY_LOCK(lock) { false };
++        // While a scroll moves, its step is what a picture is drawn for, once a refresh: anything else (the main
++        // thread's rendering update) waits for the next step and goes with it, instead of being a second picture.
++        MonotonicTime lastScrollStepTime WTF_GUARDED_BY_LOCK(lock);
+         OptionSet<WebCore::CompositionReason> reasons WTF_GUARDED_BY_LOCK(lock);
+         Function<void()> didCompositeRenderingUpdateFunction WTF_GUARDED_BY_LOCK(lock);
+     } m_state;

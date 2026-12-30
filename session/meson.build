@@ -19,7 +19,7 @@ local_paths = ['sed', '-e', 's|/usr/local/sbin/|' + sbindir + '/|g', '-e', 's|/u
                '@INPUT@']
 foreach unit : ['vibeos.service', 'gnome-desktop.service', 'vibeos-dock.service', 'input-boost.service',
                 'vibeos-wakeup.service', 'vibeos-datausage.service', 'vibeos-wifi-idle.service', 'sim-apn.service',
-                'vibeos-logind-user-refresh.service']
+                'vibeos-logind-user-refresh.service', 'vibeos-charge-limit.service']
   configure_file(input: unit, output: unit, command: local_paths, capture: true, install_dir: systemd_system)
 endforeach
 

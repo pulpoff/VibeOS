@@ -1,3 +1,13 @@
+vibeos (1:0.3.2+1) unstable; urgency=medium
+
+  * Charging: phones stop charging at 88 % and start again at 83 %, to
+    keep the battery from swelling; on the S10 family, S9, S20 FE, S22,
+    Tab S5e and Mi Pad this needs their next kernel.
+  * The Browser's page is on a surface of its own, so the GPU does less
+    work while a page scrolls.
+
+ -- pulpoff <pashkovsky@gmail.com>  Wed, 30 Dec 2026 20:17:40 +0100
+
 vibeos (1:0.3.2) unstable; urgency=medium
 
   * The battery's time left comes from how the phone is really used,

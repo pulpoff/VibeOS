@@ -3,9 +3,11 @@ usr/libexec/vibeos-auth
 usr/sbin/input-boost
 usr/sbin/vibeos-wakeup
 usr/sbin/vibeos-datausage
+usr/sbin/vibeos-charge-limit
 usr/lib/systemd/system/input-boost.service
 usr/lib/systemd/system/vibeos-wakeup.service
 usr/lib/systemd/system/vibeos-datausage.service
+usr/lib/systemd/system/vibeos-charge-limit.service
 usr/share/dbus-1/system.d/vibeos.Wakeup.conf
 usr/share/dbus-1/system.d/vibeos.DataUsage.conf
 usr/bin/vibeos-theme
