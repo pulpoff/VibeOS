@@ -106,6 +106,40 @@ inst_dpkg_files (const char *package)
   return g_strsplit (g_strchomp (out), "\n", -1);
 }
 
+GStrv
+inst_dpkg_depends (const char *package)
+{
+  const char *argv[] = { "dpkg-query", "--show", "--showformat=${db:Status-Abbrev}\t${Depends}, ${Pre-Depends}\n",
+                         "--", package, NULL };
+  g_autofree char *out = package && *package ? run (NULL, argv) : NULL;
+  g_auto (GStrv) lines = out ? g_strsplit (out, "\n", -1) : NULL;
+  g_autoptr (GStrvBuilder) names = g_strv_builder_new ();
+  g_autoptr (GHashTable) seen = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+
+  /* "a (>= 1), b:any | c" (every architecture of a multi-arch package installed: the same relations) */
+  for (guint i = 0; lines && lines[i]; i++)
+    {
+      g_auto (GStrv) fields = g_strsplit (lines[i], "\t", 2);
+      g_auto (GStrv) items = NULL;
+
+      if (g_strv_length (fields) < 2 || !has_files (fields[0]))
+        continue;
+      items = g_strsplit_set (fields[1], ",|", -1);
+      for (guint j = 0; items[j]; j++)
+        {
+          char *name = g_strstrip (items[j]);
+
+          name[strcspn (name, " (:")] = '\0';
+          if (*name && !g_hash_table_contains (seen, name))
+            {
+              g_hash_table_add (seen, g_strdup (name));
+              g_strv_builder_add (names, name);
+            }
+        }
+    }
+  return g_strv_builder_end (names);
+}
+
 const char *
 inst_dpkg_native_arch (void)
 {

@@ -18,9 +18,13 @@
     - any uninstall;
     - installing any .deb file (InstallFile).
   A new package with nothing else to install goes straight to polkit's password dialog. App Installer refuses,
-  without asking, to remove part of VibeOS (any vibeos-* package), the shell, the window manager or the session, or a
-  package the system marks Essential or Priority: required, or to install something that would remove one; the job
-  then finishes as "refused". It also refuses an install or update that would update a package of VibeOS's System
+  without asking, to remove VibeOS itself (the vibeos metapackage and every package its Depends names), VibeOS's
+  pieces that are no app (a vibeos-* package with no desktop file in /usr/share/applications, the device and kernel
+  packages, VibeOS's libraries and fonts), Settings, Software, App Installer, the Phone app and Messaging, the shell,
+  the window manager or the session, or a package the system marks Essential or Priority: required; or to uninstall or
+  install something that would remove one of them. The job then finishes as "refused". Every other app is the user's
+  to uninstall: the apps vibeos only recommends (Camera, Weather, the Browser, ...) and the apps from Software (Car,
+  Getit, OBD2, Podcasts, Navi, ...). CanRemove tells beforehand. It also refuses an install or update that would update a package of VibeOS's System
   update (the VibeOS archive's "system" component): those move only with SystemUpdate ("Needs the system update
   first").
 
@@ -72,7 +76,7 @@
     "done"       installed or removed (or already installed in that version: nothing to do)
     "cancelled"  the user said no (in the sheet, or by closing the password dialog), or Cancel stopped it
     "refused"    App Installer will not do it, or it cannot be done: a dependency cannot be met, no such package,
-                 it would remove part of VibeOS, it is made for another architecture
+                 it would remove part of VibeOS (the rules above), it is made for another architecture
     "failed"     it went wrong: no network, another install holding the lock, a broken package, no space, ...
   Message is one sentence for the user, in English ("Notes 1.3 is installed.", "Packages it needs could not be
   downloaded. Check the internet connection and try again.").
@@ -100,6 +104,16 @@
       <arg name="name" type="s" direction="in"/>
       <arg name="options" type="a{sv}" direction="in"/>
       <arg name="job" type="u" direction="out"/>
+    </method>
+    <!-- Whether RemovePackage would uninstall the installed package `name` by the rules above: `removable` false
+         with `reason`, one sentence for the user, when it would be refused ("vibeos-launcher is part of VibeOS
+         itself, so it stays installed.", or that it is not installed); `reason` empty when it is removable. The
+         package alone: what its uninstall would take with it is checked by the job, which can still refuse. Answers
+         from dpkg at once, with no job, no sheet and no password (Settings: whether an app's page has Uninstall). -->
+    <method name="CanRemove">
+      <arg name="name" type="s" direction="in"/>
+      <arg name="removable" type="b" direction="out"/>
+      <arg name="reason" type="s" direction="out"/>
     </method>
     <!-- Stop a job of the caller's own. Before the real transaction it always stops; during it, only while
          PackageKit can stop it (the download), not once dpkg runs. Finished follows. -->

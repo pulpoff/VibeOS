@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-installer\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-19 10:40+0100\n"
+"POT-Creation-Date: 2026-12-30 01:57+0100\n"
 "PO-Revision-Date: 2026-11-25 22:34+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: Hebrew\n"
@@ -52,10 +52,24 @@ msgstr "עדיין לא זמין"
 msgid "This update is not available yet. Try again in a few minutes."
 msgstr "העדכון הזה עדיין לא זמין. יש לנסות שוב בעוד כמה דקות."
 
+#. TRANSLATORS: %s is a package's name ("vibeos-software"): Settings, Software or App Installer
 #: src/inst-job.c
 #, c-format
-msgid "%s is part of VibeOS."
-msgstr "החבילה %s היא חלק מ-VibeOS."
+msgid "%s is what installs and uninstalls apps, so it stays installed."
+msgstr "החבילה %s מתקינה ומסירה אפליקציות, ולכן היא נשארת מותקנת."
+
+#. TRANSLATORS: %s is a package's name ("vibeos-dialer"): the Phone app or Messaging
+#: src/inst-job.c
+#, c-format
+msgid ""
+"%s makes and answers the phone's calls and texts, so it stays installed."
+msgstr "החבילה %s מטפלת בשיחות ובהודעות של הטלפון, ולכן היא נשארת מותקנת."
+
+#. TRANSLATORS: %s is a package's name ("vibeos-launcher")
+#: src/inst-job.c
+#, c-format
+msgid "%s is part of VibeOS itself, so it stays installed."
+msgstr "החבילה %s היא חלק מ-VibeOS עצמה, ולכן היא נשארת מותקנת."
 
 #: src/inst-job.c
 #, c-format
@@ -268,8 +282,12 @@ msgstr "מתבצעת בדיקה של מה עוד נדרש לה"
 #. * shows this sentence alone
 #: src/inst-job.c
 #, c-format
-msgid "%s can’t run on VibeOS yet. It is made with %s, which works only with X11, and apps on VibeOS use Wayland."
-msgstr "%s עדיין לא פועלת ב-VibeOS. היא בנויה עם %s, שעובד רק עם X11, ואפליקציות ב-VibeOS משתמשות ב-Wayland."
+msgid ""
+"%s can’t run on VibeOS yet. It is made with %s, which works only with X11, "
+"and apps on VibeOS use Wayland."
+msgstr ""
+"%s עדיין לא פועלת ב-VibeOS. היא בנויה עם %s, שעובד רק עם X11, ואפליקציות "
+"ב-VibeOS משתמשות ב-Wayland."
 
 #: src/inst-job.c
 msgid "Can’t run on VibeOS yet"
@@ -365,7 +383,7 @@ msgstr "לא ניתן להסיר תוכנה"
 msgid "dpkg, which keeps track of the installed software, is missing."
 msgstr "dpkg, שעוקב אחרי התוכנה המותקנת, חסר."
 
-#: src/inst-job.c
+#: src/inst-job.c src/inst-service.c
 #, c-format
 msgid "“%s” is not installed."
 msgstr "החבילה \"%s\" לא מותקנת."
