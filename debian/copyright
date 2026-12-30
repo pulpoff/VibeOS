@@ -887,6 +887,106 @@ Comment:
  trademarks of Google LLC (TRADEMARKS.txt, installed with the package's
  documentation): the package's name leaves them out.
 
+Files: fonts/robotoflex/*
+Copyright: 2011 The Roboto Flex Project Authors (https://github.com/googlefonts/roboto-flex)
+License: OFL-1.1
+Comment:
+ Roboto Flex 3.200, unmodified, without Reserved Font Names, from the
+ upstream release 3.200 (tag commit 739e06dc46ebb14cddd88b9768a6c1504d4677f6):
+ https://github.com/googlefonts/roboto-flex/releases/download/3.200/roboto-flex-fonts.zip
+ sha256 6b2b14e11308c7d3e8388b623cf740c46b872e7519198e0cff8062e52b75239b (the
+ release gives no digest of its own). The zip's
+ roboto-flex-fonts/fonts/variable/RobotoFlex[GRAD,XOPQ,XTRA,YOPQ,YTAS,YTDE,YTFI,YTLC,YTUC,opsz,slnt,wdth,wght].ttf
+ (sha256 a55c1e67f6dcf27f2bb71dc3e4c03d3abcbc5054411aac943b2f94985195825e),
+ here RobotoFlex.ttf: renamed, not changed (its brackets are globs to
+ dh_install). OFL.txt is the repository's at the tag. "Roboto" is a
+ trademark of Google LLC: the package's description says it is not
+ affiliated with Google.
+
+Files: fonts/selawik/*
+Copyright: 2015 Microsoft Corporation (www.microsoft.com), with Reserved Font Name Selawik
+License: OFL-1.1
+Comment:
+ Selawik 1.01, unmodified, from the upstream release 1.01 (tag commit
+ b65ff9ce7c4673e75ec5c622924a6b6f61f2f876):
+ https://github.com/microsoft/Selawik/releases/download/1.01/Selawik_Release.zip
+ sha256 3f62c51e05e3b5a1e6241cf92a371f0be2ea1183aa87b30718bbd40832a8d423 (the
+ release gives no digest of its own). Its five TrueType files, by their
+ names in the zip and their sha256: selawk.ttf (Regular)
+ e9d98518d8ac2817782a9a382430463a2e0793ea68350b695bb727d9a830ee1c,
+ selawkb.ttf (Bold)
+ f0db5e174a90e0956ad7d2844bdca1d5e6da92ec65b2c04e57ba9b180668c904,
+ selawkl.ttf (Light)
+ 8e19d073091a1e869b5b0d48b925e605c0a4c6ece7df7b22a364fb065314c4c5,
+ selawksb.ttf (Semibold)
+ 0a9e9d0549a10f24bef9b3a29e06fe6e0b5c21e7a784c503b048a307841a7783,
+ selawksl.ttf (Semilight)
+ 8620960344f12093482cded984a1aafa5a57d24cbf7e9299da125ccf0e9d4102; the zip's
+ web formats are left out. LICENSE.txt is the repository's at the tag.
+ "Selawik" is a Reserved Font Name (so the files stay as Microsoft made
+ them) and a trademark of Microsoft Corporation.
+
+Files: fonts/exo2/*
+Copyright: 2013 The Exo 2 Project Authors (https://github.com/googlefonts/Exo-2.0)
+License: OFL-1.1
+Comment:
+ Exo 2 2.010, unmodified, without Reserved Font Names, as Google Fonts ships
+ it in ofl/exo2 of https://github.com/google/fonts at commit
+ d50d12f162efc7bde4ce60f64b03949c56c9f317: Exo2[wght].ttf (sha256
+ 205a448676a2586f9c57c25f3d5c58ca8db7e6cf5edf7506783a010c6fe2bfb5) and
+ Exo2-Italic[wght].ttf (sha256
+ bad568cea9ed23d6ae4aea41ad3f7747752952aabdd85d7f01474af392a21b32), here
+ Exo2.ttf and Exo2-Italic.ttf: renamed, not changed (their brackets are
+ globs to dh_install). OFL.txt is that directory's.
+
+Files: fonts/orbitron/*
+Copyright: 2018 The Orbitron Project Authors (https://github.com/theleagueof/orbitron), with Reserved Font Name "Orbitron"
+License: OFL-1.1
+Comment:
+ Orbitron 2.001, unmodified, as Google Fonts ships it in ofl/orbitron of
+ https://github.com/google/fonts at commit
+ d50d12f162efc7bde4ce60f64b03949c56c9f317: Orbitron[wght].ttf (sha256
+ f42db2dd16e642258e35782916eceb1dcdbea06fb958d77ad71dc5963587e8fd), here
+ Orbitron.ttf: renamed, not changed. OFL.txt is that directory's.
+ "Orbitron" is a Reserved Font Name: the file stays as it is shipped.
+
+Files: fonts/audiowide/*
+Copyright: 2012 Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Name "Audiowide"
+License: OFL-1.1
+Comment:
+ Audiowide 1.003, unmodified, as Google Fonts ships it in ofl/audiowide of
+ https://github.com/google/fonts at commit
+ d50d12f162efc7bde4ce60f64b03949c56c9f317: Audiowide-Regular.ttf (sha256
+ c7c0f2b0f6fad8c623e31772ce79f94a4edb9321ffce9fce978ea892d20ae730). OFL.txt
+ is that directory's. "Audiowide" is a Reserved Font Name: the file stays
+ as it is shipped.
+
+Files: fonts/noto-hebrew/*
+Copyright: 2022 The Noto Project Authors (https://github.com/notofonts/hebrew)
+License: OFL-1.1
+Comment:
+ Noto Sans Hebrew 3.001, unmodified, without Reserved Font Names, from the
+ upstream release NotoSansHebrew-v3.001 (tag object
+ cfcc77afa76239f6c52afa86b3d56c69b75852d2):
+ https://github.com/notofonts/hebrew/releases/download/NotoSansHebrew-v3.001/NotoSansHebrew-v3.001.zip
+ sha256 df0a71814b4e63644cf40fcc4529111b61266b7a2dafbe95068b29a7520cc3cb (the
+ release gives no digest of its own). The zip's
+ NotoSansHebrew/full/variable-ttf/NotoSansHebrew[wdth,wght].ttf (sha256
+ 890d71f693003e0a6cbd5984461fd68e698e285e99206b2491cf100f478f4092), here
+ NotoSansHebrew.ttf: renamed, not changed (its brackets are globs to
+ dh_install). OFL.txt is the zip's.
+
+Files: fonts/heebo/*
+Copyright: 2014 The Heebo Project Authors (https://github.com/OdedEzer/heebo)
+License: OFL-1.1
+Comment:
+ Heebo 3.100, unmodified, without Reserved Font Names, as Google Fonts ships
+ it in ofl/heebo of https://github.com/google/fonts at commit
+ d50d12f162efc7bde4ce60f64b03949c56c9f317: Heebo[wght].ttf (sha256
+ 18f930b583fa8fe6b40b2f8263b7ac6afbac07adc91a12467874e7467d3ace30), here
+ Heebo.ttf: renamed, not changed (its brackets are globs to dh_install).
+ OFL.txt is that directory's.
+
 Files: patches/mutter/*.patch
        patches/gnome-shell/*.patch
        patches/modemmanager/*/*.patch

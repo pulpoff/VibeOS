@@ -39,15 +39,19 @@ sed -i -E 's/^(export const (LOCK_DEADLINE_S|EXIT_AFTER_S) = ).*;$/\1900;/' "$ex
 sed -i 's/this._startupHold = Main.layoutManager.holdStartup?.() ?? null;/this._startupHold = null;/' "$ext/extension.js"
 grep -q 'this._startupHold = null;$' "$ext/extension.js" ||
 	{ echo "shade-skins-shell: the startup hold not taken out" >&2; exit 1; }
-# the repository's Google Sans Flex and Roboto, as a phone has them
+# the repository's Google Sans Flex and VibeOS Roboto (Roboto Flex, Roboto 3: 56-vibeos-roboto.conf), as a phone
+# has them
 sansflex=$(cd "$src/../fonts/sansflex" 2>/dev/null && pwd || true)
 roboto=$(cd "$src/../libvibeos/fonts" 2>/dev/null && pwd || true)
+robotoflex=$(cd "$src/../fonts/robotoflex" 2>/dev/null && pwd || true)
 cat > "$t/fonts.conf" <<EOF
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
 <fontconfig>
   ${sansflex:+<dir>$sansflex</dir>}
+  ${robotoflex:+<dir>$robotoflex</dir>}
   ${roboto:+<dir>$roboto</dir>}
+  ${roboto:+<include>$roboto/56-vibeos-roboto.conf</include>}
   <dir>/usr/share/fonts</dir>
   <cachedir>$t/fc-cache</cachedir>
 </fontconfig>

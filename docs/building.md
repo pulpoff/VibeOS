@@ -57,8 +57,13 @@ shell; the device images do.
 | `vibeos-parallax-solar-system` | The default wallpaper: a tilt-parallax solar system from NASA's public-domain images |
 | `sim-apn` | Sets up a mobile data profile for every new SIM |
 | `vibeos-unifiedpush` | Push messages for the apps: one connection to the push server for all of them (UnifiedPush) |
-| `libvibeos-1-0`, `libspongy-1-0`, `libspongy-gtk-1-0`, `gir1.2-spongy-1`, `fonts-vibeos-roboto` | The apps' Material 3 widgets, Android-style scroll physics, and Roboto |
+| `libvibeos-1-0`, `libspongy-1-0`, `libspongy-gtk-1-0`, `gir1.2-spongy-1`, `fonts-vibeos-roboto` | The apps' Material 3 widgets, Android-style scroll physics, and their font, VibeOS Roboto: Roboto Flex, with Android's Roboto 3 for what it lacks |
 | `fonts-vibeos-sansflex` | Google Sans Flex, unmodified from Google's release: the shell's own font where it is installed, and a choice in Settings' Font (`vibeos` recommends it) |
+| `fonts-vibeos-robotoflex` | Roboto Flex, unmodified from Google's release: the apps' font, and a choice in Settings' Font for the shell too |
+| `fonts-vibeos-selawik` | Selawik, Microsoft's open font metric-compatible with Segoe UI, unmodified from its release: a choice in Settings' Font |
+| `fonts-vibeos-display` | Exo 2, Orbitron and Audiowide, display faces unmodified from Google Fonts: choices in Settings' Font |
+| `fonts-vibeos-heebo` | Heebo, a Hebrew and Latin sans-serif unmodified from Google Fonts: a choice in Settings' Font |
+| `fonts-vibeos-noto-hebrew` | Noto Sans Hebrew, unmodified from the Noto project's release: the system's Hebrew beside any font, and a choice in Settings' Font |
 
 Dictate's and Vibe's speech recognisers are [Moonshine](https://github.com/moonshine-ai/moonshine) (MIT; English, German,
 Spanish, with punctuation) and [Vosk](https://alphacephei.com/vosk/) (Apache-2.0; French, Italian, Russian). They are

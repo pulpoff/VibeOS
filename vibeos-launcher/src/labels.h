@@ -10,6 +10,14 @@
 /* the largest font size the labels follow (Settings' largest; the shell's status bar and shade stop there too) */
 #define LABEL_SCALE_MAX 2.0
 
+/* The optical size the labels are set at, whatever their size: Roboto Flex's cut for headlines, within 2 % of the
+ * width of Android's Roboto 3 in bold, which the labels were set in before. Its cuts for text (8 to 24) are wider: on
+ * the 5-column phone's rooms fewer names take one line at a font size of 1 (ru Настройки, Календарь), and at 14 and
+ * below one fits nowhere without "…" (ru Просмотрщик изображений). Its cuts for display (36 up) are tight for a 12 sp
+ * label. At 28, of the ten languages' names only fr Paramètres and pl Dyktowanie take two lines at a font size of 1
+ * where they took one in Roboto 3 (tests/test-labels.c). */
+#define LABEL_OPSZ 28
+
 /* VibeOS Roboto's cap height, of its em (1456 / 2048): a label's ink top is its first baseline less this */
 #define LABEL_CAP_HEIGHT 0.711f
 

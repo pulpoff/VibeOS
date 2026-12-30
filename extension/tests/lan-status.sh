@@ -18,15 +18,19 @@ trap 'rm -rf "${t:?}"' EXIT
 shots=${2:-$t/shots}
 mkdir -p "$t/m" "$shots"
 
-# the repository's Google Sans Flex and Roboto, nothing of the system's
+# the repository's Google Sans Flex and VibeOS Roboto (Roboto Flex, Roboto 3: 56-vibeos-roboto.conf), nothing of
+# the system's
 roboto=$(cd "$src/../libvibeos/fonts" 2>/dev/null && pwd || true)
+robotoflex=$(cd "$src/../fonts/robotoflex" 2>/dev/null && pwd || true)
 sansflex=$(cd "$src/../fonts/sansflex" 2>/dev/null && pwd || true)
 cat > "$t/fonts.conf" <<EOF
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
 <fontconfig>
   ${sansflex:+<dir>$sansflex</dir>}
+  ${robotoflex:+<dir>$robotoflex</dir>}
   ${roboto:+<dir>$roboto</dir>}
+  ${roboto:+<include>$roboto/56-vibeos-roboto.conf</include>}
   <cachedir>$t/fc-cache</cachedir>
 </fontconfig>
 EOF

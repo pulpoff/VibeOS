@@ -133,11 +133,15 @@ is_reader_font (const char *name)
   return !g_ascii_strcasecmp (name, "VibeOS Roboto");
 }
 
-/* `match` of `family` (any of its names) */
+/* `match` of `family` (any of its names); the apps' VibeOS Roboto is Roboto Flex first, the font fontconfig matches
+ * it with (56-vibeos-roboto.conf) */
 static gboolean
 is_family (FcPattern *match, const char *family)
 {
   FcChar8 *name;
+
+  if (!g_ascii_strcasecmp (family, "VibeOS Roboto"))
+    family = "Roboto Flex";
 
   for (int i = 0; FcPatternGetString (match, FC_FAMILY, i, &name) == FcResultMatch; i++)
     if (!g_ascii_strcasecmp ((const char *) name, family))

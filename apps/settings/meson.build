@@ -150,11 +150,25 @@ test('apn-nm', find_program('sh'),
                                                 dependencies: [gio, libnm]), standin],
      timeout: 600)
 fonts_conf = configuration_data()
-fonts_conf.set('ROBOTO', meson.current_source_dir() / '..' / '..' / 'libvibeos' / 'fonts')
 fonts_conf.set('MONO', meson.current_source_dir() / '..' / 'camera' / 'data' / 'fonts')
 fonts_conf.set('SANSFLEX', meson.current_source_dir() / '..' / '..' / 'fonts' / 'sansflex')
+fonts_conf.set('ROBOTOFLEX', meson.current_source_dir() / '..' / '..' / 'fonts' / 'robotoflex')
+fonts_conf.set('SELAWIK', meson.current_source_dir() / '..' / '..' / 'fonts' / 'selawik')
+fonts_conf.set('EXO2', meson.current_source_dir() / '..' / '..' / 'fonts' / 'exo2')
+fonts_conf.set('ORBITRON', meson.current_source_dir() / '..' / '..' / 'fonts' / 'orbitron')
+fonts_conf.set('AUDIOWIDE', meson.current_source_dir() / '..' / '..' / 'fonts' / 'audiowide')
+fonts_conf.set('NOTO_HEBREW', meson.current_source_dir() / '..' / '..' / 'fonts' / 'noto-hebrew')
+fonts_conf.set('HEEBO', meson.current_source_dir() / '..' / '..' / 'fonts' / 'heebo')
 fonts_conf.set('CACHE', meson.current_build_dir() / 'test-fonts-cache')
-test('fonts', executable('test-fonts', 'tests/test-fonts.c', link_with: fonts, dependencies: [gio, fontconfig]),
+# Debian's Inter (fonts-inter-variable) and Pretendard (fonts-pretendard) where the build machine has them: the test
+# checks them too
+test_inter = '/usr/share/fonts/truetype/inter-vf'
+test_pretendard = '/usr/share/fonts/opentype/pretendard'
+fonts_conf.set('INTER', fs.is_dir(test_inter) ? '<dir>@0@</dir>'.format(test_inter) : '')
+fonts_conf.set('PRETENDARD', fs.is_dir(test_pretendard) ? '<dir>@0@</dir>'.format(test_pretendard) : '')
+test('fonts', executable('test-fonts', 'tests/test-fonts.c', link_with: fonts, dependencies: [gio, fontconfig],
+                         c_args: ['-DTEST_INTER=@0@'.format(fs.is_dir(test_inter) ? 1 : 0),
+                                  '-DTEST_PRETENDARD=@0@'.format(fs.is_dir(test_pretendard) ? 1 : 0)]),
      env: ['FONTCONFIG_FILE=' + configure_file(input: 'tests/fonts.conf.in', output: 'test-fonts.conf',
                                                configuration: fonts_conf).full_path()])
 # and a new language resetting Vibe's own pick of one, against Vibe's schema where the source tree has it

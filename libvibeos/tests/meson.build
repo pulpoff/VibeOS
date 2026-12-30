@@ -76,10 +76,10 @@ test_restart_child = executable('test-restart-child', 'test-restart-child.c', '.
 test('restart', find_program('python3'), args: [files('test-restart.py'), meson.current_build_dir()],
   depends: test_restart_child, env: test_env, timeout: 120)
 
-# VibeosFitLabel's scale, measured in the font in libvibeos/fonts
+# VibeosFitLabel's scale, measured in the apps' font, Roboto Flex (fonts/robotoflex)
 test_fit = executable('test-fit', 'test-fit.c',
   dependencies: [vibeos_dep, dependency('fontconfig'), dependency('pangocairo'), libm],
-  c_args: ['-DFONT="@0@"'.format(meson.current_source_dir() / '..' / 'fonts' / 'VibeosRoboto.ttf')])
+  c_args: ['-DFONT="@0@"'.format(meson.current_source_dir() / '..' / '..' / 'fonts' / 'robotoflex' / 'RobotoFlex.ttf')])
 test('fit', test_fit, env: test_env)
 
 # an app's icon from the launcher's icon pack (vibeos-app-icon.h), in a data dir and a schema dir of the test's own

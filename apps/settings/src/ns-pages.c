@@ -1658,7 +1658,8 @@ accent_picker (GSettings *theme)
  * VibeOS apps follow vibeos.Interface font at once (libvibeos, extension/theme.js); GNOME's own apps follow
  * org.gnome.desktop.interface font-name, set with it. */
 
-/* a label in `family`'s face, NULL for the system's (the apps' VibeOS Roboto), over the stylesheet's family */
+/* a label in `family`'s face, NULL for the system's (the apps' VibeOS Roboto: Roboto Flex), over the stylesheet's
+ * family */
 static GtkWidget *
 font_label (const char *text, const char *family, const char *css_class)
 {
@@ -1725,7 +1726,9 @@ font_picker (GSettings *ui)
   gtk_widget_add_css_class (flow, "ns-fonts");
   gtk_flow_box_set_selection_mode (GTK_FLOW_BOX (flow), GTK_SELECTION_NONE);
   gtk_flow_box_set_homogeneous (GTK_FLOW_BOX (flow), TRUE);
-  gtk_flow_box_set_min_children_per_line (GTK_FLOW_BOX (flow), 3);
+  /* two a line on a phone, up to five where there is room: three (104 dp each, the card's padding round them) asked
+   * 376 dp of the page, more than a phone's 360, and the page went past the screen's edge */
+  gtk_flow_box_set_min_children_per_line (GTK_FLOW_BOX (flow), 2);
   gtk_flow_box_set_max_children_per_line (GTK_FLOW_BOX (flow), 5);
   /* System first, then the fonts */
   g_ptr_array_insert (choices, 0, NULL);
@@ -1733,14 +1736,14 @@ font_picker (GSettings *ui)
     const char *family = choices->pdata[i];
     GtkWidget *b = gtk_toggle_button_new ();
     GtkWidget *v = gtk_box_new (GTK_ORIENTATION_VERTICAL, 2);
+    g_autofree char *name = family ? ns_font_label (family) : g_strdup (_("System"));
     gtk_widget_add_css_class (b, "ns-font");
     /* TRANSLATORS: a font's preview, shown in each font Settings offers: a capital and a small letter of your
      * alphabet (in an alphabet without capitals, two of its letters) */
     gtk_box_append (GTK_BOX (v), font_label (_("Aa"), family, "ns-font-sample"));
-    gtk_box_append (GTK_BOX (v), font_label (family ? family : _("System"), family, "ns-font-name"));
+    gtk_box_append (GTK_BOX (v), font_label (name, family, "ns-font-name"));
     gtk_button_set_child (GTK_BUTTON (b), v);
-    gtk_accessible_update_property (GTK_ACCESSIBLE (b), GTK_ACCESSIBLE_PROPERTY_LABEL, family ? family : _("System"),
-                                    -1);
+    gtk_accessible_update_property (GTK_ACCESSIBLE (b), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
     if (first)
       gtk_toggle_button_set_group (GTK_TOGGLE_BUTTON (b), GTK_TOGGLE_BUTTON (first));
     else

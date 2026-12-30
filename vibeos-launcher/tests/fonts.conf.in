@@ -1,8 +1,11 @@
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-<!-- test-text: the repository's two fonts and nothing of the system's -->
+<!-- test-text: the repository's VibeOS Roboto, Roboto Flex and Roboto 3 behind it (56-vibeos-roboto.conf), and
+     Droid Sans Mono, and nothing of the system's -->
 <fontconfig>
+  <dir>@ROBOTOFLEX@</dir>
   <dir>@ROBOTO@</dir>
+  <include>@ROBOTO_CONF@</include>
   <dir>@MONO@</dir>
   <cachedir>@CACHE@</cachedir>
 </fontconfig>

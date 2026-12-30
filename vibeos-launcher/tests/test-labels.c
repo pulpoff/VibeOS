@@ -1,5 +1,6 @@
 /* The apps' labels at the system's Font size (labels.c), on a fontconfig of the test's own: the repository's VibeOS
- * Roboto, and DejaVu Sans where the system has it (Hebrew's letters), as on the phone.
+ * Roboto (Roboto Flex, Roboto 3 behind it) and Noto Sans Hebrew for Hebrew's letters (56-vibeos-roboto.conf), and
+ * DejaVu Sans behind them where the system has it, as on the phone; the labels' face as tiles.c sets it (LABEL_OPSZ).
  *   - The curve is libvibeos's: 12 sp at 1, 1.5 and 2 is 12, 18 and 24 px, and at 2.5 still 24 (the labels stop at 2).
  *   - At a font size of 1 a name that fits the narrow room on one line is laid out as it always was.
  *   - Every name of the apps a phone comes with, in the ten languages VibeOS speaks, fits the home's and the drawer's
@@ -45,7 +46,7 @@ gfx_push (GfxTex *tex, GfxPipe pipe)
 static TextFont *
 label_font (float px)
 {
-  return text_font_axes ("VibeOS Roboto", 700, px, "opsz=72,ROND=100");
+  return text_font_axes ("VibeOS Roboto", 700, px, "opsz=" G_STRINGIFY (LABEL_OPSZ) ",ROND=100");
 }
 
 /* home.c's and drawer.c's rooms on that phone: the cells 68.8 wide less 3 a side; a home cell 116 high, its last
