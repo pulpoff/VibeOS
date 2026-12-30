@@ -719,6 +719,8 @@ on_load_changed (WebKitWebView *v, WebKitLoadEvent ev, NbTab *t)
 {
   if (ev == WEBKIT_LOAD_STARTED)
     nb_select_reset (t);
+  if (ev == WEBKIT_LOAD_COMMITTED || ev == WEBKIT_LOAD_FINISHED)
+    nb_threads_check ();
   if (ev == WEBKIT_LOAD_STARTED && t->tls_error_page) {
     /* WebKit's error page for the refused certificate: its load keeps the warning sign and the certificate */
     t->tls_error_page = FALSE;
