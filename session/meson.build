@@ -85,8 +85,9 @@ install_data('systemd-user/org.gnome.Shell@vibeos.service.d/60-vibeos-no-x11.con
 install_data('systemd-user/org.gnome.Shell@user.service.d/60-vibeos-no-x11.conf',
              install_dir: systemd_user / 'org.gnome.Shell@user.service.d')
 test('no-x11', find_program('tests/no-x11.sh'), args: [meson.current_source_dir(), meson.current_build_dir()])
-# GNOME's smartcard, USB protection and sharing daemons skipped on a phone, which has nothing for them (see the files)
-foreach u : ['Smartcard', 'UsbProtection', 'Sharing']
+# GNOME's smartcard, USB protection, sharing and date and time daemons skipped on a phone, which has nothing for them
+# or (the time zone) vibeos-timezone instead (see the files)
+foreach u : ['Smartcard', 'UsbProtection', 'Sharing', 'Datetime']
   install_data('systemd-user/org.gnome.SettingsDaemon.' + u + '.service.d/50-vibeos.conf',
                install_dir: systemd_user / ('org.gnome.SettingsDaemon.' + u + '.service.d'))
 endforeach
