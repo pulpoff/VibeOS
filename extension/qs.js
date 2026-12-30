@@ -16,7 +16,7 @@ import * as SystemActions from 'resource:///org/gnome/shell/misc/systemActions.j
 import * as Volume from 'resource:///org/gnome/shell/ui/status/volume.js';
 
 import {addEndMark} from './endmark.js';
-import {Canvas, hasIcon, paintIcon, VectorIcon} from './icons.js';
+import {Canvas, hasIcon, paintIconKept, VectorIcon} from './icons.js';
 import {_, DATE_SHORT, formatDate, N_, ngettext, pgettext} from './l10n.js';
 import {animate, animateSpring, Animator, clamp, lerp, Spring} from './motion.js';
 import {MediaCard} from './media.js';
@@ -1024,7 +1024,8 @@ class LevelSlider extends St.Widget {
         setSource(cr, Color.primary);
         cr.fill();
 
-        // the icon at the end of the inactive segment while it fits there, else at the end of the active one
+        // the icon at the end of the inactive segment while it fits there, else at the end of the active one; its
+        // paths kept (paintIconKept): the track is drawn anew in every frame of a drag
         const icon = this._spec.icon(this._value);
         const fitsInactive = TRACK_ICON < w - inactiveStart - 2 * TRACK_ICON_PAD;
         const fitsActive = TRACK_ICON < activeEnd - 2 * TRACK_ICON_PAD;
@@ -1034,11 +1035,11 @@ class LevelSlider extends St.Widget {
             this._setIconSide(true);
         const iy = top + (TRACK_H - TRACK_ICON) / 2;
         if (fitsInactive || this._inactiveIconAlpha > 0) {
-            paintIcon(cr, icon, w - TRACK_ICON_PAD - TRACK_ICON, iy, TRACK_ICON, Color.onSurface,
+            paintIconKept(cr, icon, w - TRACK_ICON_PAD - TRACK_ICON, iy, TRACK_ICON, Color.onSurface,
                 this._inactiveIconAlpha);
         }
         if (fitsActive && this._activeIconAlpha > 0) {
-            paintIcon(cr, icon, activeEnd - TRACK_ICON_PAD - TRACK_ICON, iy, TRACK_ICON, Color.onPrimary,
+            paintIconKept(cr, icon, activeEnd - TRACK_ICON_PAD - TRACK_ICON, iy, TRACK_ICON, Color.onPrimary,
                 this._activeIconAlpha);
         }
     }

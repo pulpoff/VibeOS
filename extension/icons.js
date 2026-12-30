@@ -54,15 +54,18 @@ export function paintIcon(cr, name, x, y, size, color, alpha = 1) {
     paintIconData(cr, ICONS[name] ?? FA_ICONS[name], x, y, size, color, alpha);
 }
 
-// The same for an icon of another icon-data module (the keyboard has its own)
-export function paintIconData(cr, icon, x, y, size, color, alpha = 1) {
+// The same for an icon of another icon-data module (the keyboard has its own). @paths: where its paths are kept, one
+// per op: an empty array is filled as they are traced, a filled one is appended from (paintIconKept)
+export function paintIconData(cr, icon, x, y, size, color, alpha = 1, paths = null) {
     if (!icon)
         return;
     const s = size / Math.max(icon.w, icon.h);
     cr.save();
     cr.translate(x + (size - icon.w * s) / 2, y + (size - icon.h * s) / 2);
     cr.scale(s, s);
-    for (const op of icon.ops) {
+    const kept = paths?.length > 0, ops = icon.ops;
+    for (let i = 0; i < ops.length; i++) {
+        const op = ops[i];
         switch (op[0]) {
         case 'push':
             cr.save();
@@ -71,18 +74,18 @@ export function paintIconData(cr, icon, x, y, size, color, alpha = 1) {
             cr.restore();
             break;
         case 'clip':
-            tracePath(cr, op[1], op[2]);
+            trace(cr, paths, kept, i, op[1], op[2]);
             cr.clip();
             break;
         case 'fill':
-            tracePath(cr, op[1], op[4]);
+            trace(cr, paths, kept, i, op[1], op[4]);
             cr.setFillRule(op[3] ? 1 : 0);
             setSource(cr, color, alpha * op[2]);
             cr.fill();
             break;
         case 'stroke': {
             const [, path, a, width, cap, join, miter, m] = op;
-            tracePath(cr, path, m);
+            trace(cr, paths, kept, i, path, m);
             cr.save();
             cr.setLineWidth(m ? width * Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) : width);
             cr.setLineCap(CAPS[cap] ?? 0);
@@ -96,6 +99,31 @@ export function paintIconData(cr, icon, x, y, size, color, alpha = 1) {
         }
     }
     cr.restore();
+}
+
+// op @i's path: traced (and kept in @paths, if given), or appended from @paths
+function trace(cr, paths, kept, i, path, m) {
+    if (kept) {
+        cr.newPath();
+        cr.appendPath(paths[i]);
+        return;
+    }
+    tracePath(cr, path, m);
+    if (paths)
+        paths[i] = cr.copyPath();
+}
+
+// paintIcon's, each of the icon's paths traced once and kept (cairo's copyPath, in the icon's own units) and appended
+// again after: for an icon drawn in every frame, as a slider's track draws its icon all through a drag. The same icon:
+// in the place it was first traced in to the bit, elsewhere within a 256th of a screen pixel (cairo keeps a path's
+// points in 24.8 fixed point). Tracing is a tenth of an icon's drawing (2026-12-30: 84 px, the rest is Cairo filling)
+const keptPaths = new Map();         // icon name -> its ops' paths
+
+export function paintIconKept(cr, name, x, y, size, color, alpha = 1) {
+    let paths = keptPaths.get(name);
+    if (!paths)
+        keptPaths.set(name, paths = []);
+    paintIconData(cr, ICONS[name] ?? FA_ICONS[name], x, y, size, color, alpha, paths);
 }
 
 // St.DrawingArea draws its picture again on every allocation, a move as much as a resize, and each drawing is a new
