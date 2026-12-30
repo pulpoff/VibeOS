@@ -33,6 +33,7 @@ const PRESS_MIN_MS = 90;                // a tap shows its press this long at th
 export const SINK = 0.05;                      // pressed in, an element is this much smaller...
 export const KNOB_SINK = 0.08;                 // ... a slider's knob more
 const RISE = 0.05;                      // a toggle grows by up to this as it turns on or off
+const PULSE_PRESS = 0.6;                // a switch on its way (qs.js's pending cue): its coin sunk in this far at most
 const GLIDE_FROM = 0.02;                // a knob glides to a finger at least this far (of the slot) from it
 
 // a wide tile (its height h): the coin's centre x, its radius and its icon; the labels from TEXT_X to TEXT_END of its
@@ -386,6 +387,7 @@ export class TileSkin {
         this._mode = null;
         this._on = null;                // 0 or 1, as it is now
         this._rise = 0;
+        this._pulse = 0;                // the pending cue's breath (setPulse)
         this._state = new Sprung(tile, this._wide ? SLIDE_SPRING : STATE_SPRING, v => this._showState(v));
         this._state.onDone = () => this._applyIcons();
         this._press = new Press(tile, v => this._showPress(v));
@@ -495,9 +497,24 @@ export class TileSkin {
         this._showPress(this._press?.value ?? 0);
     }
 
+    // The pending cue (qs.js Tile, a switch while the system gets where a tap asked): @v 0..1 of a slow breath, the
+    // coin sinking in a little and back, its shadow drawn in as a press draws it. A wide tile's coin alone (its icon's),
+    // a round toggle's all of it; nothing baked
+    setPulse(v) {
+        if (v === this._pulse)
+            return;
+        this._pulse = v;
+        this._showPress(this._press.value);
+    }
+
     _showPress(v) {
-        this._coin?.setPress(clamp(v));
-        showPress(this._parts.content, this._surface, v, SINK, 1 + this._rise);
+        const pulse = PULSE_PRESS * this._pulse;
+        if (this._coin) {
+            this._coin.setPress(clamp(Math.max(v, pulse)));
+            showPress(this._parts.content, this._surface, v, SINK, 1 + this._rise);
+        } else {
+            showPress(this._parts.content, this._surface, Math.max(v, pulse), SINK, 1 + this._rise);
+        }
     }
 
     // A wide tile @w wide: its labels' room and the label's size, smaller to fit its room down to LABEL_MIN_SP (but
