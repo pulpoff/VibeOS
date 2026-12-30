@@ -1,4 +1,4 @@
-vibeos (1:0.3.2~rc2) unstable; urgency=medium
+vibeos (1:0.3.2~rc3) unstable; urgency=medium
 
   * The battery's time left comes from how the phone is really used,
     mostly asleep, as Android tells it: from the last day on battery, or
@@ -53,8 +53,44 @@ vibeos (1:0.3.2~rc2) unstable; urgency=medium
   * On the Galaxy S9, the charging animation's light is drawn at a
     quarter of the pixels, so the phone's next deep sleep no longer hangs
     after it.
+  * The shade's Wi-Fi, Bluetooth, Airplane mode, Mobile data, Battery
+    Saver and Flashlight tiles turn at the tap, show "Turning on…" while
+    the phone catches up, and go back with a message if it can't. A second
+    tap never sends the same request twice, and Mobile data ignores taps
+    in Airplane mode.
+  * Automatic time zone, as Android does it: when you travel, the phone
+    takes the zone from the mobile network's country and time, with a
+    notification. It is on by default. On the Galaxy S10 family the modem
+    now passes on the network's time, with the device package's update.
+  * Settings' Data usage and Battery usage charts draw faster: they are
+    drawn once, not again in every frame.
+  * Car, Getit, OBD2, Podcasts, Navi and the other apps VibeOS can do
+    without can be uninstalled, and Settings shows Uninstall on their
+    pages. VibeOS itself and the apps it needs, Settings, Software, App
+    Installer, the Phone app and Messaging among them, stay.
+  * Software follows a new language from Settings at once, while it runs.
+  * Load, the system monitor, now comes with VibeOS on every phone.
+  * Navi finds routes and places in Israel too, beside Europe, and a place
+    off the roads asks for one in Europe or Israel.
+  * Navi: tap a place or a town on the map, or long-press anywhere, to see
+    it and go there; set Home and Work from where you are.
+  * Podcasts keeps covers on the phone and checks them for changes, so
+    they show at once and offline, and shows the podcast's own cover in
+    place of initials.
+  * Camera can record with the hardware encoder's steady-quality mode,
+    H.264 High or Main and HEVC, on phones whose video.conf turns it on.
+    None of today's phones do yet; it is for the Galaxy S22.
+  * Fonts: Inter, Pretendard, Selawik, Roboto Flex, Exo 2, Orbitron,
+    Audiowide, Noto Sans Hebrew and Heebo in Wallpaper and style, two to a
+    line so the page fits a 360 dp phone (URW Bookman no longer offered);
+    the apps' text in Roboto Flex; Hebrew in Noto Sans Hebrew beside any
+    font.
+  * Settings can show extra decorative fonts from the optional
+    vibeos-fonts-extra package: you get each from FontSpace in the
+    Browser, for personal, non-commercial use, and Settings checks and
+    installs it.
 
- -- pulpoff <pashkovsky@gmail.com>  Tue, 29 Dec 2026 23:51:38 +0100
+ -- pulpoff <pashkovsky@gmail.com>  Wed, 30 Dec 2026 14:01:48 +0100
 
 vibeos (1:0.3.1) unstable; urgency=medium
 
