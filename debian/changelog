@@ -22,8 +22,8 @@ vibeos (1:0.3.2~rc2) unstable; urgency=medium
     there.
   * The power menu has Restart to recovery after Restart. It asks first,
     and restarts the phone into its recovery (TWRP or LineageOS Recovery)
-    on the Galaxy S10, S10e and S10+, the S20 FE and the POCO X3 NFC, with
-    their device packages' update. It is never shown on the lock screen.
+    on the Galaxy S10, S10e, S10+ and S20 FE, with their device packages'
+    update. It is never shown on the lock screen.
   * The home screen's app drawer opens, scrolls and closes at 117 to 120
     frames a second on the POCO X3 NFC's 120 Hz screen (73 to 106
     before), and the home screen draws nothing while the phone lies
@@ -34,9 +34,7 @@ vibeos (1:0.3.2~rc2) unstable; urgency=medium
     frames a second (66 to 79 before), and the Galaxy S10e keeps the blur
     instead of turning the shade opaque.
   * GNOME Shell no longer crashes when an app's GTK 3 window closes
-    (vibeos-mobile-shell 51.1.mobile.22-1+vibeos3), and on the POCO X3 NFC
-    it spends less of the graphics processor on every frame, with the
-    device package's update.
+    (vibeos-mobile-shell 51.1.mobile.22-1+vibeos3).
   * On the Galaxy S10 family, GNOME Shell and the home screen get a share
     of a fast core while the screen is touched, and the display's and the
     sound's threads can run in real time again, so animations stall less,
