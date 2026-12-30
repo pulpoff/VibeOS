@@ -1,0 +1,626 @@
+# Ukrainian translations of vibeos-load.
+# Translations marked "android:" come from the Android Open Source Project and LineageOS,
+# under the Apache License 2.0 (see tools/i18n/NOTICE).
+# The translations of the words Load shares with GNOME System Monitor (its columns, states,
+# priorities, graphs, confirmations and polkit messages) are GNOME System Monitor 51.1's
+# (po/uk.po), by the translators its file names, under the GPL-2.0-or-later.
+msgid ""
+msgstr ""
+"Project-Id-Version: vibeos-load\n"
+"Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
+"POT-Creation-Date: 2026-12-30 02:09+0100\n"
+"PO-Revision-Date: 2026-12-30 01:33+0100\n"
+"Last-Translator: VibeOS translators\n"
+"Language-Team: Ukrainian\n"
+"Language: uk\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && "
+"n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+#: data/vibeos.Load.desktop.in
+msgid "Load"
+msgstr "Load"
+
+#: data/vibeos.Load.desktop.in
+msgid "Resources, processes and file systems"
+msgstr "Ресурси, процеси та файлові системи"
+
+#: data/vibeos.Load.desktop.in
+msgid "System;Monitor;Task;Manager;Process;CPU;Memory;Swap;Network;Disk;Storage;Kill;"
+msgstr "Система;Монітор;Диспетчер;Завдання;Процес;ЦП;Процесор;Пам'ять;Підкачка;Мережа;Диск;Сховище;Завершити;"
+
+#: src/load-act.c
+msgid "Kill process"
+msgstr "Вбити процес"
+
+#: src/load-act.c
+msgid "Privileges are required to control other users’ processes"
+msgstr "Потрібні права, щоб опанувати процеси інших користувачів"
+
+#: src/load-act.c
+msgid "Renice process"
+msgstr "Змінити люб'язність процесу"
+
+#: src/load-act.c
+msgid "Privileges are required to change the priority of processes"
+msgstr "Потрібні права, щоб змінити пріоритет процесів"
+
+#: src/load-act.c
+msgid "Unknown error"
+msgstr "Невідома помилка"
+
+#. TRANSLATORS: a rate: %s is a size ("12.3 kB"), per second
+#: src/load-format.c
+#, c-format
+msgid "%s/s"
+msgstr "%s/с"
+
+#. TRANSLATORS: a percentage, as the graphs' legends show it ("12.3%")
+#: src/load-format.c
+#, c-format
+msgid "%.1f%%"
+msgstr "%.1f%%"
+
+#. xgettext: weeks, days
+#: src/load-format.c
+#, c-format
+msgid "%uw%ud"
+msgstr "%uw%ud"
+
+#. xgettext: days, hours (0 -> 23)
+#: src/load-format.c
+#, c-format
+msgid "%ud%02uh"
+msgstr "%ud%02uh"
+
+#. xgettext: hours (0 -> 23), minutes, seconds
+#: src/load-format.c
+#, c-format
+msgid "%u:%02u:%02u"
+msgstr "%u:%02u:%02u"
+
+#. xgettext: minutes, seconds, centiseconds
+#: src/load-format.c
+#, c-format
+msgid "%u:%02u.%02u"
+msgstr "%u:%02u.%02u"
+
+#. TRANSLATORS: a core's clock in gigahertz
+#: src/load-format.c
+#, c-format
+msgid "%.2f GHz"
+msgstr "%.2f ГГц"
+
+#. TRANSLATORS: a core's clock in megahertz
+#: src/load-format.c
+#, c-format
+msgid "%.0f MHz"
+msgstr "%.0f МГц"
+
+#: src/load-format.c
+msgid "Running"
+msgstr "Запущено"
+
+#: src/load-format.c
+msgid "Stopped"
+msgstr "Зупинено"
+
+#: src/load-format.c
+msgid "Zombie"
+msgstr "Зомбі"
+
+#: src/load-format.c
+msgid "Uninterruptible"
+msgstr "Безперервний"
+
+#: src/load-format.c
+msgid "Sleeping"
+msgstr "Очікування"
+
+#: src/load-format.c
+msgid "Very high"
+msgstr "Надвисокий"
+
+#: src/load-format.c
+msgid "High"
+msgstr "Високий"
+
+#: src/load-format.c
+msgid "Normal"
+msgstr "Звичайний"
+
+#: src/load-format.c
+msgid "Low"
+msgstr "Низький"
+
+#: src/load-format.c
+msgid "Very low"
+msgstr "Наднизький"
+
+#: src/load-fs-page.c
+msgid "Could not open the folder"
+msgstr "Не вдалося відкрити теку"
+
+#: src/load-fs-page.c
+msgid "Used"
+msgstr "Використано"
+
+#: src/load-fs-page.c
+msgid "Free"
+msgstr "Вільно"
+
+#: src/load-fs-page.c
+msgid "Available"
+msgstr "Доступно"
+
+#: src/load-fs-page.c src/load-resources.c
+msgid "Total"
+msgstr "Всього"
+
+#. TRANSLATORS: a file system's device and type, "/dev/sda2 · ext4"
+#: src/load-fs-page.c
+#, c-format
+msgid "%s · %s"
+msgstr "%s · %s"
+
+#. TRANSLATORS: a file system's card for a screen reader: its directory, the space used and the whole
+#: src/load-fs-page.c
+#, c-format
+msgid "%s, %d%% used of %s"
+msgstr "%s, використано %d%% з %s"
+
+#: src/load-fs-page.c
+msgid "No file systems"
+msgstr "Немає файлових систем"
+
+#. TRANSLATORS: the percentage graphs' scale, "100 %"
+#: src/load-graph.c
+#, c-format
+msgid "%.0f %%"
+msgstr "%.0f %%"
+
+#. TRANSLATORS: the graphs' time axis, at its left end: the graph shows the last 60 seconds
+#: src/load-graph.c
+#, c-format
+msgid "%u sec"
+msgid_plural "%u secs"
+msgstr[0] "%u с"
+msgstr[1] "%u с"
+msgstr[2] "%u с"
+
+#. TRANSLATORS: a process's priority and its nice value, "Normal (0)"
+#. TRANSLATORS: the parent process: its name and PID, "systemd (1)"
+#. TRANSLATORS: a priority in the picker, with the nice value it sets: "High (-5)"
+#: src/load-proc-page.c src/load-proc-sheet.c
+#, c-format
+msgid "%s (%d)"
+msgstr "%s (%d)"
+
+#. TRANSLATORS: a process in the list, for a screen reader: its name, PID, CPU and memory
+#: src/load-proc-page.c
+#, c-format
+msgid "%s, PID %d, CPU %s%%, memory %s"
+msgstr "%s, PID %d, ЦП %s%%, пам'ять %s"
+
+#. TRANSLATORS: the process list's columns' headings, short: on a phone the name has some 110 dp
+#: src/load-proc-page.c
+msgid "Name"
+msgstr "Назва"
+
+#: src/load-proc-page.c
+#, no-c-format
+msgid "% CPU"
+msgstr "% ЦП"
+
+#: src/load-proc-page.c src/load-proc-sheet.c src/load-resources.c
+msgid "Memory"
+msgstr "Пам'ять"
+
+#. TRANSLATORS: the process's ID
+#: src/load-proc-page.c
+msgid "PID"
+msgstr "PID"
+
+#: src/load-proc-page.c src/load-proc-sheet.c src/load-window.c
+msgid "User"
+msgstr "Користувач"
+
+#: src/load-proc-page.c src/load-proc-sheet.c src/load-window.c
+msgid "Status"
+msgstr "Стан"
+
+#: src/load-proc-page.c src/load-proc-sheet.c src/load-window.c
+msgid "CPU Time"
+msgstr "Час ЦП"
+
+#. (the page it opens is "Change priority")
+#: src/load-proc-page.c src/load-proc-sheet.c src/load-window.c
+msgid "Priority"
+msgstr "Пріоритет"
+
+#. TRANSLATORS: a column's heading for a screen reader: tapping it sorts the list by that column
+#: src/load-proc-page.c
+#, c-format
+msgid "Sort by %s"
+msgstr "Упорядкувати за стовпчиком «%s»"
+
+#. (GNOME's words)
+#: src/load-proc-page.c
+msgid "Search processes and users"
+msgstr "Пошук за процесами і користувачами"
+
+#: src/load-proc-page.c
+msgid "Clear query"
+msgstr "Очистити пошук"
+
+#. whose: GNOME's "My Processes" and "All Processes"
+#: src/load-proc-page.c
+msgid "My processes"
+msgstr "Мої процеси"
+
+#: src/load-proc-page.c
+msgid "All processes"
+msgstr "Усі процеси"
+
+#: src/load-proc-page.c src/load-window.c
+msgid "Processes"
+msgstr "Процеси"
+
+#: src/load-proc-page.c
+msgid "No processes found"
+msgstr "Процесів не знайдено"
+
+#. TRANSLATORS: under the process's name in its details: its PID and its user, "PID 1234 · pulp"
+#: src/load-proc-sheet.c
+#, c-format
+msgid "PID %d · %s"
+msgstr "PID %d · %s"
+
+#: src/load-proc-sheet.c
+msgid "Resume"
+msgstr "Відновити"
+
+#: src/load-proc-sheet.c
+msgid "Pause"
+msgstr "Призупинити"
+
+#: src/load-proc-sheet.c
+msgid "Ended"
+msgstr "Завершено"
+
+#. TRANSLATORS: an action on a process failed: its name and the reason
+#: src/load-proc-sheet.c
+#, c-format
+msgid "Could not signal %s: %s"
+msgstr "Не вдалося надіслати сигнал процесу %s: %s"
+
+#: src/load-proc-sheet.c
+#, c-format
+msgid "Could not change the priority of %s: %s"
+msgstr "Не вдалося змінити пріоритет процесу %s: %s"
+
+#. TRANSLATORS: %s is a process's name
+#: src/load-proc-sheet.c
+#, c-format
+msgid "Force stop %s?"
+msgstr "Примусово зупинити %s?"
+
+#: src/load-proc-sheet.c
+msgid ""
+"Force stopping processes can result in data loss, crashes, and system "
+"failures"
+msgstr ""
+"Примусове зупинення процесів може призвести до втрати даних, аварійних "
+"завершень роботи та загальносистемних помилок"
+
+#: src/load-proc-sheet.c
+msgid "Force stop"
+msgstr "Примусово зупинити"
+
+#: src/load-proc-sheet.c
+#, c-format
+msgid "Temporarily stop %s?"
+msgstr "Тимчасово зупинити %s?"
+
+#: src/load-proc-sheet.c
+msgid ""
+"Stopping (pausing) processes can result in data loss, crashes, and system "
+"failures"
+msgstr ""
+"Зупинення (призупинення) процесів може призвести до втрати даних, аварійних "
+"завершень роботи та загальносистемних помилок"
+
+#: src/load-proc-sheet.c
+#, c-format
+msgid "End %s?"
+msgstr "Завершити %s?"
+
+#: src/load-proc-sheet.c
+msgid "Ending processes can result in data loss, crashes, and system failures"
+msgstr ""
+"Завершення процесів може призвести до втрати даних, аварійних завершень "
+"роботи та загальносистемних помилок"
+
+#: src/load-proc-sheet.c
+msgid "End"
+msgstr "Припинити"
+
+#: src/load-proc-sheet.c
+msgid "Cancel"
+msgstr "Скасувати"
+
+#: src/load-proc-sheet.c
+msgid ""
+"A higher priority gets the processor sooner. Raising a priority, or changing "
+"another user's process, asks for your PIN or pattern."
+msgstr ""
+"Процес із вищим пріоритетом раніше отримує процесор. Для підвищення "
+"пріоритету або зміни процесу іншого користувача потрібен ваш PIN-код або "
+"графічний ключ."
+
+#: src/load-proc-sheet.c
+msgid "Change priority"
+msgstr "Змінити пріоритет"
+
+#: src/load-proc-sheet.c
+msgid "This process has ended"
+msgstr "Цей процес завершено"
+
+#: src/load-proc-sheet.c src/load-resources.c
+msgid "CPU"
+msgstr "Процесор"
+
+#: src/load-proc-sheet.c
+msgid "Started"
+msgstr "Запущено"
+
+#: src/load-proc-sheet.c
+msgid "Threads"
+msgstr "Потоки"
+
+#: src/load-proc-sheet.c
+msgid "Parent process"
+msgstr "Батьківський процес"
+
+#: src/load-proc-sheet.c
+msgid "Virtual Memory"
+msgstr "Віртуальна пам'ять"
+
+#: src/load-proc-sheet.c
+msgid "Resident Memory"
+msgstr "Резидентна пам'ять"
+
+#: src/load-proc-sheet.c
+msgid "Shared Memory"
+msgstr "Спільна пам'ять"
+
+#: src/load-proc-sheet.c
+msgid "Program"
+msgstr "Програма"
+
+#: src/load-proc-sheet.c
+msgid "Command Line"
+msgstr "Командний рядок:"
+
+#: src/load-proc-sheet.c
+msgid "Control Group"
+msgstr "Групи контролю"
+
+#: src/load-proc-sheet.c
+msgid "Waiting Channel"
+msgstr "Канал очікування"
+
+#: src/load-resources.c
+msgid "Tap to show or hide it in the graph"
+msgstr "Торкніться, щоб показати або сховати на графіку"
+
+#. TRANSLATORS: a graph's name for a screen reader; %s is its card's title, "CPU"
+#: src/load-resources.c
+#, c-format
+msgid "%s over the last minute"
+msgstr "%s за останню хвилину"
+
+#. TRANSLATORS: a phone's slower cores (big.LITTLE's LITTLE ones)
+#: src/load-resources.c
+msgid "Efficiency cores"
+msgstr "Енергоефективні ядра"
+
+#. TRANSLATORS: a phone's faster cores (big.LITTLE's big ones)
+#: src/load-resources.c
+msgid "Performance cores"
+msgstr "Продуктивні ядра"
+
+#. TRANSLATORS: a phone's fastest cores, one or two
+#: src/load-resources.c
+msgid "Prime cores"
+msgstr "Основні ядра"
+
+#. TRANSLATORS: a core in the CPU graph's legend; %d is its number, from 1
+#: src/load-resources.c
+#, c-format
+msgid "CPU%d"
+msgstr "ЦП%d"
+
+#: src/load-resources.c
+msgid "Memory and Swap"
+msgstr "Оперативна та резервна пам'ять"
+
+#: src/load-resources.c
+msgid "Swap"
+msgstr "Swap"
+
+#: src/load-resources.c
+msgid "Network"
+msgstr "Мережа"
+
+#: src/load-resources.c
+msgid "Receiving"
+msgstr "Отримання"
+
+#: src/load-resources.c
+msgid "Sending"
+msgstr "Надсилання"
+
+#: src/load-resources.c
+msgid "Disk"
+msgstr "Диск"
+
+#: src/load-resources.c
+msgid "Reading"
+msgstr "Читання"
+
+#: src/load-resources.c
+msgid "Writing"
+msgstr "Запис"
+
+#. TRANSLATORS: memory or swap in use: the amount, its percentage of the whole, and the whole
+#: src/load-resources.c
+#, c-format
+msgid "%s (%.1f%%) of %s"
+msgstr "%s (%.1f%%) з %s"
+
+#. TRANSLATORS: the page cache's size, under the memory in use
+#: src/load-resources.c
+#, c-format
+msgid "Cache %s"
+msgstr "Кеш %s"
+
+#: src/load-resources.c
+msgid "not available"
+msgstr "недоступно"
+
+#. TRANSLATORS: swap kept in memory, compressed (zram): what it holds, and the memory that takes
+#: src/load-resources.c
+#, c-format
+msgid "zram: %s compressed into %s"
+msgstr "zram: %s стиснуто до %s"
+
+#. TRANSLATORS: swap kept in memory, compressed (zram), with nothing in it yet
+#: src/load-resources.c
+msgid "zram: empty"
+msgstr "zram: порожньо"
+
+#: src/load-resources.c
+msgid "Total received"
+msgstr "Всього отримано"
+
+#: src/load-resources.c
+msgid "Total sent"
+msgstr "Всього надіслано"
+
+#: src/load-resources.c
+msgid "Total read"
+msgstr "Загалом прочитано"
+
+#: src/load-resources.c
+msgid "Total written"
+msgstr "Загалом записано"
+
+#. TRANSLATORS: the app it is modelled on
+#: src/load-window.c
+msgid "GNOME System Monitor"
+msgstr "Системний монітор GNOME"
+
+#: src/load-window.c
+msgid ""
+"Load is modelled on <a href=\"https://apps.gnome.org/SystemMonitor/\">GNOME "
+"System Monitor</a>: its tabs, its graphs, its columns and its words."
+msgstr ""
+"Load створено за зразком <a href=\"https://apps.gnome.org/SystemMonitor/"
+"\">Системного монітора GNOME</a>: його вкладок, графіків, стовпчиків і слів."
+
+#. TRANSLATORS: keep the links' markup as it is
+#: src/load-window.c
+msgid ""
+"The icons are <a href=\"https://fontawesome.com\">Font Awesome</a> Free's, "
+"under the Creative Commons Attribution 4.0 License."
+msgstr ""
+"Значки – <a href=\"https://fontawesome.com\">Font Awesome</a> Free, за "
+"ліцензією Creative Commons Attribution 4.0."
+
+#: src/load-window.c
+msgid ""
+"GNOME System Monitor is under the GNU General Public License, version 2 or "
+"later; Load uses its translations of the words they share."
+msgstr ""
+"Системний монітор GNOME поширюється за ліцензією GNU General Public License "
+"версії 2 або новішої; Load використовує його переклади спільних слів."
+
+#. TRANSLATORS: keep the links' markup as it is
+#: src/load-window.c
+msgid ""
+"Font Awesome Free 7.0.0 by Fonticons, Inc., icons under <a href=\"https://"
+"creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a>."
+msgstr ""
+"Font Awesome Free 7.0.0 від Fonticons, Inc., значки за ліцензією <a "
+"href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a>."
+
+#: src/load-window.c
+msgid "Resources"
+msgstr "Ресурси"
+
+#: src/load-window.c
+msgid "File Systems"
+msgstr "Файлові системи"
+
+#: src/load-window.c
+msgid "Every second"
+msgstr "Щосекунди"
+
+#. TRANSLATORS: how often the process list is read again, every 2, 3 or 5 seconds
+#: src/load-window.c
+#, c-format
+msgid "Every %d second"
+msgid_plural "Every %d seconds"
+msgstr[0] "Кожну %d секунду"
+msgstr[1] "Кожні %d секунди"
+msgstr[2] "Кожні %d секунд"
+
+#. (GNOME's "Update interval in seconds")
+#: src/load-window.c
+msgid "Update interval"
+msgstr "Інтервал оновлення"
+
+#: src/load-window.c
+msgid "Settings"
+msgstr "Налаштування"
+
+#. (GNOME's "Divide CPU usage by CPU count", its Solaris mode)
+#: src/load-window.c
+msgid "Divide CPU usage by CPU count"
+msgstr "Розподілити використання процесора на їхню кількість"
+
+#: src/load-window.c
+msgid "A process busy on one core of eight shows 12.5%, not 100%"
+msgstr "Процес, що завантажує одне ядро з восьми, показує 12,5 %, а не 100 %"
+
+#. TRANSLATORS: the process list's columns beyond name, CPU, memory and PID; on a phone, a line under the name
+#: src/load-window.c
+msgid "Columns"
+msgstr "Стовпці"
+
+#. (GNOME's "Show _all file systems")
+#: src/load-window.c
+msgid "Show all file systems"
+msgstr "Показати усі файлові системи"
+
+#: src/load-window.c
+msgid "The system's own too, such as those in memory"
+msgstr "Зокрема системні, наприклад ті, що в пам'яті"
+
+#: src/load-window.c
+msgid ""
+"Load reads what it shows from the system itself; nothing leaves the device."
+msgstr ""
+"Load читає те, що показує, безпосередньо із системи; ніщо не залишає "
+"пристрій."
+
+#: src/load-window.c
+msgid "Search"
+msgstr "Пошук"
+
+#: src/load-window.c
+msgid "More options"
+msgstr "Інші опції"

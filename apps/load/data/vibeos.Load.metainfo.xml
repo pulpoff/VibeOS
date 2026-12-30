@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Load's AppStream entry: what the store (vibeos.top) and software centres show for it. "Load" is a name: it stays
+     "Load" in every language -->
+<component type="desktop-application">
+  <id>vibeos.Load</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Load</name>
+  <summary>Resources, processes and file systems</summary>
+  <description>
+    <p>Load is GNOME System Monitor for VibeOS's phones and tablets, on three tabs. Resources: live graphs of the last minute, a point a second: the CPU, each core and all of them, by cluster on a phone with cores of different kinds; memory and swap, zram too; the network's receiving and sending; the disks' reading and writing. A tap on a graph's legend hides a line or shows it again. Processes: every process with its CPU, memory and PID, sorted by any of them, searched by name or user, the user's own or all; a tap shows a process's details and ends, force stops, pauses or resumes it or changes its priority. Another user's process asks for the screen lock's PIN or pattern first. File Systems: each mounted file system with its device, type and a bar of its use, and its used, free, available and total space.</p>
+  </description>
+  <developer id="top.vibeos">
+    <name>VibeOS Project</name>
+  </developer>
+  <launchable type="desktop-id">vibeos.Load.desktop</launchable>
+  <url type="homepage">https://github.com/pulpoff/vibeos</url>
+  <content_rating type="oars-1.1"/>
+</component>

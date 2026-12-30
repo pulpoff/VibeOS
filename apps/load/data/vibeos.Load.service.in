@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=vibeos.Load
+Exec=@bindir@/vibeos-load --gapplication-service

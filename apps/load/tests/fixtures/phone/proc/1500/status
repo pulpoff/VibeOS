@@ -1,0 +1,6 @@
+Name:	pipewire-pulse
+State:	T
+PPid:	1
+Uid:	1000	1000	1000	1000
+Gid:	1000	1000	1000	1000
+Threads:	3

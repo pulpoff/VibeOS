@@ -1,0 +1,10 @@
+# the files with translatable strings
+data/vibeos.Load.desktop.in
+src/load-act.c
+src/load-format.c
+src/load-fs-page.c
+src/load-graph.c
+src/load-proc-page.c
+src/load-proc-sheet.c
+src/load-resources.c
+src/load-window.c
