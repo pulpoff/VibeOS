@@ -71,7 +71,7 @@ make_row (ContactPicker *self, const Contact *contact, const char *number, const
   GtkWidget *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
   GtkWidget *avatar = msg_avatar_new (AVATAR);
   GtkWidget *column = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
-  g_autofree char *formatted = phone_number_format (number, country (self));
+  g_autofree char *formatted = phone_number_shown (number, country (self));
   g_autofree char *detail = label ? g_strdup_printf (C_("number, type", "%s • %s"), formatted, label)
                                   : g_strdup (formatted);
   GtkWidget *row;
