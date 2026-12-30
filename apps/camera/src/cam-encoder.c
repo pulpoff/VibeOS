@@ -4,6 +4,7 @@
 #include <gst/gst.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/utsname.h>
 
 /* the candidates, best first: the stateful V4L2 hardware encoders (Qualcomm Venus, Samsung MFC, …), VA-API, then
@@ -23,24 +24,100 @@ cam_encoder_format (const char *element)
   return !g_strcmp0 (element, "openh264enc") ? "I420" : "NV12";
 }
 
+/* ---- what the device's recordings were checked with ------------------------------------------------------------ */
+
+static struct {
+  gboolean loaded;
+  gboolean rate_control;            /* [Camera] v4l2-rate-control */
+  gboolean profile;                 /* [Camera] v4l2-profile */
+  gboolean hevc;                    /* [Camera] hevc */
+} device;
+
+void
+cam_encoder_load_device (const char *path)
+{
+  g_autoptr(GKeyFile) file = g_key_file_new ();
+
+  memset (&device, 0, sizeof device);
+  device.loaded = TRUE;
+  if (!g_key_file_load_from_file (file, path ? path : CAM_ENCODER_DEVICE_CONF, G_KEY_FILE_NONE, NULL))
+    return;
+  device.rate_control = g_key_file_get_boolean (file, "Camera", "v4l2-rate-control", NULL);
+  device.profile = g_key_file_get_boolean (file, "Camera", "v4l2-profile", NULL);
+  device.hevc = g_key_file_get_boolean (file, "Camera", "hevc", NULL);
+}
+
+static void
+device_load_once (void)
+{
+  if (!device.loaded)
+    cam_encoder_load_device (NULL);
+}
+
+/* ---- the encoder chains ---------------------------------------------------------------------------------------- */
+
+/* each H.264 encoder's HEVC sibling: the same block (a phone's MFC or Venus, a PC's VA driver) or library */
+static const char *const siblings[][2] = {
+  { "v4l2h264enc", "v4l2h265enc" }, { "vah264enc", "vah265enc" }, { "vah264lpenc", "vah265lpenc" },
+  { "vaapih264enc", "vaapih265enc" }, { "x264enc", "x265enc" },
+};
+
+const char *
+cam_encoder_hevc (const char *element)
+{
+  device_load_once ();
+  if (!device.hevc)
+    return NULL;
+  for (guint i = 0; i < G_N_ELEMENTS (siblings); i++)
+    if (!g_strcmp0 (element, siblings[i][0]))
+      {
+        g_autoptr(GstElementFactory) factory = gst_element_factory_find (siblings[i][1]);
+
+        return factory ? siblings[i][1] : NULL;
+      }
+  return NULL;
+}
+
+gboolean
+cam_encoder_is_hevc (const char *element)
+{
+  return element && strstr (element, "265") != NULL;
+}
+
+char *
+cam_encoder_launch_rate (const char *element, int bitrate, int fps)
+{
+  const char *parse = cam_encoder_is_hevc (element) ? "h265parse" : "h264parse";
+  int gop = fps > 0 ? fps : 30;     /* a key frame a second */
+
+  device_load_once ();
+  if (!g_strcmp0 (element, "v4l2h264enc") || !g_strcmp0 (element, "v4l2h265enc"))
+    /* The V4L2 codec controls: the driver's default rate (1 Mbit/s on Venus) is far below a camera's. Where the device
+     * asks for them: frame rate control (without it the Samsung MFC ignores the rate and codes at a fixed QP), and
+     * High / HEVC Main in the caps (GStreamer otherwise sets the first profile the driver lists, Baseline). */
+    return g_strdup_printf ("%s extra-controls=\"controls,%svideo_bitrate=%d,video_gop_size=%d\" ! %s%s",
+                            element, device.rate_control ? "frame_level_rate_control_enable=1," : "", bitrate, gop,
+                            !device.profile ? "" : cam_encoder_is_hevc (element) ? "video/x-h265,profile=main ! "
+                                                                                 : "video/x-h264,profile=high ! ",
+                            parse);
+  if (!g_strcmp0 (element, "vah264enc") || !g_strcmp0 (element, "vah264lpenc") || !g_strcmp0 (element, "vah265enc")
+      || !g_strcmp0 (element, "vah265lpenc"))
+    return g_strdup_printf ("%s bitrate=%d key-int-max=%d ! %s", element, bitrate / 1000, gop, parse);
+  if (!g_strcmp0 (element, "vaapih264enc") || !g_strcmp0 (element, "vaapih265enc"))
+    return g_strdup_printf ("%s bitrate=%d keyframe-period=%d ! %s", element, bitrate / 1000, gop, parse);
+  if (!g_strcmp0 (element, "x264enc") || !g_strcmp0 (element, "x265enc"))
+    return g_strdup_printf ("%s speed-preset=ultrafast tune=zerolatency bitrate=%d key-int-max=%d ! %s", element,
+                            bitrate / 1000, gop, parse);
+  if (!g_strcmp0 (element, "openh264enc"))
+    /* one thread: its slice threads were erratic on the Poco (1080p 45 → 49 fps, 720p 89 → 27) */
+    return g_strdup_printf ("openh264enc bitrate=%d gop-size=%d ! h264parse", bitrate, gop);
+  return g_strdup_printf ("%s ! %s", element, parse);
+}
+
 char *
 cam_encoder_launch (const char *element, int bitrate)
 {
-  if (!g_strcmp0 (element, "v4l2h264enc"))
-    /* the V4L2 codec controls; the driver's default rate (1 Mbit/s on Venus) is far below a camera's */
-    return g_strdup_printf ("v4l2h264enc extra-controls=\"controls,video_bitrate=%d,video_gop_size=30\" ! h264parse",
-                            bitrate);
-  if (!g_strcmp0 (element, "vah264enc") || !g_strcmp0 (element, "vah264lpenc"))
-    return g_strdup_printf ("%s bitrate=%d key-int-max=30 ! h264parse", element, bitrate / 1000);
-  if (!g_strcmp0 (element, "vaapih264enc"))
-    return g_strdup_printf ("vaapih264enc bitrate=%d keyframe-period=30 ! h264parse", bitrate / 1000);
-  if (!g_strcmp0 (element, "x264enc"))
-    return g_strdup_printf ("x264enc speed-preset=ultrafast tune=zerolatency bitrate=%d key-int-max=30 ! h264parse",
-                            bitrate / 1000);
-  if (!g_strcmp0 (element, "openh264enc"))
-    /* one thread: its slice threads were erratic on the Poco (1080p 45 → 49 fps, 720p 89 → 27) */
-    return g_strdup_printf ("openh264enc bitrate=%d gop-size=30 ! h264parse", bitrate);
-  return g_strdup_printf ("%s ! h264parse", element);
+  return cam_encoder_launch_rate (element, bitrate, 30);
 }
 
 /* ---- the cache ------------------------------------------------------------------------------------------------- */
