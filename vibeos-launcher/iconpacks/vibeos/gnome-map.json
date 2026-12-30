@@ -46,6 +46,7 @@
  "vibeos.Getit.desktop": "getit",
  "vibeos.Info.desktop": "info",
  "vibeos.Installer.desktop": "installer",
+ "vibeos.Load.desktop": "load",
  "vibeos.Messaging.desktop": "messaging",
  "vibeos.Notes.desktop": "memo",
  "vibeos.Obd2.desktop": "obd2",

@@ -677,6 +677,7 @@ ICONS = {
     "installer":  lambda: icon("box-open", 0.60, seed=27),
     "android":    lambda: icon("android", 0.58, seed=28, lights=True),
     "download":   lambda: icon("download", 0.54, seed=29, lights=True),
+    "load":       lambda: icon("chart-line", 0.54, seed=36, lights=True),
     # the apps with a mark of their own, kept, as in the Business pack: Vibe's head (glyphs/vibe.svg), Navi's turn
     # sign, VibeGram's two bubbles, Racer's flag, Yesman's thumb, MeinBlox's cubes
     "vibe":       lambda: icon("glyphs/vibe", 0.56, seed=30, lights=True),

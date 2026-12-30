@@ -319,8 +319,17 @@ def draw_getit():
     cr.rectangle(cx + r - n*0.0425, cy - n*0.23, n*0.085, n*0.06); cr.fill()
     return finish_dark(s, cr, n)
 
+def draw_load():
+    s, cr, n = dark_base("#10B981")
+    cr.set_line_cap(cairo.LINE_CAP_ROUND); cr.set_line_join(cairo.LINE_JOIN_ROUND)
+    cr.set_source_rgb(*rgb("#34D399")); cr.set_line_width(n * 0.034)
+    cr.move_to(n*0.26, n*0.28); cr.line_to(n*0.26, n*0.72); cr.line_to(n*0.76, n*0.72); cr.stroke()
+    cr.set_source_rgb(*rgb("#6EE7B7")); cr.set_line_width(n * 0.040)
+    cr.move_to(n*0.34, n*0.60); cr.line_to(n*0.46, n*0.45); cr.line_to(n*0.56, n*0.54); cr.line_to(n*0.72, n*0.34); cr.stroke()
+    return finish_dark(s, cr, n)
+
 CUSTOM = {
-    "info": draw_info, "obd2": draw_obd2, "getit": draw_getit,
+    "info": draw_info, "obd2": draw_obd2, "getit": draw_getit, "load": draw_load,
     "memo": draw_memo,
     "browser": draw_browser, "gallery": draw_gallery, "camera": draw_camera,
     "clock": draw_clock, "compass": draw_compass, "terminal": draw_terminal,
@@ -396,6 +405,7 @@ MAP = {
 "vibeos.Gallery.desktop": "gallery",
 "vibeos.Getit.desktop": "getit",
 "vibeos.Info.desktop": "info",
+"vibeos.Load.desktop": "load",
 "vibeos.Installer.desktop": "installer",
 "vibeos.Messaging.desktop": "messaging",
 "vibeos.Navi.desktop": "maps",
