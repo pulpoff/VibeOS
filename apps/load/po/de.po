@@ -305,19 +305,19 @@ msgstr "Die Priorität von %s konnte nicht geändert werden: %s"
 #: src/load-proc-sheet.c
 #, c-format
 msgid "Force stop %s?"
-msgstr "Anhalten von %s erzwingen?"
+msgstr "Beenden von %s erzwingen?"
 
 #: src/load-proc-sheet.c
 msgid ""
 "Force stopping processes can result in data loss, crashes, and system "
 "failures"
 msgstr ""
-"Das erzwungene Anhalten von Prozessen kann zu Datenverlust, Abstürzen und "
+"Das erzwungene Beenden von Prozessen kann zu Datenverlust, Abstürzen und "
 "Systemausfällen führen"
 
 #: src/load-proc-sheet.c
 msgid "Force stop"
-msgstr "Anhalten erzwingen"
+msgstr "Beenden erzwingen"
 
 #: src/load-proc-sheet.c
 #, c-format
