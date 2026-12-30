@@ -182,6 +182,8 @@ test_offered (void)
   g_string_append (en_want, ", Selawik, Noto Sans Hebrew, Heebo, Exo 2, Orbitron, Audiowide");
   g_string_append_printf (ru_want, "%sExo 2", ru_want->len ? ", " : "");
   g_assert_cmpstr (ns_fonts[0], ==, "Google Sans Flex");
+  /* URW Bookman is not offered (owner, 2026-12-30), though fonts-urw-base35 installs it */
+  g_assert_false (g_strv_contains ((const char *const *) ns_fonts, "URW Bookman"));
   g_assert_cmpstr (en_s, ==, en_want->str);
   g_assert_cmpstr (ru_s, ==, ru_want->str);
   g_assert_cmpstr (he_s, ==, "Noto Sans Hebrew, Heebo");
