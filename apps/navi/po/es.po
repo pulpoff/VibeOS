@@ -801,10 +801,11 @@ msgid "Best"
 msgstr "Mejor"
 
 #: src/navi-window.c
-msgid "Navi cannot reach a road there. Choose a place on a road in Europe."
+msgid ""
+"Navi cannot reach a road there. Choose a place on a road in Europe or Israel."
 msgstr ""
 "Navi no puede llegar a ninguna carretera allí. Elige un lugar en una "
-"carretera de Europa."
+"carretera de Europa o de Israel."
 
 #: src/navi-window.c
 msgid "No route found there. Choose a place on a road."
