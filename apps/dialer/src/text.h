@@ -55,8 +55,9 @@ gboolean     text_rtl (GtkWidget *widget);
 /* the left of a part @width wide whose start is @x from the start of an area @frame wide (its left is 0): @x, or in a
  * right-to-left UI frame - x - width */
 double       text_mirror (GtkWidget *widget, double frame, double x, double width);
-/* text_draw with the text's start @x from the start of an area @frame wide: in a right-to-left UI its right edge
- * frame - x from the left, every line of a wrapped layout to the right of its width */
+/* text_draw with the text's start @x from the start of an area @frame wide: its left edge at @x, or in a
+ * right-to-left UI its right edge frame - x from the left; every line at that start of the layout's width, whatever
+ * its own direction (a Hebrew name in English, a Latin one in Hebrew) */
 void         text_draw_start (GtkSnapshot *snapshot, GtkWidget *widget, double frame, PangoLayout *layout,
                               TextStyle style, double x, double box_top, const GdkRGBA *color);
 

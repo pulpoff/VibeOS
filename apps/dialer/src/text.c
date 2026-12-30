@@ -117,17 +117,16 @@ text_draw_start (GtkSnapshot *snapshot, GtkWidget *widget, double frame, PangoLa
   PangoLayoutLine *line;
   PangoRectangle logical;
 
-  if (!text_rtl (widget))
-    {
-      text_draw (snapshot, layout, style, x, box_top, color);
-      return;
-    }
-  /* the lines to the layout's right (the width it has, or its own): RIGHT for a line that is right to left as the
-   * UI is, LEFT for a left-to-right one (a Latin name), which Pango turns round for it in a right-to-left context */
+  /* the lines to the layout's start, the UI's (in the width it has, or its own), whatever their own direction: a
+   * Hebrew name in English starts at the left as a Latin one in Hebrew at the right. RIGHT for a right-to-left line,
+   * LEFT for a left-to-right one, which Pango turns round for a line against the UI's direction */
   text_layout_update (layout, style);
   line = pango_layout_get_line_readonly (layout, 0);
-  pango_layout_set_alignment (layout, line && pango_layout_line_get_resolved_direction (line) == PANGO_DIRECTION_LTR
-                                        ? PANGO_ALIGN_LEFT : PANGO_ALIGN_RIGHT);
+  pango_layout_set_alignment (layout, line && pango_layout_line_get_resolved_direction (line) == PANGO_DIRECTION_RTL
+                                        ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT);
   pango_layout_get_extents (layout, NULL, &logical);
-  text_draw (snapshot, layout, style, frame - x - (logical.x + logical.width) / (double) PANGO_SCALE, box_top, color);
+  text_draw (snapshot, layout, style,
+             text_rtl (widget) ? frame - x - (logical.x + logical.width) / (double) PANGO_SCALE
+                               : x - logical.x / (double) PANGO_SCALE,
+             box_top, color);
 }
