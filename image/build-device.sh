@@ -1521,6 +1521,12 @@ starlte)
 		$z "$k" 2>/dev/null | grep -q -a -F "$s" || { echo "starlte: $KVER's A-Box module has no $s" >&2; exit 1; }
 	done
 	log "call audio starlte: p2, Call Record, voice masking (exynos-callaudio-mask $(sha256sum < "$S9/exynos-callaudio-mask" | cut -c1-16)), aud_power_cycle on"
+	# the package's own changelog (0.3.1+3 on), whose top entry must be this version
+	[ "$(sed -n '1s/^vibeos-device-starlte (\([^)]*\)) .*/\1/p' "$S9/changelog")" = "$V" ] ||
+		{ echo "starlte: image/starlte/changelog's top entry is not $V" >&2; exit 1; }
+	install -d "$P/usr/share/doc/vibeos-device-starlte"
+	gzip -9nc "$S9/changelog" > "$P/usr/share/doc/vibeos-device-starlte/changelog.gz"
+	chmod 644 "$P/usr/share/doc/vibeos-device-starlte/changelog.gz"
 	# the cameras' tuning (libcamera's soft ISP; CC0-1.0)
 	for f in s5k2l3.yaml s5k3h1.yaml; do install -D -m 644 "$S9/libcamera/$f" "$P/usr/share/libcamera/ipa/simple/$f"; done
 	# the GPU (Mali-G72, panfrost: AFBC off), the video decoder's untried codecs to software, memory, core files,
