@@ -255,10 +255,10 @@ function twinIcon(name, on) {
 }
 
 // The two icons an element shows off and on: the one it has now for the state it is in; for the other its twin by
-// name, else the one it showed in that state last, else the same
+// name, else the one it showed in that state last (off: or @offIcon, known before it is shown), else the same
 class IconPair {
-    constructor() {
-        this.icons = [null, null];
+    constructor(offIcon = null) {
+        this.icons = [offIcon, null];
     }
 
     // true if they changed
@@ -353,8 +353,8 @@ export class TileSkin {
     // @parts: the tile's {content, icon, label, secondary, target, highlight}; @id: its spec's; @bothAvailable: it can
     // be unavailable (its spec's mayBeUnavailable): its pictures for that baked ahead too; @secondaries: the second
     // lines it may show next, known now (in a look whose decoration keeps clear of the labels, its track's pictures
-    // for each baked ahead too)
-    constructor(tile, skin, parts, id, {bothAvailable = false, secondaries = () => []} = {}) {
+    // for each baked ahead too); @offIcon: its icon off, if its spec knows it (qs.js TILES offIcon)
+    constructor(tile, skin, parts, id, {bothAvailable = false, secondaries = () => [], offIcon = null} = {}) {
         this._secondaries = secondaries;
         this._ends = new Map();         // second lines' widths measured (labelsEnd)
         this._tile = tile;
@@ -381,7 +381,7 @@ export class TileSkin {
         this._rtl = Clutter.get_default_text_direction() === Clutter.TextDirection.RTL;
         this._embosses = this._wide ? [new Emboss(parts.label, skin), new Emboss(parts.secondary, skin)] : [];
         this.labelSp = LABEL_SP;
-        this._pair = new IconPair();
+        this._pair = new IconPair(offIcon);
         this._glyph = null;             // [x, y, size], logical px of the tile
         this._iconsWaiting = false;
         this._mode = null;
@@ -884,6 +884,8 @@ export class PanelSkin {
             parent.insert_child_at_index(this._surface, 0);
         this._box = null;               // the size it was baked at
         this._settleId = 0;
+        this._placed = null;            // the box and corners of the last place(), shown as they are
+        this._alpha = null;             // ... and show()'s alpha
     }
 
     get skin() {
@@ -891,8 +893,14 @@ export class PanelSkin {
     }
 
     // Its box (reference px of its parent), @radius its corners. A size that keeps changing is the one baked stretched
-    // to it until it stops (SETTLE_MS), then baked anew; a move is only a move.
+    // to it until it stops (SETTLE_MS), then baked anew; a move is only a move. The same box again changes nothing:
+    // the small tiles' panel is placed in every frame of a pull, mostly where it already is.
     place(x, y, w, h, radius = PANEL_RADIUS) {
+        const p = this._placed;
+        if (p && p.x === x && p.y === y && p.w === w && p.h === h && p.radius === radius && !this._settleId &&
+            this._surface.baked)
+            return;
+        this._placed = {x, y, w, h, radius};
         const s = this._surface;
         s.setParams([px(radius)]);
         const box = this._box;
@@ -930,7 +938,11 @@ export class PanelSkin {
         this.show(alpha);
     }
 
+    // (the tiles' edit mode hides it with everything else in the quick settings: shown again here)
     show(alpha) {
+        if (alpha === this._alpha && this._surface.visible === alpha > 0)
+            return;
+        this._alpha = alpha;
         this._surface.opacity = Math.round(255 * clamp(alpha));
         this._surface.visible = alpha > 0;
     }

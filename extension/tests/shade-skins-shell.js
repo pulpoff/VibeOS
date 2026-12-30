@@ -4,6 +4,9 @@
 //   taken     a look chosen while the shade is shut is taken at once: every tile, slider, footer button and the panel
 //             under the small tiles is the look's
 //   ahead     its pictures are baked while the shade is shut, one at an idle moment each: opening it bakes nothing
+//   frames    the shade opened on its fling: in its frames no surface makes its bake key again where nothing of it
+//             changed (once each frame and more before: a JSON string of its fields), and Space's backdrop is drawn
+//             once, as it shows, and moved as a picture after (its grid was some 160 rectangles in every frame)
 //   open      the shade open on the whole quick settings (a screenshot: the look's render)
 //   press     a finger on a tile sinks it and lets it up again, and its tap turns it on, the two states cross-fading
 //             on their spring, nothing baked
@@ -137,7 +140,7 @@ export async function run() {
     // run of the wiring under emulation (a real bake there takes a minute or more)
     const fastBaked = new Map();
     const proto = S.SkinSurface.prototype, bake = FAST ? function (ctx) {
-        const key = this._bakeKey(this._scale());
+        const key = this._currentKey ? this._currentKey(this._scale()) : this._bakeKey(this._scale());
         if (key === this._key && this._textures)
             return;
         this._key = key;
@@ -392,6 +395,34 @@ export async function run() {
                 again && bakes === from, `ahead ${ahead}, unavailable ${gone} (its pictures ${there ? '' : 'not '}` +
                 `there), back ${back} (${again ? '' : 'not '}there), ${bakes - from} bakes`);
         }
+
+        // --- frames
+        await shut();
+        const work = {keys: 0, backdrop: 0, frames: 0};
+        const bakeKey = proto._bakeKey, pipeline = S.SkinBackdrop.prototype._pipeline;
+        proto._bakeKey = function (...args) {
+            work.keys++;
+            return bakeKey.apply(this, args);
+        };
+        S.SkinBackdrop.prototype._pipeline = function (...args) {
+            work.backdrop++;
+            return pipeline.apply(this, args);
+        };
+        const frameId = global.stage.connect('after-update', () => work.frames++);
+        shade.open();
+        const opened = await until(() => !shade._anim && !shade._blurAnim && shade._f === 1, SPRING_WAIT);
+        await sleep(300);
+        global.stage.disconnect(frameId);
+        proto._bakeKey = bakeKey;
+        S.SkinBackdrop.prototype._pipeline = pipeline;
+        check(`${look} frames: no bake key made again in a frame where nothing changed`, opened &&
+            work.keys < work.frames, `${work.keys} keys made in ${work.frames} frames`);
+        if (skin.backdrop === 'grid') {
+            // one drawing is four pipelines (the tint, the grid's minor and major lines, the edges)
+            check(`${look} frames: the backdrop drawn once and moved as a picture`, opened && work.backdrop <= 8,
+                `${work.backdrop} pipelines in ${work.frames} frames`);
+        }
+        await shut();
 
         // --- open
         let before = bakes;
