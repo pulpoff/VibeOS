@@ -1,0 +1,13 @@
+touch-scroll-resample.patch
+gtk-full-refresh-rate.patch
+cross-gir-scanner-target.patch
+display-link-panel-refresh.patch
+kinetic-fling-android.patch
+display-link-frame-clock.patch
+gtk-dmabuf-release-on-texture-destroy.patch
+gtk-dmabuf-release-never-waits-forever.patch
+gtk-next-picture-ahead.patch
+compositor-waits-for-scroll-step.patch
+scrolling-thread-even-steps.patch
+touch-scroll-even-lag.patch
+touch-scroll-unrounded.patch

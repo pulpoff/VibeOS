@@ -29,6 +29,7 @@ was checked against the build that made the shipped binaries; each README says h
 | [webkit2gtk](webkit2gtk/2.54.2-2+neo4/) | 2.54.2-2+neo4 | Debian webkit2gtk 2.54.2-2 | phones by hand before 0.1.7, no image; superseded by +neo6 | BSD-2-Clause (the files changed) |
 | [webkit2gtk](webkit2gtk/2.54.2-2+neo6/) | 2.54.2-2+neo6 | Debian webkit2gtk 2.54.2-2 | no image and not in the archive; superseded by 2.54.3-1+neo6 | BSD-2-Clause (the files changed) |
 | [webkit2gtk](webkit2gtk/2.54.3-1+neo6/) | 2.54.3-1+neo6 | Debian webkit2gtk 2.54.3-1 | apt archive (system component), system image, 0.1.7 and later | BSD-2-Clause (the files changed) |
+| [webkit2gtk](webkit2gtk/2.54.6-1+neo9/) | 2.54.6-1+neo9 | Debian webkit2gtk 2.54.6-1 | not in an image or the archive yet | BSD-2-Clause (the files changed) |
 | [iio-sensor-proxy](iio-sensor-proxy/3.9-1+gts4lv3/) | 3.9-1+gts4lv3 | Debian iio-sensor-proxy 3.9-1 | Galaxy Tab S5e image, 0.1.4.3 | GPL-3 |
 | [iio-sensor-proxy](iio-sensor-proxy/3.9-1+vibeos1/) | 3.9-1+vibeos1 | Debian iio-sensor-proxy 3.9-1 | Galaxy Tab S5e image, 0.1.5 and later; POCO X3 NFC and Xiaomi Pad 5 images, 0.1.6 | GPL-3 |
 | [iio-sensor-proxy](iio-sensor-proxy/3.9-1+vibeos2/) | 3.9-1+vibeos2 | Debian iio-sensor-proxy 3.9-1 | the SSC devices' next one (the SIGSEGV on a quick claim and release, 2026-12-19); built 12-19, in `ssc_iio`, not in an image yet | GPL-3 |
