@@ -62,6 +62,11 @@ good, Sources.xz by hash).
 
 ## The build
 
-Natively on arm64, in a Debian sid virtual machine: `dpkg-buildpackage -B -d -Pnocheck,nodoc`, `parallel=8`, with
-clang and ccache. It has not been cross-built as +neo1 to +neo8 were. Built against sid of 2026-12-30, the package
-needs `libjxl0.13` and libc 2.44, where +neo8 needed `libjxl0.11` and 2.43.
+The archive's debs were built as +neo1 to +neo8 were: cross for arm64, `dpkg-buildpackage -a arm64 -B -d
+-Pcross,nocheck,nodoc`, `parallel=8`, on the build host gpu (CPUs 4-11, nice 16), in a byte copy of the WebKit lane's
+sid chroot that +neo8 was built in. The build packages are +neo8's, all 593 at the same versions (clang 21.1.8, the
+arm64 cross gcc 16.2.0, libc 2.43, libjxl 0.11.2), so the debs depend on what +neo8's do (`libjxl0.11`, libc 2.43).
+`gtk-next-picture-ahead.patch` applies at an offset of 54 lines (fuzz 0); the other twelve apply as they are.
+
+The patches were first built natively on arm64, in a Debian sid virtual machine of 2026-12-30 (`dpkg-buildpackage -B
+-d -Pnocheck,nodoc`); that build needed `libjxl0.13` and libc 2.44 and was not published.
