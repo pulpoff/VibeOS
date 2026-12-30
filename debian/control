@@ -127,6 +127,7 @@ Recommends: vibeos-session (= ${source:Version}),
             fonts-vibeos-selawik (>= ${source:Version}),
             fonts-vibeos-display (>= ${source:Version}),
             fonts-vibeos-noto-hebrew (>= ${source:Version}),
+            fonts-vibeos-heebo (>= ${source:Version}),
             fonts-inter-variable,
             fonts-pretendard,
             fonts-adwaita-sans,
@@ -533,6 +534,18 @@ Description: Noto Sans Hebrew variable font, as the Noto project releases it
  Roboto, wherever the font in use lacks Hebrew's letters: in the shell,
  every app and web pages, whatever font is picked. Settings also offers it
  as a font in the languages it covers.
+
+Package: fonts-vibeos-heebo
+Architecture: all
+Multi-Arch: foreign
+Section: fonts
+Depends: ${misc:Depends},
+Description: Heebo variable font, as Google Fonts ships it
+ Heebo 3.100, a sans-serif for Hebrew and Latin text with a Latin drawn
+ from Roboto's, as a variable font (weight 100-900), unmodified from
+ Google Fonts. With it installed, Settings offers it as a font in the
+ languages it covers; Noto Sans Hebrew stays the system's Hebrew beside
+ the other fonts.
 
 Package: vibeos-calculator
 Architecture: any

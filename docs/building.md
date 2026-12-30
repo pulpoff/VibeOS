@@ -61,6 +61,7 @@ shell; the device images do.
 | `fonts-vibeos-sansflex` | Google Sans Flex, unmodified from Google's release: the shell's own font where it is installed, and a choice in Settings' Font (`vibeos` recommends it) |
 | `fonts-vibeos-selawik` | Selawik, Microsoft's open font metric-compatible with Segoe UI, unmodified from its release: a choice in Settings' Font |
 | `fonts-vibeos-display` | Exo 2, Orbitron and Audiowide, display faces unmodified from Google Fonts: choices in Settings' Font |
+| `fonts-vibeos-heebo` | Heebo, a Hebrew and Latin sans-serif unmodified from Google Fonts: a choice in Settings' Font |
 | `fonts-vibeos-noto-hebrew` | Noto Sans Hebrew, unmodified from the Noto project's release: the system's Hebrew beside any font, and a choice in Settings' Font |
 
 Dictate's and Vibe's speech recognisers are [Moonshine](https://github.com/moonshine-ai/moonshine) (MIT; English, German,

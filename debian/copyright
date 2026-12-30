@@ -912,6 +912,17 @@ Comment:
  NotoSansHebrew.ttf: renamed, not changed (its brackets are globs to
  dh_install). OFL.txt is the zip's.
 
+Files: fonts/heebo/*
+Copyright: 2014 The Heebo Project Authors (https://github.com/OdedEzer/heebo)
+License: OFL-1.1
+Comment:
+ Heebo 3.100, unmodified, without Reserved Font Names, as Google Fonts ships
+ it in ofl/heebo of https://github.com/google/fonts at commit
+ d50d12f162efc7bde4ce60f64b03949c56c9f317: Heebo[wght].ttf (sha256
+ 18f930b583fa8fe6b40b2f8263b7ac6afbac07adc91a12467874e7467d3ace30), here
+ Heebo.ttf: renamed, not changed (its brackets are globs to dh_install).
+ OFL.txt is that directory's.
+
 Files: patches/mutter/*.patch
        patches/gnome-shell/*.patch
        patches/modemmanager/*/*.patch
