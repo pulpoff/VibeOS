@@ -5218,13 +5218,14 @@ msgstr "Dalla rete"
 msgid "Automatic time zone"
 msgstr "Fuso orario automatico"
 
+#. Translators: where the time zone came from, after its name ("Asia/Jerusalem · From the mobile network")
 #: src/ns-system.c
-msgid "From the phone's location"
-msgstr "Dalla posizione del telefono"
+msgid "From the mobile network"
+msgstr "Dalla rete mobile"
 
 #: src/ns-system.c
-msgid "From the tablet's location"
-msgstr "Dalla posizione del tablet"
+msgid "Set by hand"
+msgstr "Impostato manualmente"
 
 #. clock-format is read by the status bar and the lock screen (statusbar.js, keyguard.js) and by the apps.
 #. * No weekday, date or seconds switches (clock-show-*): the status bar shows the time alone.

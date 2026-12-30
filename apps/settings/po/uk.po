@@ -5206,13 +5206,14 @@ msgstr "З мережі"
 msgid "Automatic time zone"
 msgstr "Автоматичний часовий пояс"
 
+#. Translators: where the time zone came from, after its name ("Asia/Jerusalem · From the mobile network")
 #: src/ns-system.c
-msgid "From the phone's location"
-msgstr "За місцезнаходженням телефона"
+msgid "From the mobile network"
+msgstr "З мобільної мережі"
 
 #: src/ns-system.c
-msgid "From the tablet's location"
-msgstr "За місцезнаходженням планшета"
+msgid "Set by hand"
+msgstr "Встановлено вручну"
 
 #. clock-format is read by the status bar and the lock screen (statusbar.js, keyguard.js) and by the apps.
 #. * No weekday, date or seconds switches (clock-show-*): the status bar shows the time alone.
