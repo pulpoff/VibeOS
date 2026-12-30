@@ -450,6 +450,13 @@ s10e)
 	ln -s nvram.txt_CS01_semco_b1 "$P/usr/lib/firmware/brcm/brcmfmac4375b1-pcie.txt"
 	[ -z "${S10E_CALLAUDIO_FW:-}" ] || cmp -s "$YF/AP_AUDIO_SLSI.bin" "$S10E_CALLAUDIO_FW/AP_AUDIO_SLSI.bin" || log "NOTE: AP_AUDIO_SLSI.bin differs from kit/callaudio/fw"
 	install -D -m 644 "$K/clean/60-s10e-gpu.conf" "$P/etc/environment.d/60-s10e-gpu.conf"
+	# Bluetooth's own address: the stage's script gave it to the controller while that was still up from its setup, at
+	# every start where bluetoothd came late, and the phone had no Bluetooth then (2026-12-29). This one takes the
+	# controller down first (test/s10e-bt-addr-test.sh)
+	[ "$(sha256sum < "$P/usr/local/sbin/s10e-bt-addr" | cut -c1-16)" = 480951b9da65507b ] ||
+		{ echo "the stage's s10e-bt-addr is not 480951b9: look at it before replacing it" >&2; exit 1; }
+	install -m 755 "$T/s10e/s10e-bt-addr" "$P/usr/local/sbin/s10e-bt-addr"
+	log "Bluetooth S10e: s10e-bt-addr <- s10e/s10e-bt-addr ($(sha256sum < "$T/s10e/s10e-bt-addr" | cut -c1-16))"
 	# Wi-Fi back when its chip drops off PCIe (a brown-out at low battery froze the phone, 11-23): reloads the RC and
 	# brcmfmac as s10e-minimal does, under its lock (s10e-minimal comes from sleepd/, see sleepd below)
 	install -D -m 755 "$T/s10e/s10e-wifi-revive" "$P/usr/local/sbin/s10e-wifi-revive"
