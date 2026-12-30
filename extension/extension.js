@@ -11,7 +11,7 @@ import {Bluetooth} from './bluetooth.js';
 import {CarScreen} from './car.js';
 import {ScreenshotChord} from './chord.js';
 import {CloseButton, defaultSeat} from './closebutton.js';
-import {CollectWhenStill} from './gc.js';
+import {CollectWhenStill, LetGoOfClosedWindows} from './gc.js';
 import {ComponentSync} from './componentsync.js';
 import {Cutout, CutoutBand} from './cutout.js';
 import {Desktop, isDesktopSession} from './dock.js';
@@ -234,6 +234,7 @@ export default class VibeosExtension extends Extension {
 
     _build() {
         this._gc = new CollectWhenStill();
+        this._closed = new LetGoOfClosedWindows();
         this._mipmaps = new NoWindowMipmaps();
         this._home = new Home(this);
         this._service = new Service(this._home);
@@ -674,6 +675,8 @@ export default class VibeosExtension extends Extension {
         this._home = null;
         this._mipmaps?.destroy();
         this._mipmaps = null;
+        this._closed?.destroy();
+        this._closed = null;
         this._gc?.destroy();
         this._gc = null;
         this._rotation?.destroy();

@@ -109,6 +109,42 @@ export class CollectWhenStill {
     }
 }
 
+// The mobile shell paints a window that closes into a picture of the window's size (windowManager.js, _destroyWindow:
+// window._content), for a 230 ms fade when the window's workspace goes with it, and never lets go of it: the picture
+// stays as long as anything knows the window. One is 10 MB of graphics memory on a Galaxy S10e, which no process's own
+// memory shows: after fifteen apps opened and closed from a fresh start six were held and the shell had 189 MB of it,
+// against 87 MB without them (2026-12-31). So it is let go once the fade is over, and the next collection frees it.
+const FADE_OVER_MS = 1000;
+
+export class LetGoOfClosedWindows {
+    constructor() {
+        this._timers = new Set();
+        global.display.connectObject('window-created', (_display, window) => this._watch(window), this);
+        for (const actor of global.get_window_actors())
+            this._watch(actor.meta_window);
+    }
+
+    _watch(window) {
+        window.connectObject('unmanaged', () => {
+            const id = GLib.timeout_add(GLib.PRIORITY_LOW, FADE_OVER_MS, () => {
+                this._timers.delete(id);
+                delete window._content;
+                return GLib.SOURCE_REMOVE;
+            });
+            this._timers.add(id);
+        }, this);
+    }
+
+    destroy() {
+        global.display.disconnectObject(this);
+        for (const actor of global.get_window_actors())
+            actor.meta_window.disconnectObject(this);
+        for (const id of this._timers)
+            GLib.source_remove(id);
+        this._timers.clear();
+    }
+}
+
 // the ids of the sources made, by this thread or another, while an object is let go here: GJS's timer among them when
 // none was set; none when more than AT_MOST were made
 const probeList = new Gio.ListStore();
