@@ -1,0 +1,123 @@
+Description: GTK: the web process may draw one picture ahead of the window's frame
+ A page's picture is handed over between two processes. The web process was told that a
+ picture was done (frameDone) only when the window had drawn it, and began the next one only
+ then: whenever that word came too late for the next refresh, the refresh had no picture. At
+ 120 Hz that is a refresh of 8.3 ms for the step, the drawing, the hand-over and the window's
+ own drawing together.
+ .
+ Now the web process hears that a picture is done as soon as it has arrived, and may draw the
+ next one while the window draws this one. One picture waits for its turn, never more.
+Author: pulpoff <pashkovsky@gmail.com>
+Forwarded: no
+Last-Update: 2026-12-30
+diff --git a/Source/WebKit/UIProcess/gtk/AcceleratedBackingStore.cpp b/Source/WebKit/UIProcess/gtk/AcceleratedBackingStore.cpp
+index 2dfc1f6..e220407 100644
+--- a/Source/WebKit/UIProcess/gtk/AcceleratedBackingStore.cpp
++++ b/Source/WebKit/UIProcess/gtk/AcceleratedBackingStore.cpp
+@@ -824,14 +824,12 @@ void AcceleratedBackingStore::didDestroyBuffer(RendererBufferIdentifier id)
+ 
+ void AcceleratedBackingStore::frame(RendererBufferIdentifier bufferID, Rects&& damageRects, WTF::UnixFileDescriptor&& renderingFenceFD)
+ {
+-    ASSERT(!m_pendingBuffer);
+     auto* buffer = m_buffers.get(bufferID);
+     if (!buffer) {
+         frameDone();
+         return;
+     }
+ 
+-    m_pendingBuffer = buffer;
+ #if !USE(GTK4)
+     // GTK 3 only paints a window with GL if the window already has a GL context when the frame starts. Creating the
+     // context while painting this buffer would switch the window to GL in the middle of a frame: GDK creates the
+@@ -840,8 +838,29 @@ void AcceleratedBackingStore::frame(RendererBufferIdentifier bufferID, Rects&& d
+     if (buffer->type() == Buffer::Type::EglImage)
+         ensureGLContext();
+ #endif
+-    m_pendingDamageRects = WTF::move(damageRects);
+-    m_fenceMonitor.addFileDescriptor(WTF::move(renderingFenceFD));
++
++    // The one that waits, if its turn came before this one but its dispatch below did not
++    advanceFrames();
++    ASSERT(!m_waitingFrame);
++    m_waitingFrame = WaitingFrame { buffer, WTF::move(damageRects), WTF::move(renderingFenceFD) };
++    if (m_pendingBuffer) {
++        m_owesFrameDone = true;
++        return;
++    }
++
++    advanceFrames();
++    frameDone();
++}
++
++void AcceleratedBackingStore::advanceFrames()
++{
++    if (m_pendingBuffer || !m_waitingFrame)
++        return;
++
++    auto frame = *std::exchange(m_waitingFrame, std::nullopt);
++    m_pendingBuffer = WTF::move(frame.buffer);
++    m_pendingDamageRects = WTF::move(frame.damageRects);
++    m_fenceMonitor.addFileDescriptor(WTF::move(frame.renderingFenceFD));
+ }
+ 
+ void AcceleratedBackingStore::frameDone()
+@@ -902,8 +921,10 @@ void AcceleratedBackingStore::update(const LayerTreeContext& context)
+         return;
+ 
+     if (m_surfaceID) {
++        m_waitingFrame = std::nullopt;
+         if (m_pendingBuffer) {
+-            frameDone();
++            if (std::exchange(m_owesFrameDone, false))
++                frameDone();
+             m_pendingBuffer = nullptr;
+             m_pendingDamageRects = { };
+         }
+@@ -956,8 +977,16 @@ bool AcceleratedBackingStore::snapshot(GtkSnapshot* gtkSnapshot)
+         return false;
+ 
+     m_committedBuffer->snapshot(gtkSnapshot);
+-    if (didSwapBuffers)
+-        frameDone();
++    if (didSwapBuffers) {
++        if (std::exchange(m_owesFrameDone, false))
++            frameDone();
++        // the next one's turn, once GTK is done with this frame: a redraw asked for while the widget is drawn is lost
++        if (m_waitingFrame) {
++            RunLoop::mainSingleton().dispatch([protectedThis = Ref { *this }] {
++                protectedThis->advanceFrames();
++            });
++        }
++    }
+ 
+     return didSwapBuffers;
+ }
+diff --git a/Source/WebKit/UIProcess/gtk/AcceleratedBackingStore.h b/Source/WebKit/UIProcess/gtk/AcceleratedBackingStore.h
+index 715c212..a947518 100644
+--- a/Source/WebKit/UIProcess/gtk/AcceleratedBackingStore.h
++++ b/Source/WebKit/UIProcess/gtk/AcceleratedBackingStore.h
+@@ -99,6 +99,7 @@ private:
+     void didDestroyBuffer(RendererBufferIdentifier);
+     void frame(RendererBufferIdentifier, Rects&&, WTF::UnixFileDescriptor&&);
+     void frameDone();
++    void advanceFrames();
+ 
+     void ensureGLContext();
+     bool swapBuffersIfNeeded();
+@@ -284,6 +285,16 @@ private:
+     RefPtr<Buffer> m_pendingBuffer;
+     RefPtr<Buffer> m_committedBuffer;
+     Rects m_pendingDamageRects;
++
++    // The web process may draw one picture ahead of the one that waits for the window's frame: it is told that a
++    // picture is done as soon as it arrived, not only once the window shows it. A second one waits here for its turn.
++    struct WaitingFrame {
++        RefPtr<Buffer> buffer;
++        Rects damageRects;
++        WTF::UnixFileDescriptor renderingFenceFD;
++    };
++    std::optional<WaitingFrame> m_waitingFrame;
++    bool m_owesFrameDone { false };
+     HashMap<RendererBufferIdentifier, RefPtr<Buffer>> m_buffers;
+     bool m_needsFrame { false };
+ };

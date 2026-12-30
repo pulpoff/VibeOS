@@ -1,0 +1,62 @@
+Description: GTK: the finger's place is looked up at evenly spaced times
+ touch-scroll-resample looks up where the finger was 5 ms before the frame's time. A frame
+ clock's time lies some milliseconds before the clock itself (6 on a 120 Hz phone), and the
+ moment to look up then was past the newest report: nothing to look up between, and the page
+ went by the reports' own uneven steps. Now the distance between the two is measured, and
+ followed slowly.
+Author: pulpoff <pashkovsky@gmail.com>
+Forwarded: no
+Last-Update: 2026-12-30
+diff --git a/Source/WebKit/UIProcess/API/gtk/WebKitWebViewBase.cpp b/Source/WebKit/UIProcess/API/gtk/WebKitWebViewBase.cpp
+index 6f58ba5..079e04d 100644
+--- a/Source/WebKit/UIProcess/API/gtk/WebKitWebViewBase.cpp
++++ b/Source/WebKit/UIProcess/API/gtk/WebKitWebViewBase.cpp
+@@ -398,6 +398,7 @@ struct _WebKitWebViewBasePrivate {
+     };
+     Vector<TouchScrollSample, 16> touchScrollSamples;
+     FloatPoint touchScrollSent;
++    std::optional<double> touchScrollLag;
+     int touchScrollX { 0 };
+     int touchScrollY { 0 };
+     guint touchScrollTickID { 0 };
+@@ -2293,6 +2294,22 @@ static void webkitWebViewBaseTouchRelease(WebKitWebViewBase* webViewBase, int nP
+ static constexpr double touchScrollResampleLatency = 5000; // µs
+ static constexpr double touchScrollMaxPrediction = 8000; // µs
+ 
++
++// How far behind a frame's time its finger is looked up. A GTK frame clock's times are evenly spaced, but some
++// milliseconds before the clock (6 on a 120 Hz phone): with the latency alone, the moment lay past the newest report. The
++// frame time's lead is followed slowly, so that a frame begun early or late takes no uneven step.
++static double touchScrollLagFor(std::optional<double>& lag, double frameTime)
++{
++    static constexpr double lagFollows = 0.1;
++    static constexpr double lagJumps = 20000; // µs
++    double behind = frameTime - g_get_monotonic_time() + touchScrollResampleLatency;
++    if (!lag || std::abs(behind - *lag) > lagJumps)
++        lag = behind;
++    else
++        *lag += lagFollows * (behind - *lag);
++    return *lag;
++}
++
+ static double touchScrollEventTime(const GdkEvent* event)
+ {
+     // event times are milliseconds of CLOCK_MONOTONIC in 32 bits (Wayland); place them on the µs clock of now
+@@ -2353,7 +2370,8 @@ static gboolean webkitWebViewBaseTouchScrollTick(GtkWidget* widget, GdkFrameCloc
+     if (samples.isEmpty())
+         return G_SOURCE_CONTINUE;
+ 
+-    double target = gdk_frame_clock_get_frame_time(frameClock) - touchScrollResampleLatency;
++    double frameTime = gdk_frame_clock_get_frame_time(frameClock);
++    double target = frameTime - touchScrollLagFor(priv->touchScrollLag, frameTime);
+     webkitWebViewBaseTouchScrollSendTo(WEBKIT_WEB_VIEW_BASE(widget), touchScrollOffsetAt(samples, target));
+     // keep the report just before the target and everything newer
+     while (samples.size() > 2 && samples[1].time <= target)
+@@ -2367,6 +2385,7 @@ static void webkitWebViewBaseTouchScrollStop(WebKitWebViewBase* webViewBase, boo
+     if (flush && !priv->touchScrollSamples.isEmpty())
+         webkitWebViewBaseTouchScrollSendTo(webViewBase, priv->touchScrollSamples.last().offset);
+     priv->touchScrollSamples.clear();
++    priv->touchScrollLag = std::nullopt;
+     if (priv->touchScrollTickID) {
+         gtk_widget_remove_tick_callback(GTK_WIDGET(webViewBase), priv->touchScrollTickID);
+         priv->touchScrollTickID = 0;

@@ -1,0 +1,127 @@
+Description: A finger's steps add up unrounded, and the page moves by the screen's pixels
+ The scroll position is rounded to whole pixels of the page, and so was every step of a finger
+ before the next was added to it. At 120 steps a second a finger at 1 cm/s takes steps of less
+ than half a pixel: the page stood still under a slow finger, or ran ahead of it. Now the steps
+ of a touch add up unrounded.
+ .
+ And the scrolling thread rounds to the screen's pixels, not to the page's: on a screen with
+ three to one, a slow scroll went in jerks of three.
+Author: pulpoff <pashkovsky@gmail.com>
+Forwarded: no
+Last-Update: 2026-12-30
+diff --git a/Source/WebCore/page/scrolling/ScrollingTree.h b/Source/WebCore/page/scrolling/ScrollingTree.h
+index c42c4ae..063d909 100644
+--- a/Source/WebCore/page/scrolling/ScrollingTree.h
++++ b/Source/WebCore/page/scrolling/ScrollingTree.h
+@@ -256,6 +256,10 @@ public:
+     Lock& treeLock() LIFETIME_BOUND WTF_RETURNS_LOCK(m_treeLock) { return m_treeLock; }
+ 
+     WEBCORE_EXPORT void windowScreenDidChange(PlatformDisplayID, std::optional<FramesPerSecond> nominalFramesPerSecond);
++
++    // Set on the main thread, read on the scrolling thread
++    float deviceScaleFactor() const { return m_deviceScaleFactor; }
++    void setDeviceScaleFactor(float factor) { m_deviceScaleFactor = factor; }
+     PlatformDisplayID displayID();
+     WEBCORE_EXPORT virtual void displayDidRefresh(PlatformDisplayID, MonotonicTime = { }) { }
+ 
+@@ -336,6 +340,8 @@ protected:
+     WEBCORE_EXPORT void addPendingScrollUpdate(ScrollUpdate&&);
+     virtual void didAddPendingScrollUpdate() { }
+ 
++    std::atomic<float> m_deviceScaleFactor { 1 };
++
+     mutable Lock m_treeLock; // Protects the scrolling tree.
+ 
+ private:
+diff --git a/Source/WebCore/page/scrolling/ThreadedScrollingCoordinator.cpp b/Source/WebCore/page/scrolling/ThreadedScrollingCoordinator.cpp
+index dc0d58c..3dfa2d9 100644
+--- a/Source/WebCore/page/scrolling/ThreadedScrollingCoordinator.cpp
++++ b/Source/WebCore/page/scrolling/ThreadedScrollingCoordinator.cpp
+@@ -58,6 +58,9 @@ void ThreadedScrollingCoordinator::pageDestroyed()
+ 
+ void ThreadedScrollingCoordinator::commitTreeStateIfNeeded()
+ {
++    if (RefPtr page = this->page())
++        scrollingTree()->setDeviceScaleFactor(page->deviceScaleFactor());
++
+     scrollingStateTrees().forEach([&](auto& key, auto& value) {
+         willCommitTree(key);
+ 
+diff --git a/Source/WebCore/page/scrolling/ThreadedScrollingTreeScrollingNodeDelegate.cpp b/Source/WebCore/page/scrolling/ThreadedScrollingTreeScrollingNodeDelegate.cpp
+index 1493c3c..634df32 100644
+--- a/Source/WebCore/page/scrolling/ThreadedScrollingTreeScrollingNodeDelegate.cpp
++++ b/Source/WebCore/page/scrolling/ThreadedScrollingTreeScrollingNodeDelegate.cpp
+@@ -229,7 +229,12 @@ void ThreadedScrollingTreeScrollingNodeDelegate::removeWheelEventTestCompletionD
+ 
+ FloatPoint ThreadedScrollingTreeScrollingNodeDelegate::adjustedScrollPosition(const FloatPoint& position) const
+ {
+-    return { roundf(position.x()), roundf(position.y()) };
++    // To the screen's pixels: on a screen of 3 pixels to the page's one, a slow scroll in whole pixels of the page would
++    // go in jerks of 3. The main thread rounds the positions it is told to whole ones itself.
++    float scale = 1;
++    if (RefPtr scrollingTree = this->scrollingTree())
++        scale = std::max(scrollingTree->deviceScaleFactor(), 1.f);
++    return { roundf(position.x() * scale) / scale, roundf(position.y() * scale) / scale };
+ }
+ 
+ void ThreadedScrollingTreeScrollingNodeDelegate::handleKeyboardScrollRequest(const RequestedKeyboardScrollData& scrollData)
+diff --git a/Source/WebCore/platform/ScrollingEffectsController.cpp b/Source/WebCore/platform/ScrollingEffectsController.cpp
+index 6a7f739..d6616b2 100644
+--- a/Source/WebCore/platform/ScrollingEffectsController.cpp
++++ b/Source/WebCore/platform/ScrollingEffectsController.cpp
+@@ -373,6 +373,8 @@ void ScrollingEffectsController::updateGestureInProgressState(const PlatformWhee
+ {
+ #if ENABLE(KINETIC_SCROLLING)
+     m_inScrollGesture = wheelEvent.hasPreciseScrollingDeltas() && !wheelEvent.isEndOfNonMomentumScroll() && !wheelEvent.isTransitioningToMomentumScroll();
++    if (!m_inScrollGesture || wheelEvent.phase() == PlatformWheelEventPhase::Began)
++        m_gestureOffset = std::nullopt;
+ #else
+     UNUSED_PARAM(wheelEvent);
+ #endif
+@@ -431,6 +433,17 @@ bool ScrollingEffectsController::handleWheelEvent(const PlatformWheelEvent& whee
+     }
+ #endif
+ 
++    FloatSize step { deltaX, deltaY };
++    if (m_inScrollGesture) {
++        // The position is rounded, and the steps of a finger are small: 120 a second at 1 cm/s are of less than half a
++        // pixel. Rounded one by one they were lost (the page stood still under a slow finger) or grew (it ran ahead). So
++        // they add up here, from where the gesture found the page, or from where something else moved it meanwhile.
++        if (!m_gestureOffset || std::abs(m_gestureOffset->x() - scrollOffset.x()) > 1 || std::abs(m_gestureOffset->y() - scrollOffset.y()) > 1)
++            m_gestureOffset = scrollOffset;
++        m_gestureOffset = (*m_gestureOffset + step).constrainedBetween(minPosition, maxPosition);
++        step = *m_gestureOffset - scrollOffset;
++    }
++
+ #if ENABLE(COORDINATED_TOUCH_EVENTS)
+     if (m_client.scrollAnimationEnabled() && m_inScrollGesture) {
+         // For precise-delta wheel events, which are dispatched by touchpad or synthesized from touch events,
+@@ -438,14 +451,14 @@ bool ScrollingEffectsController::handleWheelEvent(const PlatformWheelEvent& whee
+         // However, it's not enough for async scrolling while the main thread is busy.
+         // We have to start a scroll animation here to start monitoring the display link.
+         auto destination = scrollOffset;
+-        destination.move(FloatSize { deltaX, deltaY });
++        destination.move(step);
+         float fromX = std::nextafter(destination.x(), scrollOffset.x());
+         float fromY = std::nextafter(destination.y(), scrollOffset.y());
+         startAnimatedScrollToDestination({ fromX, fromY }, destination);
+     }
+ #endif
+ 
+-    m_client.immediateScrollBy({ deltaX, deltaY });
++    m_client.immediateScrollBy(step);
+ 
+     return true;
+ }
+diff --git a/Source/WebCore/platform/ScrollingEffectsController.h b/Source/WebCore/platform/ScrollingEffectsController.h
+index e201a6e..b1f9a9a 100644
+--- a/Source/WebCore/platform/ScrollingEffectsController.h
++++ b/Source/WebCore/platform/ScrollingEffectsController.h
+@@ -301,6 +301,7 @@ private:
+     bool m_isAnimatingScrollSnap { false };
+     bool m_isAnimatingKeyboardScrolling { false };
+     bool m_inScrollGesture { false };
++    std::optional<FloatPoint> m_gestureOffset; // where the gesture has scrolled to, before the position is rounded
+ 
+ #if PLATFORM(MAC)
+     MonotonicTime m_lastMomentumScrollTimestamp;
