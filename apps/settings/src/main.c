@@ -5,6 +5,7 @@
 #include "ns-bt.h"
 #include "ns-caps.h"
 #include "ns-datausage.h"
+#include "ns-fonts-extra-page.h"
 #include "ns-net.h"
 #include "ns-pages.h"
 #include "ns-sound.h"
@@ -564,6 +565,8 @@ static const struct {
 } direct[] = {
   { "home", ns_page_home }, { "multitasking", ns_page_home },
   { "wallpaper", ns_page_wallpaper }, { "background", ns_page_wallpaper }, { "appearance", ns_page_wallpaper },
+  /* vibeos-fonts-extra's launcher entry: its fonts, over Wallpaper and style */
+  { "extra-fonts", ns_page_extra_fonts, ns_page_wallpaper, TRUE },
   { "wifi", ns_page_wifi, ns_page_connections }, { "wlan", ns_page_wifi, ns_page_connections },
   { "hotspot", ns_page_hotspot, ns_page_connections }, { "wifi-hotspot", ns_page_hotspot, ns_page_connections },
   /* each app's data (vibeos-datausage); "data-usage-mobile" and "-wifi" are its notification's */

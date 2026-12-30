@@ -112,12 +112,12 @@ executable('vibeos-settings',
   'src/ns-sound.c', 'src/ns-apps.c', 'src/ns-shell.c', 'src/ns-pattern.c', 'src/ns-privacy.c', 'src/ns-system.c',
   'src/ns-displays.c', 'src/ns-caps.c', 'src/ns-charge.c', 'src/ns-accounts.c', 'src/ns-accounts-net.c',
   'src/ns-perms.c', 'src/ns-buttons.c', 'src/ns-ssh.c', 'src/ns-fingerprint.c', 'src/ns-fpauth.c',
-  'src/ns-datausage.c', 'src/ns-datachart.c', 'src/ns-still.c',
+  'src/ns-datausage.c', 'src/ns-datachart.c', 'src/ns-still.c', 'src/ns-fonts-extra-page.c',
   resources,
   link_with: [monitors, motor, mobile_modes, ip, wired, apn, fonts, languages, power_hold, preview, lockstep, dots, touches,
               sounds, avatar, fpmodel, fprint, datausage_model, brightness],
   include_directories: sounds_inc,
-  dependencies: deps,
+  dependencies: [deps, dependency('pangofc')],
   install: true)
 test('monitors', executable('test-monitors', 'tests/test-monitors.c', link_with: monitors, dependencies: gio,
                             c_args: '-DTEST_DATA="@0@"'.format(meson.current_source_dir() / 'tests')))
@@ -195,6 +195,16 @@ test('dots', executable('test-dots', 'tests/test-dots.c', link_with: dots, depen
 test('touches', executable('test-touches', 'tests/test-touches.c', link_with: touches, dependencies: gio))
 # Fingerprint's rules: the finger a new one takes, the stages and the ring, fprintd's statuses, the names
 test('fpmodel', executable('test-fpmodel', 'tests/test-fpmodel.c', link_with: fpmodel, dependencies: gio))
+# vibeos-fonts-extra's decorative faces: offered in a language whose letters they have but its accented Latin ones,
+# against a stand-in face (tests/fonts-extra/README)
+fonts_extra_conf = configuration_data()
+fonts_extra_conf.set('ROBOTO', meson.current_source_dir() / '..' / '..' / 'libvibeos' / 'fonts')
+fonts_extra_conf.set('STANDIN', meson.current_source_dir() / 'tests' / 'fonts-extra')
+fonts_extra_conf.set('CACHE', meson.current_build_dir() / 'test-fonts-extra-cache')
+test('fonts-extra', executable('test-fonts-extra', 'tests/test-fonts-extra.c', link_with: fonts,
+                               dependencies: [gio, fontconfig]),
+     env: ['FONTCONFIG_FILE=' + configure_file(input: 'tests/fonts-extra.conf.in', output: 'test-fonts-extra.conf',
+                                               configuration: fonts_extra_conf).full_path()])
 i18n.merge_file(input: 'data/vibeos.Settings.desktop.in', output: 'vibeos.Settings.desktop', type: 'desktop',
                 po_dir: 'po', install: true, install_dir: get_option('datadir') / 'applications')
 install_data('data/vibeos.Settings.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')

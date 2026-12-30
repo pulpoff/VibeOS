@@ -5517,3 +5517,79 @@ msgstr "%s – zmniejsz"
 #, c-format
 msgid "%s larger"
 msgstr "%s – zwiększ"
+
+#. TRANSLATORS: %s is a font's name; Font is the choice of the font on Wallpaper and style
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s is installed. Pick it under Font."
+msgstr "Czcionka %s jest zainstalowana. Wybierz ją w sekcji Czcionka."
+
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s is already installed."
+msgstr "Czcionka %s jest już zainstalowana."
+
+#. TRANSLATORS: a font's name, then why it could not be written (the system's message)
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s could not be installed: %s"
+msgstr "Nie udało się zainstalować czcionki %s: %s"
+
+#. TRANSLATORS: a font's name, then the downloaded file's name: a zip that is not the font VibeOS checked
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s was not installed: %s is not the zip VibeOS checked."
+msgstr "Czcionka %s nie została zainstalowana: %s to nie ten plik zip, który sprawdził VibeOS."
+
+#: src/ns-fonts-extra-page.c
+msgid "No zip of these fonts is in Downloads yet. Get one from FontSpace first."
+msgstr "W folderze Pobrane nie ma jeszcze pliku zip tych czcionek. Najpierw pobierz go z FontSpace."
+
+#. TRANSLATORS: %s is a font's name
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s is removed."
+msgstr "Czcionka %s została usunięta."
+
+#: src/ns-fonts-extra-page.c
+msgid "Get from FontSpace"
+msgstr "Pobierz z FontSpace"
+
+#. TRANSLATORS: %s is a font's designer (a person or a foundry, as they name themselves)
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "By %s"
+msgstr "Autor: %s"
+
+#: src/ns-fonts-extra-page.c
+msgid "Free for personal, non-commercial use only"
+msgstr "Bezpłatna tylko do użytku osobistego, niekomercyjnego"
+
+#: src/ns-fonts-extra-page.c
+msgid "Installed"
+msgstr "Zainstalowana"
+
+#: src/ns-fonts-extra-page.c
+msgid "Not installed"
+msgstr "Niezainstalowana"
+
+#: src/ns-fonts-extra-page.c src/ns-pages.c
+msgid "Extra fonts"
+msgstr "Dodatkowe czcionki"
+
+#: src/ns-fonts-extra-page.c
+msgid "These fonts are free for personal, non-commercial use only: commercial use needs a licence from their designers. VibeOS may not pass them on, so get each one from its page on FontSpace in the Browser. Once its zip is in Downloads, Settings checks it and installs it."
+msgstr "Te czcionki są bezpłatne tylko do użytku osobistego, niekomercyjnego: do użytku komercyjnego potrzebna jest licencja od ich projektantów. VibeOS nie może ich rozpowszechniać, więc pobierz każdą z jej strony w FontSpace w Przeglądarce. Gdy jej plik zip będzie w folderze Pobrane, Ustawienia go sprawdzą i ją zainstalują."
+
+#: src/ns-fonts-extra-page.c
+msgid "Install downloaded font"
+msgstr "Zainstaluj pobraną czcionkę"
+
+#. TRANSLATORS: before a link to alefalefalef.co.il, a site whose free Hebrew fonts each user downloads there
+#: src/ns-fonts-extra-page.c
+msgid "More Hebrew fonts:"
+msgstr "Więcej czcionek hebrajskich:"
+
+#: src/ns-pages.c
+msgid "Decorative fonts from FontSpace"
+msgstr "Ozdobne czcionki z FontSpace"

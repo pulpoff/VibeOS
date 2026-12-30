@@ -6,6 +6,7 @@
 #include "ns-charge.h"
 #include "ns-datausage.h"
 #include "ns-fonts.h"
+#include "ns-fonts-extra-page.h"
 #include "ns-pages.h"
 #include "ns-parallax.h"
 #include "ns-ssh.h"
@@ -1716,13 +1717,16 @@ font_changed (GSettings *ui, const char *key, GtkWidget *flow)
 }
 
 static GtkWidget *
-font_picker (GSettings *ui)
+font_flow (GSettings *ui)
 {
   g_autofree char *lang = ns_font_language ();
   g_autoptr (GPtrArray) choices = ns_font_choices (ns_fonts, lang);
+  g_autoptr (GPtrArray) extra = ns_font_choices (ns_fonts_extra, lang);
   GtkWidget *flow = gtk_flow_box_new ();
   GtkWidget *first = NULL;
 
+  /* then vibeos-fonts-extra's, where installed */
+  g_ptr_array_extend (choices, extra, NULL, NULL);
   gtk_widget_add_css_class (flow, "ns-fonts");
   gtk_flow_box_set_selection_mode (GTK_FLOW_BOX (flow), GTK_SELECTION_NONE);
   gtk_flow_box_set_homogeneous (GTK_FLOW_BOX (flow), TRUE);
@@ -1755,6 +1759,28 @@ font_picker (GSettings *ui)
   font_changed (ui, "font", flow);
   g_signal_connect_object (ui, "changed::font", G_CALLBACK (font_changed), flow, 0);
   return flow;
+}
+
+/* the picker built again in its holder: Extra fonts installed or removed one */
+static void
+font_picker_refresh (GtkWidget *holder)
+{
+  GtkWidget *old = gtk_widget_get_first_child (holder);
+
+  if (old)
+    gtk_box_remove (GTK_BOX (holder), old);
+  gtk_box_append (GTK_BOX (holder), font_flow (g_object_get_data (G_OBJECT (holder), "ns-ui")));
+}
+
+static GtkWidget *
+font_picker (GSettings *ui)
+{
+  GtkWidget *holder = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+
+  g_object_set_data_full (G_OBJECT (holder), "ns-ui", g_object_ref (ui), g_object_unref);
+  font_picker_refresh (holder);
+  ns_fonts_extra_watch (holder, font_picker_refresh);
+  return holder;
 }
 
 static void
@@ -1812,6 +1838,9 @@ ns_page_wallpaper (GtkWidget *row, gpointer data)
   GSettings *ui = ns_page_settings (page, "vibeos.Interface");
   if (ui && ns_has_key (ui, "font"))
     ns_row_widget (g, _("Font"), font_picker (ui));
+  /* vibeos-fonts-extra's, where it is installed */
+  if (ns_fonts_extra_available ())
+    page_row (g, "font-x-generic-symbolic", _("Extra fonts"), _("Decorative fonts from FontSpace"), ns_page_extra_fonts);
   /* the launcher's own options (its grid, its icons) are the Home screen entry's, under the main menu */
   ns_push (page);
 }
