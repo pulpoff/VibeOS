@@ -22,7 +22,9 @@
 // Every admin action of VibeOS's own (org.vibeos.*) that would ask asks nothing with Swipe, as an install does (the
 // owner, 12-05: the SSH switch "same as installing apps"), each only for the one helper its policy names (pkexec's
 // program): the system update, which installs nothing but the newer versions of what is installed, from the
-// configured, signed sources, as a package update does; and Settings' SSH switch, on and off (vibeos-ssh). With SSH on,
+// configured, signed sources, as a package update does; Load's actions on another user's process, ending, pausing or
+// resuming it and changing its priority (vibeos-load-helper, which refuses PID 1 and any other signal), as GNOME System
+// Monitor asks for them; and Settings' SSH switch, on and off (vibeos-ssh). With SSH on,
 // the user logs in over the network with the password, which Swipe keeps (the PIN or pattern from before it), and root
 // by key only (PermitRootLogin prohibit-password, Settings' vibeos-sshd.conf): no way in without a secret.
 // tests/swipe-rules.js fails for an org.vibeos.* action that would still ask with Swipe.
@@ -80,7 +82,9 @@
     var PROGRAMS = {
         "org.vibeos.system-update": "/usr/libexec/vibeos-system-update",
         "org.vibeos.ssh.on": "/usr/libexec/vibeos-ssh",
-        "org.vibeos.ssh.off": "/usr/libexec/vibeos-ssh"
+        "org.vibeos.ssh.off": "/usr/libexec/vibeos-ssh",
+        "org.vibeos.load.kill": "/usr/libexec/vibeos-load-helper",
+        "org.vibeos.load.renice": "/usr/libexec/vibeos-load-helper"
     };
     // whole services: date and time, networks, the modem, printers, power and the screen's colour profiles
     var PREFIXES = [
