@@ -2097,7 +2097,15 @@ action_button_full (NaviPanels *p, GtkWidget *icon, const char *text, GCallback 
   gtk_widget_set_halign (icon, GTK_ALIGN_CENTER);
   gtk_box_append (GTK_BOX (box), icon);
   GtkWidget *label = label_new (text, NULL, 0.5);
+  /* a third of a phone's card is some 13 letters: a longer label ("Задать как «Работа»", "Définir comme domicile")
+   * goes on to a second line, centred; only one longer still is cut short */
+  gtk_label_set_wrap (GTK_LABEL (label), TRUE);
+  gtk_label_set_wrap_mode (GTK_LABEL (label), PANGO_WRAP_WORD_CHAR);
+  gtk_label_set_justify (GTK_LABEL (label), GTK_JUSTIFY_CENTER);
+  gtk_label_set_lines (GTK_LABEL (label), 2);
   gtk_label_set_ellipsize (GTK_LABEL (label), PANGO_ELLIPSIZE_END);
+  gtk_widget_set_margin_start (label, 4);
+  gtk_widget_set_margin_end (label, 4);
   gtk_box_append (GTK_BOX (box), label);
   GtkWidget *b = pressable (box, "navi-action", NULL, clicked, p);
   vibeos_pressable_set_ripple (VIBEOS_PRESSABLE (b), VIBEOS_RIPPLE_BOUNDED, 14);
