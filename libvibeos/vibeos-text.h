@@ -63,12 +63,18 @@ int      vibeos_font_weight (int weight);
 double   vibeos_sp_at_scale (double sp, double scale);
 
 /* `css` with every "Nsp" turned into the px of N sp at `scale`, every "Ndp" into N px, and, with `bold`, every
- * font-weight 300 heavier (normal and bold too, as 400 and 700). Nothing else changes, comments and strings
- * included. */
+ * font-weight 300 heavier (normal and bold too, as 400 and 700) and the block it is in set at Roboto Flex's optical
+ * size for headlines (font-variation-settings "opsz" 28, or its font-size's own when larger), where its text is in
+ * Roboto Flex: at the size's own, Roboto Flex 300 heavier is 5 to 9 % wider than Roboto 3 was, at 28 1 to 2 % at
+ * 700 and 3 to 4 % at 800 (Roboto 3 hardly widens past 700, Roboto Flex goes on). A block with a larger font-size
+ * and no font-weight gets its size's; one that names a family of its own other than Roboto Flex's names gets
+ * "normal" (its font at its size's, not the 28 it would inherit); one that sets font-variation-settings itself
+ * nothing. Nothing else changes, comments and strings included. */
 char    *vibeos_css_convert (const char *css, double scale, gboolean bold);
 /* vibeos_css_convert, and every font-family declaration that names a system sans-serif family (above) with `family`
  * first; NULL leaves them as they are. A family with characters a font's name has no need of (quotes, braces,
- * semicolons ...) is left out, as NULL. */
+ * semicolons ...) is left out, as NULL. Bold text's optical size is only for the system's font (NULL) and Roboto
+ * Flex picked: another font's cut for headlines is not Roboto Flex's (Inter's is 4 to 6 % narrower). */
 char    *vibeos_css_convert_full (const char *css, double scale, gboolean bold, const char *family);
 
 /* Loads a stylesheet with sp and dp sizes for the whole display at `priority`
