@@ -233,6 +233,22 @@ pin_text_dpi (void)
     g_object_set (settings, "gtk-xft-dpi", 96 * 1024, NULL);
 }
 
+/* a page that asks which cameras and microphones there are gets its answer without the system's camera question
+ * (devices.js): in the page's own world and in every frame, as ads ask from theirs */
+static void
+devices_setup (void)
+{
+  g_autoptr (GBytes) bytes = g_resources_lookup_data ("/vibeos/Browser/devices.js", G_RESOURCE_LOOKUP_FLAGS_NONE,
+                                                      NULL);
+  if (!bytes)
+    return;
+  g_autofree char *script = g_strndup (g_bytes_get_data (bytes, NULL), g_bytes_get_size (bytes));
+  WebKitUserScript *s = webkit_user_script_new (script, WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
+                                                WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
+  webkit_user_content_manager_add_script (nb->ucm, s);
+  webkit_user_script_unref (s);
+}
+
 static void
 setup_engine (void)
 {
@@ -257,6 +273,7 @@ setup_engine (void)
   webkit_user_style_sheet_unref (sheet);
   nb_refresh_setup ();
   nb_select_setup ();
+  devices_setup ();
   g_autofree char *filters = g_build_filename (nb->data_dir, "filters", NULL);
   nb->filters = webkit_user_content_filter_store_new (filters);
   if (nb_store_adblock (nb->store))
