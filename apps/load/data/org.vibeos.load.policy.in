@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<!--
+  Load's actions on a process that is not the user's own, and a priority higher than the user may set: pkexec runs
+  vibeos-load-helper, and the action is chosen by its first argument. As GNOME System Monitor's own two actions
+  (org.gnome.gnome-system-monitor.policy): an administrator's, asked for once for a while (auth_admin_keep). The shell
+  asks for the screen lock's PIN or pattern on its own prompt; with Swipe 45-vibeos-swipe.rules lets them through for
+  this helper alone, as an install. The helper refuses PID 1 and any signal but End's, Force stop's, Pause's and
+  Resume's.
+  The messages are GNOME System Monitor's, in Load's translations (src/load-act.c carries a copy of each for xgettext).
+-->
+<policyconfig>
+  <vendor>VibeOS</vendor>
+  <action id="org.vibeos.load.kill">
+    <description gettext-domain="vibeos-load">Kill process</description>
+    <message gettext-domain="vibeos-load">Privileges are required to control other users’ processes</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">@libexecdir@/vibeos-load-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">kill</annotate>
+  </action>
+  <action id="org.vibeos.load.renice">
+    <description gettext-domain="vibeos-load">Renice process</description>
+    <message gettext-domain="vibeos-load">Privileges are required to change the priority of processes</message>
+    <defaults>
+      <allow_any>no</allow_any>
+      <allow_inactive>no</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">@libexecdir@/vibeos-load-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">renice</annotate>
+  </action>
+</policyconfig>

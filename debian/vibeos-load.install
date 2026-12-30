@@ -1,0 +1,8 @@
+usr/bin/vibeos-load
+usr/libexec/vibeos-load-helper
+usr/share/applications/vibeos.Load.desktop
+apps/load/data/vibeos.Load.metainfo.xml usr/share/metainfo
+usr/share/dbus-1/services/vibeos.Load.service
+usr/share/icons/hicolor/scalable/apps/vibeos.Load.svg
+usr/share/polkit-1/actions/org.vibeos.load.policy
+usr/share/locale/*/LC_MESSAGES/vibeos-load.mo

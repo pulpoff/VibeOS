@@ -1,0 +1,381 @@
+/* Load's styles, over libvibeos's (vibeos.css): the theme's colours, light or dark, every one a role of the theme
+ * (the graphs' lines too: load-graph.c, load-resources.c). Text sizes are sp and every other size dp (libvibeos
+ * converts them for Font size). */
+
+window.load-window,
+.load-main,
+.load-page,
+.load-procs {
+  background-color: @vibeos_surface_container;
+}
+
+/* ---- the cards (Resources, File Systems) ---- */
+
+.load-cards {
+  padding: 8dp 16dp 24dp 16dp;
+}
+
+.load-card {
+  margin: 8dp 0;
+  padding: 16dp 16dp 12dp 16dp;
+}
+
+.load-cards > .load-card {
+  margin-left: 4dp;
+  margin-right: 4dp;
+}
+
+.load-card-title {
+  font-size: 18sp;
+  font-weight: 500;
+  color: @vibeos_on_surface;
+}
+
+.load-card-value {
+  font-size: 18sp;
+  font-weight: 500;
+  color: @vibeos_primary;
+  font-feature-settings: "tnum";
+}
+
+.load-graph {
+  margin-top: 12dp;
+  min-height: 140dp;
+}
+
+.load-legend {
+  margin-top: 8dp;
+}
+
+/* a legend's entry: a tap hides its line; the entry shows it is hidden in a dimmer text and a ring for its dot */
+.load-entry {
+  border-radius: 12dp;
+  padding: 4dp 8dp;
+  min-height: 28dp;
+}
+
+.load-entry.wide {
+  padding: 6dp 8dp;
+}
+
+.load-entry > box > box {
+  border-spacing: 8dp;
+}
+
+.load-entry-name {
+  font-size: 14sp;
+  color: @vibeos_on_surface;
+}
+
+.load-entry-value {
+  font-size: 14sp;
+  color: @vibeos_on_surface_variant;
+  font-feature-settings: "tnum";
+}
+
+.load-entry.wide .load-entry-value {
+  color: @vibeos_on_surface;
+  font-weight: 500;
+}
+
+.load-entry-second {
+  margin-left: 20dp;
+  border-spacing: 8dp;
+}
+
+.load-entry-extra {
+  font-size: 12sp;
+  color: @vibeos_on_surface_variant;
+  font-feature-settings: "tnum";
+}
+
+.load-entry-off .load-entry-name,
+.load-entry-off .load-entry-value,
+.load-entry-off .load-entry-extra {
+  color: alpha(@vibeos_on_surface_variant, 0.6);
+}
+
+.load-entry:focus-visible {
+  outline: 2dp solid @vibeos_primary;
+  outline-offset: -2dp;
+}
+
+.load-cores {
+  margin: 0 -4dp;
+}
+
+.load-cores > flowboxchild {
+  padding: 0;
+  margin: 0;
+  min-height: 0;
+  background: none;
+}
+
+.load-cluster {
+  margin: 10dp 8dp 2dp 8dp;
+  font-size: 12sp;
+  font-weight: 500;
+  color: @vibeos_primary;
+}
+
+/* ---- the Processes tab ---- */
+
+.load-search {
+  margin: 4dp 16dp 4dp 16dp;
+}
+
+.load-search-field {
+  padding-left: 16dp;
+}
+
+.load-search-field > text {
+  margin-left: 12dp;
+}
+
+.load-search-glass,
+.load-search-clear {
+  color: @vibeos_on_surface_variant;
+}
+
+.load-search-clear {
+  border-radius: 24dp;
+}
+
+.load-chips {
+  margin: 8dp 16dp 4dp 16dp;
+}
+
+.load-chips > .vibeos-chip > label {
+  font-size: 14sp;
+  font-weight: 500;
+  padding: 0 16dp;
+}
+
+.load-headings {
+  margin: 4dp 8dp 0 8dp;
+  padding: 0 4dp 0 44dp;
+  min-height: 40dp;
+  border-bottom: 1dp solid @vibeos_outline_variant;
+}
+
+.load-heading {
+  padding: 0 4dp;
+  border-radius: 8dp;
+  font-size: 12sp;
+  font-weight: 500;
+  color: @vibeos_on_surface_variant;
+}
+
+.load-heading.sorted {
+  color: @vibeos_primary;
+}
+
+.load-heading image {
+  color: @vibeos_primary;
+}
+
+.load-proc-list {
+  background: none;
+  padding-bottom: 16dp;
+}
+
+.load-proc-list > row {
+  padding: 0;
+  background: none;
+}
+
+.load-proc-row {
+  margin: 0 4dp;
+  padding: 0 8dp;
+  min-height: 52dp;
+  border-radius: 12dp;
+}
+
+.load-proc-row.two-line {
+  min-height: 60dp;
+}
+
+.load-proc-cells {
+  border-spacing: 0;
+}
+
+.load-proc-icon {
+  margin-right: 12dp;
+}
+
+.load-proc-icon.generic {
+  color: alpha(@vibeos_on_surface_variant, 0.7);
+}
+
+.load-cell {
+  padding: 0 4dp;
+}
+
+.load-proc-name {
+  font-size: 15sp;
+  color: @vibeos_on_surface;
+}
+
+.load-proc-sub {
+  font-size: 12sp;
+  color: @vibeos_on_surface_variant;
+}
+
+.load-proc-number {
+  font-size: 13sp;
+  color: @vibeos_on_surface;
+  font-feature-settings: "tnum";
+}
+
+.load-proc-extra {
+  font-size: 13sp;
+  color: @vibeos_on_surface_variant;
+}
+
+.load-empty {
+  margin-top: 48dp;
+  font-size: 16sp;
+  color: @vibeos_on_surface_variant;
+}
+
+/* ---- a process's details ---- */
+
+.load-sheet {
+  padding-bottom: 24dp;
+}
+
+.load-sheet-head {
+  margin: 8dp 24dp 16dp 24dp;
+}
+
+.load-sheet-name {
+  font-size: 22sp;
+  font-weight: 400;
+  color: @vibeos_on_surface;
+}
+
+.load-sheet-sub {
+  font-size: 14sp;
+  color: @vibeos_on_surface_variant;
+}
+
+.load-sheet-gone {
+  font-size: 14sp;
+  font-weight: 500;
+  color: @vibeos_error;
+}
+
+.load-actions {
+  margin: 0 24dp 8dp 24dp;
+}
+
+button.load-action {
+  min-height: 40dp;
+  padding: 4dp 12dp;
+}
+
+button.load-action label {
+  line-height: 1.1;
+}
+
+button.vibeos-outlined-button.load-danger {
+  color: @vibeos_error;
+}
+
+.load-props-header {
+  margin: 20dp 40dp 8dp 40dp;
+}
+
+.load-props {
+  margin: 8dp 24dp 0 24dp;
+  padding: 4dp 16dp;
+  border-radius: 20dp;
+}
+
+.load-prop {
+  min-height: 28dp;
+  padding: 8dp 0;
+}
+
+.load-prop-next {
+  border-top: 1dp solid @vibeos_outline_variant;
+}
+
+.load-prop-name {
+  font-size: 14sp;
+  color: @vibeos_on_surface_variant;
+}
+
+.load-prop-value {
+  font-size: 14sp;
+  color: @vibeos_on_surface;
+  font-feature-settings: "tnum";
+}
+
+.load-note {
+  margin: 16dp 32dp;
+  font-size: 14sp;
+  color: @vibeos_on_surface_variant;
+}
+
+/* ---- the File Systems tab ---- */
+
+.load-fs-card {
+  padding: 16dp;
+}
+
+.load-fs-icon {
+  color: @vibeos_primary;
+}
+
+.load-fs-title {
+  font-size: 16sp;
+  font-weight: 500;
+  color: @vibeos_on_surface;
+}
+
+.load-fs-sub {
+  font-size: 13sp;
+  color: @vibeos_on_surface_variant;
+}
+
+.load-fs-bar {
+  margin: 14dp 0 12dp 0;
+}
+
+.load-fs-bar trough {
+  min-height: 8dp;
+  border-radius: 4dp;
+  background-color: @vibeos_surface_container;
+  border: none;
+  box-shadow: none;
+}
+
+.load-fs-bar block {
+  min-height: 8dp;
+  border-radius: 4dp;
+  border: none;
+}
+
+.load-fs-bar block.filled {
+  background-color: @vibeos_primary;
+}
+
+.load-fs-bar block.load-full {
+  background-color: @vibeos_error;
+}
+
+.load-fs-bar block.empty {
+  background: none;
+}
+
+.load-figure-name {
+  font-size: 12sp;
+  color: @vibeos_on_surface_variant;
+}
+
+.load-figure-value {
+  font-size: 14sp;
+  color: @vibeos_on_surface;
+  font-feature-settings: "tnum";
+}

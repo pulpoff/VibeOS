@@ -55,6 +55,7 @@ ICONS = {
     "info":       ("fa/microchip",      "#F472B6", "#9D174D"),
     "obd2":       ("fa/car-on",         "#FB923C", "#B91C1C"),
     "getit":      ("fa/magnet",         "#F48FB1", "#AD1457"),
+    "load":       ("fa/chart-line",     "#6EE7B7", "#065F46"),
 }
 
 # desktop id -> drawable (our apps by their own ids, GNOME's by theirs)
@@ -78,6 +79,7 @@ MAP = {
     "vibeos.Info.desktop": "info",
     "vibeos.Obd2.desktop": "obd2",
     "vibeos.Getit.desktop": "getit",
+    "vibeos.Load.desktop": "load", "org.gnome.SystemMonitor.desktop": "load",
     # no Material glyph for podcasts among the pack's glyphs: the nearest the pack has, music's note
     "vibeos.Podcasts.desktop": "music",
     "vibeos.Terminal.desktop": "terminal",

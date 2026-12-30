@@ -1,0 +1,83 @@
+.TH VIBEOS-LOAD 1 "2026-12-30" "vibeos 0.3.1" "VibeOS"
+.SH NAME
+vibeos-load, vibeos-load-helper \- resources, processes and file systems for VibeOS
+.SH SYNOPSIS
+.B vibeos-load
+.br
+.B /usr/libexec/vibeos-load-helper
+.RB { kill | renice }
+.I VALUE PID
+.SH DESCRIPTION
+.B vibeos-load
+(Load) is VibeOS's system monitor, modelled on GNOME System Monitor and made for a phone's screen. It has three
+tabs, at the bottom of a phone held upright and at the side of a tablet or of a phone held across.
+.TP
+.B Resources
+a minute of the CPU's use, a point a second: each core and the whole, with the clusters of a phone's big.LITTLE
+processor (efficiency, performance and prime cores, their kind of core and their clock now); memory and swap, with
+what zram holds and the memory it takes; the network's receiving and sending; the disks' reading and writing. A tap
+on an entry in a graph's legend hides its line or shows it again.
+.TP
+.B Processes
+the processes, of the user or of everyone, with their name, CPU use, memory and ID, sorted by any of them and
+searched by name, user, command line or ID; the user, status, CPU time and priority are more columns in
+.BR Settings .
+A tap on one opens its details, with
+.B End
+(SIGTERM),
+.B Force stop
+(SIGKILL),
+.B Pause
+(SIGSTOP),
+.B Resume
+(SIGCONT) and
+.BR Priority ;
+the first three ask first, as GNOME's do.
+.TP
+.B File Systems
+each mounted file system: its directory, device and type, its space used, free, available and in all. A tap opens
+its directory in Files.
+.PP
+It reads all this from
+.I /proc
+and
+.I /sys
+itself, only while it shows: the graphs while the window is in sight, the list while its tab or a process's details
+are, the file systems while theirs is. Nothing it reads leaves the device.
+.SH AUTHORIZATION
+Load ends, pauses and changes the priority of the user's own processes itself. Another user's process, or a raised
+priority (a lower nice value), needs root: Load then runs
+.B vibeos-load-helper
+through
+.BR pkexec (1),
+whose polkit actions
+.B org.vibeos.load.kill
+and
+.B org.vibeos.load.renice
+ask for the administrator's authentication: the PIN or pattern, or with Swipe as the screen lock nothing, as for an
+install (the rule
+.IR /usr/share/polkit-1/rules.d/45-vibeos-swipe.rules ,
+for this helper only). The helper sends only SIGTERM,
+SIGKILL, SIGSTOP or SIGCONT, sets only nice values from \-20 to 19, and refuses process 1 (init).
+.SH ENVIRONMENT
+.TP
+.B LOAD_ROOT
+a directory read in place of
+.IR / ,
+for the tests: its processes are a fixture's, so Load acts on none of them, and its file systems' space is that its
+.I .load-usage
+lists, a line each: the directory as
+.I /proc/self/mountinfo
+writes it, the size, the free space and the space available, in bytes.
+.SH FILES
+.TP
+.I ~/.config/vibeos-load/settings.ini
+the tab it was left on, whose processes it shows, the sort, the update interval, the columns and whether the
+system's own file systems are shown.
+.TP
+.I /usr/share/polkit-1/actions/org.vibeos.load.policy
+the polkit actions.
+.SH SEE ALSO
+.BR gnome-system-monitor (1),
+.BR pkexec (1),
+.BR proc (5)

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Load
+Comment=Resources, processes and file systems
+Exec=vibeos-load
+Icon=vibeos.Load
+Terminal=false
+StartupNotify=false
+DBusActivatable=true
+Categories=System;Monitor;GTK;
+Keywords=System;Monitor;Task;Manager;Process;CPU;Memory;Swap;Network;Disk;Storage;Kill;
+X-Purism-FormFactor=Workstation;Mobile;

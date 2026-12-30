@@ -20,7 +20,7 @@ static char *admin;
 #define CORE_DEPENDS "gnome-shell-extension-vibeos (= 1:0.3.2), vibeos-launcher (>= 1:0.3.2), " \
                      "vibeos-daemons (>= 1:0.3.2), vibeos-archive-keyring, vibeos-sounds (>= 1:0.3.2), " \
                      "vibeos-gallery (>= 1:0.3.2), vibeos-documents (>= 1:0.3.2), vibeos-notes (>= 1:0.3.2), " \
-                     "vibeos-info (>= 1:0.3.2)"
+                     "vibeos-info (>= 1:0.3.2), vibeos-load (>= 1:0.3.2)"
 
 typedef struct {
   const char *name;
@@ -43,7 +43,7 @@ static const Fake fakes[] = {
   { "vibeos-vibe", "/usr/share/applications/vibeos.Agent.desktop", NULL },
   { "org-example-notes", "/usr/share/applications/org.example.Notes.desktop", NULL },
   { "libvibeos-dev", "/usr/include/vibeos-1/vibeos.h", NULL },
-  /* VibeOS itself and what its Depends names: the four apps every device has among them */
+  /* VibeOS itself and what its Depends names: the five apps every device has among them */
   { "vibeos", NULL, NULL },   /* its Depends: write_database's */
   { "gnome-shell-extension-vibeos", "/usr/share/gnome-shell/extensions/shell@vibeos/extension.js", NULL },
   { "vibeos-launcher", "/usr/bin/vibeos-launcher", NULL },
@@ -54,6 +54,7 @@ static const Fake fakes[] = {
   { "vibeos-documents", "/usr/share/applications/vibeos.Documents.desktop", NULL },
   { "vibeos-notes", "/usr/share/applications/vibeos.Notes.desktop", NULL },
   { "vibeos-info", "/usr/share/applications/vibeos.Info.desktop", NULL },
+  { "vibeos-load", "/usr/bin/vibeos-load\n/usr/share/applications/vibeos.Load.desktop", NULL },
   /* VibeOS's pieces that are no app, by what they install or by name */
   { "vibeos-session", "/usr/lib/systemd/system/vibeos.service", NULL },
   { "vibeos-sandbox", "/usr/bin/vibeos-sandbox", NULL },
@@ -150,7 +151,7 @@ test_depends (void)
   g_assert_cmpstrv (names, ((const char *const[]) { "gnome-shell-extension-vibeos", "vibeos-launcher",
                                                     "vibeos-daemons", "vibeos-archive-keyring", "vibeos-sounds",
                                                     "vibeos-gallery", "vibeos-documents", "vibeos-notes",
-                                                    "vibeos-info", "foo", "bar", NULL }));
+                                                    "vibeos-info", "vibeos-load", "foo", "bar", NULL }));
   g_clear_pointer (&names, g_strfreev);
   names = inst_dpkg_depends ("vibeos-car");
   g_assert_cmpuint (g_strv_length (names), ==, 0);
@@ -178,7 +179,7 @@ test_kept (void)
 {
   const char *core[] = { "vibeos", "gnome-shell-extension-vibeos", "vibeos-launcher", "vibeos-daemons",
                          "vibeos-archive-keyring", "vibeos-sounds", "vibeos-gallery", "vibeos-documents",
-                         "vibeos-notes", "vibeos-info", "vibeos-session", "vibeos-sandbox", "vibeos-iconpack-space",
+                         "vibeos-notes", "vibeos-info", "vibeos-load", "vibeos-session", "vibeos-sandbox", "vibeos-iconpack-space",
                          "vibeos-device-s10e", "vibeos-kernel-s10e", "libvibeos-1-0", "fonts-vibeos-sansflex", NULL };
 
   if (no_dpkg ())

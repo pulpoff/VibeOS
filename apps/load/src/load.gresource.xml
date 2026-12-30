@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- the stylesheet, the app's icon and its glyphs, where GtkApplication looks for icons: the resource base path +
+     /icons. data/fontawesome: Font Awesome Free 7.0.0 solid glyphs (Fonticons, Inc., CC BY 4.0,
+     data/fontawesome/LICENSE.txt), unchanged, as symbolic icons: GTK draws them in the text's colour -->
+<gresources>
+  <gresource prefix="/vibeos/Load">
+    <file>load.css</file>
+    <file alias="icons/scalable/apps/vibeos.Load.svg">vibeos.Load.svg</file>
+    <file alias="icons/scalable/actions/load-chart-symbolic.svg">fontawesome/chart-line.svg</file>
+    <file alias="icons/scalable/actions/load-list-symbolic.svg">fontawesome/list.svg</file>
+    <file alias="icons/scalable/actions/load-hard-drive-symbolic.svg">fontawesome/hard-drive.svg</file>
+    <file alias="icons/scalable/actions/load-sd-card-symbolic.svg">fontawesome/sd-card.svg</file>
+    <file alias="icons/scalable/actions/load-server-symbolic.svg">fontawesome/server.svg</file>
+    <file alias="icons/scalable/actions/load-memory-symbolic.svg">fontawesome/memory.svg</file>
+    <file alias="icons/scalable/actions/load-search-symbolic.svg">fontawesome/magnifying-glass.svg</file>
+    <file alias="icons/scalable/actions/load-close-symbolic.svg">fontawesome/xmark.svg</file>
+    <file alias="icons/scalable/actions/load-xmark-symbolic.svg">fontawesome/xmark.svg</file>
+    <file alias="icons/scalable/actions/load-ban-symbolic.svg">fontawesome/ban.svg</file>
+    <file alias="icons/scalable/actions/load-pause-symbolic.svg">fontawesome/pause.svg</file>
+    <file alias="icons/scalable/actions/load-play-symbolic.svg">fontawesome/play.svg</file>
+    <file alias="icons/scalable/actions/load-sliders-symbolic.svg">fontawesome/sliders.svg</file>
+    <file alias="icons/scalable/actions/load-sort-up-symbolic.svg">fontawesome/caret-up.svg</file>
+    <file alias="icons/scalable/actions/load-sort-down-symbolic.svg">fontawesome/caret-down.svg</file>
+    <file alias="icons/scalable/actions/load-cog-symbolic.svg">fontawesome/gear.svg</file>
+    <file alias="icons/scalable/actions/load-chip-symbolic.svg">fontawesome/microchip.svg</file>
+  </gresource>
+</gresources>

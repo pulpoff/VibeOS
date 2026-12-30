@@ -365,8 +365,8 @@ inst_job_get_result (InstJob *self)
  * is refused, and so is an install that would):
  *   1. VibeOS itself: the vibeos metapackage and every package its Depends names, read from dpkg's record of the
  *      installed vibeos, so the list follows debian/control (on 0.3.2: gnome-shell-extension-vibeos, vibeos-launcher,
- *      vibeos-daemons, vibeos-archive-keyring, vibeos-sounds, and the four apps every device has: vibeos-gallery,
- *      vibeos-documents, vibeos-notes, vibeos-info);
+ *      vibeos-daemons, vibeos-archive-keyring, vibeos-sounds, and the five apps every device has: vibeos-gallery,
+ *      vibeos-documents, vibeos-notes, vibeos-info, vibeos-load);
  *   2. VibeOS's pieces that are no app: a vibeos-* package with no desktop file in /usr/share/applications (the
  *      session, the shell build, the sandbox, the push service, the speech data and speech packs, the icon packs, the
  *      wallpapers, the developer tools), the device and kernel packages (vibeos-device-*, vibeos-kernel-*) whatever

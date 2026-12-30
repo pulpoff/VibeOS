@@ -95,6 +95,7 @@ Depends: gnome-shell-extension-vibeos (= ${source:Version}),
          vibeos-documents (>= ${source:Version}),
          vibeos-notes (>= ${source:Version}),
          vibeos-info (>= ${source:Version}),
+         vibeos-load (>= ${source:Version}),
          ${misc:Depends},
 Recommends: vibeos-session (= ${source:Version}),
             sim-apn (= ${source:Version}),
@@ -141,8 +142,8 @@ Description: GNOME-based system for touch devices (metapackage)
  set of apps.
  .
  This metapackage installs the shell extension, the launcher, the system
- helpers and four apps every device has (the Gallery, Documents, Notes and
- Info), and recommends the session and the other apps.
+ helpers and five apps every device has (the Gallery, Documents, Notes, Info
+ and Load), and recommends the session and the other apps.
 
 Package: gnome-shell-extension-vibeos
 Architecture: all
@@ -674,6 +675,26 @@ Description: arcade rally across a paper map for VibeOS
  libmanette), and draws with OpenGL ES 3.0. The maps and the sounds are made
  by the game itself. It is installed from Software: the vibeos metapackage
  does not bring it.
+
+Package: vibeos-load
+Architecture: any
+Depends: pkexec,
+         ${shlibs:Depends},
+         ${misc:Depends},
+Description: resources, processes and file systems for VibeOS
+ Load is VibeOS's system monitor, modelled on GNOME System Monitor and made
+ for a phone's screen. Its Resources tab draws a minute of the CPU (each core,
+ and the clusters of a phone's big.LITTLE processor), memory and swap (zram
+ too), the network and the disks, a point a second. Its Processes tab lists
+ the processes, to sort and search, with each one's details and End, Force
+ stop, Pause, Resume and its priority. Its File Systems tab shows each mounted
+ file system's space.
+ .
+ It reads all this from /proc and /sys itself, only while it shows, and
+ nothing it reads leaves the device. Another user's process is ended or given
+ a priority through a small helper run by pkexec, after polkit asks for the
+ PIN or pattern. It is one of VibeOS's own apps: the vibeos metapackage
+ brings it.
 
 Package: vibeos-camera
 Architecture: any
