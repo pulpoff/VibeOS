@@ -38,6 +38,8 @@ GtkWidget *sw_categories_page_new  (const char *type);
 /* ---- an app (sw-app-page.c, sw-reviews.c) ---------------------------------------------------------------------- */
 
 GtkWidget *sw_app_page_new         (const char *app_id, JsonObject *summary);
+/* `page`'s app again in a new page (made in the language of the moment), if `page` is an app's page; else NULL */
+GtkWidget *sw_app_page_new_again   (GtkWidget *page);
 GtkWidget *sw_reviews_page_new     (const char *app_id, const char *app_name);
 /* writing a review; `rating` the stars already tapped (0 none), `review` the account's own (NULL: none) */
 GtkWidget *sw_review_editor_new    (const char *app_id, const char *app_name, int rating, JsonObject *review);
