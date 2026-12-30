@@ -14,6 +14,7 @@ import Cogl from 'gi://Cogl';
 import GObject from 'gi://GObject';
 
 import {glyphField} from './glyphsdf.js';
+import {asPicture} from './redraws.js';
 import {BUSINESS} from './skinbusiness.js';
 import {ATLAS_SHADER, PART, skinShader} from './skinglsl.js';
 import {SPACE} from './skinspace.js';
@@ -776,6 +777,10 @@ class SkinBackdrop extends Clutter.Actor {
         this._tint = false;
         this._decor = [];
         this.connect('notify::allocation', () => this._placeDecor());
+        // Drawn once as the shade shows and moved as a picture from then on (redraws.js), let go as it closes: the grid
+        // is some 160 rectangles in new pipelines, and the tint it is in changes its opacity in every frame of a pull,
+        // which drew them all again in each (2026-12-30: Space's pulls on the desk)
+        this.connect('notify::mapped', () => asPicture(this, this.mapped));
     }
 
     setSkin(skin, pxPerDp = this._pxPerDp) {
