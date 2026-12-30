@@ -10,8 +10,9 @@
 // Only a probe's own ids are looked up, and LOOK_MS later: another thread may add a source among them too (GDBus's
 // thread the idle that hands a reply to this one, as the replies come in), and by then that idle has run and is gone.
 // While one is set (by something let go since it last ran), the probe makes none. So, with none held, there is a probe
-// at every frame, to be the first to let an object go once GJS's timer has run. No frames, no probes: an idle shell
-// gets no source of this, and the timer held runs once, LATEST_MS after the last still moment.
+// at every still moment and, while drawing, at a frame every PROBE_MS, to be early to let an object go once GJS's
+// timer has run (the frame comes before most of what an animation lets go). No frames, no probes: an idle shell gets
+// no source of this, and the timer held runs once, LATEST_MS after the last still moment.
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import System from 'system';
@@ -21,6 +22,7 @@ const FEW_FRAMES = 8;           // drawn since the last collection: the clock's 
 const LATEST_MS = 120000;       // GJS's timer runs this long after the last still moment, whatever is drawn
 const LOOK_MS = 10;             // a probe's ids looked up so much later: the idles another thread added among them have run
 const AT_MOST = 4;              // ids made during a probe; with more, none is looked up
+const PROBE_MS = 200;           // while drawing with none held, probes at frames at least this far apart
 const NAME = '[gjs] Garbage Collection';
 
 export class CollectWhenStill {
@@ -30,14 +32,17 @@ export class CollectWhenStill {
         this._painted = 0;
         this._timer = 0;
         this._look = 0;
+        this._probed = 0;
         this._paintId = global.stage.connect('after-paint', () => {
             this._frames++;
             this._painted = GLib.get_monotonic_time();
             this._timer ||= GLib.timeout_add(GLib.PRIORITY_DEFAULT, STILL_MS, () => this._still());
-            // with none held, a probe at every frame: GJS's timer, once it has run, is set again by the next object let
-            // go, and the frame comes before most of what an animation lets go
-            if (!this._holding())
+            // with none held, a probe at a frame every PROBE_MS: GJS's timer, once it has run, is set again by the next
+            // object let go
+            if (this._painted - this._probed >= PROBE_MS * 1000 && !this._holding()) {
+                this._probed = this._painted;
                 this._probe();
+            }
         });
         this._probe();
     }
@@ -106,13 +111,13 @@ export class CollectWhenStill {
 
 // the ids of the sources made, by this thread or another, while an object is let go here: GJS's timer among them when
 // none was set; none when more than AT_MOST were made
+const probeList = new Gio.ListStore();
 function probe() {
     const before = newestSourceId();
-    const list = new Gio.ListStore();
     const dropped = new Gio.SimpleAction({name: 'dropped'});
     dropped.fromJS = true;      // GJS follows the references only of an object that has something of JS's on it
-    list.append(dropped);
-    list.remove(0);
+    probeList.append(dropped);
+    probeList.remove(0);
     const made = newestSourceId() - before - 1;
     return made >= 1 && made <= AT_MOST ? Array.from({length: made}, (_, i) => before + 1 + i) : [];
 }
