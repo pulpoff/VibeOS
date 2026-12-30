@@ -227,12 +227,15 @@ function switchState(sw, available) {
 // 'unavailable' says mayBeUnavailable (a sculpted look bakes its pictures for that ahead too, skin.js); secondaries
 // (phoneSecondaries, landSecondaries for those lines) lists the second lines it may show in its other states, known
 // now (a sculpted look whose decoration keeps clear of the labels bakes ahead for each). A switch's (state.js
-// switches) has pending(): the state a tap asked for while the system gets there, else null.
+// switches) has pending(): the state a tap asked for while the system gets there, else null. offIcon: the icon off,
+// where it is not the on icons' twin by name (qsskin.js twinIcon), so that a sculpted look has it in its pictures
+// before the first tap off.
 const TILES = [
     {
         id: 'wifi', label: N_('Wi-Fi'), panel: 'wifi',
         icon: s => !s.switches.wifi.value ? 'ic_signal_wifi_off'
             : s.wifi.connected ? `ic_wifi_${[0, 1, 2, 2, 3][s.wifi.level] ?? 0}` : 'ic_wifi_0',
+        offIcon: 'ic_signal_wifi_off',
         state: s => switchState(s.switches.wifi, s.wifi.available),
         mayBeUnavailable: true,
         secondary: s => pendingText(s.switches.wifi) ?? (s.switches.wifi.value && s.wifi.connected ? s.wifi.name : ''),
@@ -607,7 +610,7 @@ class Tile extends St.Button {
         if (skin) {
             this._skinned = new TileSkin(this, skin, {content: this._content, icon: this._icon, label: this._label,
                 secondary: this._secondary, target: this._target, highlight: this._highlight}, this._spec.id,
-            {bothAvailable: !!this._spec.mayBeUnavailable,
+            {bothAvailable: !!this._spec.mayBeUnavailable, offIcon: this._spec.offIcon,
                 secondaries: () => this._secondaryChoices?.(this._state) ?? []});
             this._skinned.sync(this._mode, this._icon.name);
         } else if (this.wide) {
