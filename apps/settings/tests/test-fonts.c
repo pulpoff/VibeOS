@@ -1,7 +1,8 @@
 /* Which fonts Settings offers in a language (ns-fonts.c), on a fontconfig of the test's own with the repository's
  * three fonts: VibeOS Roboto (Latin, Cyrillic, Vietnamese), Droid Sans Mono (Latin, Cyrillic) and Google Sans Flex as
- * fonts-vibeos-sansflex ships it (Latin, Vietnamese), none with Hebrew; and Debian's Inter where the build machine has
- * it (TEST_INTER). Run by meson with FONTCONFIG_FILE naming the configuration it writes. */
+ * fonts-vibeos-sansflex ships it (Latin, Vietnamese), none with Hebrew; and Debian's Inter and Pretendard where the
+ * build machine has them (TEST_INTER, TEST_PRETENDARD). Run by meson with FONTCONFIG_FILE naming the configuration it
+ * writes. */
 #include "../src/ns-fonts.h"
 
 #include <fontconfig/fontconfig.h>
@@ -71,6 +72,26 @@ test_inter (void)
   g_assert_false (ns_font_covers ("Inter", "en"));
 }
 
+/* Debian's Pretendard: Latin, Greek, Cyrillic and Vietnamese to fontconfig (its Hangul is not all of fontconfig's
+ * Korean), with a Latin drawn from Inter's, and a family of its own: neither is the other to fontconfig */
+static void
+test_pretendard (void)
+{
+  static const char *const langs[] = { "en", "de", "pl", "ru", "uk", "el", "vi", NULL };
+
+  if (!TEST_PRETENDARD)
+    {
+      g_test_skip ("no fonts-pretendard on this machine");
+      return;
+    }
+  for (const char *const *l = langs; *l; l++)
+    g_assert_true (ns_font_covers ("Pretendard", *l));
+  g_assert_false (ns_font_covers ("Pretendard", "he"));
+  g_assert_false (ns_font_covers ("Pretendard Variable", "en"));
+  if (!TEST_INTER)
+    g_assert_false (ns_font_covers ("Inter Variable", "en"));
+}
+
 /* the name Settings shows: Inter without fontconfig's " Variable", the others as they are */
 static void
 test_label (void)
@@ -94,8 +115,9 @@ joined (GPtrArray *choices)
   return g_string_free (s, FALSE);
 }
 
-/* Settings' own list: Google Sans Flex first, offered in a Latin language and not in Russian or Hebrew, then Inter
- * where it is here, in Russian too; of the image's other fonts, none is in this fontconfig, so none is offered */
+/* Settings' own list: Google Sans Flex first, offered in a Latin language and not in Russian or Hebrew, then Inter and
+ * Pretendard where they are here, in Russian too; of the image's other fonts, none is in this fontconfig, so none is
+ * offered */
 static void
 test_offered (void)
 {
@@ -103,10 +125,22 @@ test_offered (void)
   g_autoptr (GPtrArray) ru = ns_font_choices (ns_fonts, "ru");
   g_autoptr (GPtrArray) he = ns_font_choices (ns_fonts, "he");
   g_autofree char *en_s = joined (en), *ru_s = joined (ru), *he_s = joined (he);
+  g_autoptr (GString) en_want = g_string_new ("Google Sans Flex");
+  g_autoptr (GString) ru_want = g_string_new (NULL);
 
+  if (TEST_INTER)
+    {
+      g_string_append (en_want, ", Inter Variable");
+      g_string_append (ru_want, "Inter Variable");
+    }
+  if (TEST_PRETENDARD)
+    {
+      g_string_append (en_want, ", Pretendard");
+      g_string_append_printf (ru_want, "%sPretendard", ru_want->len ? ", " : "");
+    }
   g_assert_cmpstr (ns_fonts[0], ==, "Google Sans Flex");
-  g_assert_cmpstr (en_s, ==, TEST_INTER ? "Google Sans Flex, Inter Variable" : "Google Sans Flex");
-  g_assert_cmpstr (ru_s, ==, TEST_INTER ? "Inter Variable" : "");
+  g_assert_cmpstr (en_s, ==, en_want->str);
+  g_assert_cmpstr (ru_s, ==, ru_want->str);
   g_assert_cmpstr (he_s, ==, "");
 }
 
@@ -133,6 +167,7 @@ main (int argc, char **argv)
   g_test_add_func ("/fonts/covers", test_covers);
   g_test_add_func ("/fonts/choices", test_choices);
   g_test_add_func ("/fonts/inter", test_inter);
+  g_test_add_func ("/fonts/pretendard", test_pretendard);
   g_test_add_func ("/fonts/label", test_label);
   g_test_add_func ("/fonts/offered", test_offered);
   g_test_add_func ("/fonts/language", test_language);

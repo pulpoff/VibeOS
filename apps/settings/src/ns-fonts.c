@@ -5,12 +5,14 @@
 #include <string.h>
 
 /* Google Sans Flex where fonts-vibeos-sansflex is installed (the shell's own font), then what the image ships: Inter
- * (fonts-inter-variable, its variable face: "Inter Variable" to fontconfig), Adwaita Sans (GNOME's), DejaVu
- * (fonts-dejavu-core), URW's base 35 (fonts-urw-base35: Nimbus Sans, URW Gothic, C059, P052, URW Bookman) and Quicksand
- * (fonts-quicksand). A font not installed is not offered. Left out: monospaced, script and CJK faces, and the system's
- * own VibeOS Roboto, which is "System". */
-const char *const ns_fonts[] = { "Google Sans Flex", "Inter Variable", "Adwaita Sans", "DejaVu Sans", "Nimbus Sans",
-                                 "URW Gothic", "Quicksand", "DejaVu Serif", "C059", "P052", "URW Bookman", NULL };
+ * (fonts-inter-variable, its variable face: "Inter Variable" to fontconfig), Pretendard (fonts-pretendard: Korean
+ * with a Latin drawn from Inter's, a family of its own), Adwaita Sans (GNOME's), DejaVu (fonts-dejavu-core), URW's
+ * base 35 (fonts-urw-base35: Nimbus Sans, URW Gothic, C059, P052, URW Bookman) and Quicksand (fonts-quicksand). A font
+ * not installed is not offered. Left out: monospaced, script and CJK-only faces, and the system's own VibeOS Roboto,
+ * which is "System". */
+const char *const ns_fonts[] = { "Google Sans Flex", "Inter Variable", "Pretendard", "Adwaita Sans", "DejaVu Sans",
+                                 "Nimbus Sans", "URW Gothic", "Quicksand", "DejaVu Serif", "C059", "P052",
+                                 "URW Bookman", NULL };
 
 char *
 ns_font_label (const char *family)
