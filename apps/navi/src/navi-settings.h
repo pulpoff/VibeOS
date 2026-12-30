@@ -79,6 +79,10 @@ void navi_settings_save (NaviSettings *settings);
 /* writes now, when the app quits */
 void navi_settings_flush (NaviSettings *settings);
 void navi_settings_add_recent (NaviSettings *settings, const NaviPlace *place);
+/* Home (Work) is `place` from now on (a copy), or none with NULL: saved as navi.ini's [home] ([work]), where Vibe's
+ * "take me home" reads it too */
+void navi_settings_set_home (NaviSettings *settings, const NaviPlace *place);
+void navi_settings_set_work (NaviSettings *settings, const NaviPlace *place);
 /* the saved place `place` is (one within 30 m), or -1 */
 int  navi_settings_find_saved   (NaviSettings *settings, const NaviPlace *place);
 void navi_settings_add_saved    (NaviSettings *settings, const NaviPlace *place);

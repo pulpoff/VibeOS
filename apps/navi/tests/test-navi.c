@@ -1,6 +1,7 @@
 /* Tests of Navi's logic: paths, Valhalla's answer, the guidance along a route and its prompts, the tile reader,
- * the search's folding and Photon's answer, the sun, what Back does. No GTK, no network: the route is a saved
- * answer (Bahnhof Zoo to Potsdamer Platz in Berlin) and the drive is made-up fixes along it. */
+ * the search's folding and Photon's answer, the sun, what Back and a touch on the map do, Home and Work. No GTK, no
+ * network: the route is a saved answer (Bahnhof Zoo to Potsdamer Platz in Berlin), served on 127.0.0.1 where a test
+ * asks for it, and the drive is made-up fixes along it. */
 #include "navi-back.h"
 #include "navi-compass.h"
 #include "navi-geo.h"
@@ -9,8 +10,13 @@
 #include "navi-route.h"
 #include "navi-search.h"
 #include "navi-poi.h"
+#include "navi-settings.h"
 #include "navi-sun.h"
+#include "navi-tap.h"
 
+#include <glib/gstdio.h>
+#include <json-glib/json-glib.h>
+#include <libsoup/soup.h>
 #include <math.h>
 #include <string.h>
 
@@ -1152,6 +1158,351 @@ test_back (void)
     g_assert_true (navi_back_button_shown (modes[i]) == (modes[i] != NAVI_MODE_BROWSE));
 }
 
+/* ---- a touch on the map (navi-tap.h) ---- */
+
+/* MapLibre's answer to a query, as navi_map_query_features () gives it */
+#define TAP_FEATURE(layer, lng, lat, props)                                                                          \
+  "{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[" #lng "," #lat "]},"                       \
+  "\"properties\":{\"navi:layer\":\"" layer "\"," props "}}"
+#define TAP_COLLECTION(features) "{\"type\":\"FeatureCollection\",\"features\":[" features "]}"
+
+/* a map 360 px wide round (52.5300, 13.4100), a metre about a pixel: x east, y south */
+static void
+tap_project (double lat, double lng, double *x, double *y, gpointer data)
+{
+  *x = 180 + (lng - 13.41) * 68000;
+  *y = 400 - (lat - 52.53) * 111000;
+}
+
+static NaviTap
+tap_decide (NaviMode mode, guint presses, gboolean long_press, gboolean on_car, gboolean on_place)
+{
+  NaviTapState s = { .mode = mode, .presses = presses, .long_press = long_press, .on_car = on_car,
+                     .on_place = on_place };
+  return navi_tap_decide (&s);
+}
+
+/* a tap on a point of interest's marker or a place's label picks it, and opens its card */
+static void
+test_tap_poi (void)
+{
+  const char *fuel = TAP_COLLECTION (TAP_FEATURE ("poi", 13.4105, 52.5298, "\"class\":\"fuel\",\"subclass\":\"fuel\","
+                                                  "\"name\":\"Aral\",\"name:latin\":\"Aral\",\"rank\":1"));
+  g_autoptr (NaviPlace) p = navi_tap_pick (fuel, NULL, 214, 422, tap_project, NULL);
+  g_assert_nonnull (p);
+  g_assert_cmpint (p->kind, ==, NAVI_PLACE_POI);
+  g_assert_cmpstr (p->name, ==, "Aral");
+  g_assert_cmpstr (p->category, ==, "fuel");
+  g_assert_cmpfloat (fabs (p->lat - 52.5298), <, 1e-9);
+  g_assert_cmpfloat (fabs (p->lng - 13.4105), <, 1e-9);
+  g_assert_cmpint (tap_decide (NAVI_MODE_BROWSE, 1, FALSE, FALSE, TRUE), ==, NAVI_TAP_OPEN);
+  /* a card open: another place's card instead */
+  g_assert_cmpint (tap_decide (NAVI_MODE_PLACE, 1, FALSE, FALSE, TRUE), ==, NAVI_TAP_OPEN);
+
+  /* within reach: the one drawn nearest the finger (the café, 10 px off, not the pharmacy 20 px off, though the
+   * pharmacy's layer is on top), and its name in Latin letters as its label shows it */
+  const char *near = TAP_COLLECTION (
+    TAP_FEATURE ("poi", 13.41029412, 52.53, "\"class\":\"pharmacy\",\"subclass\":\"pharmacy\",\"name\":\"Apotheke\"")
+    "," TAP_FEATURE ("poi", 13.41, 52.52990991, "\"class\":\"cafe\",\"subclass\":\"cafe\",\"name\":\"Кафе\","
+                 "\"name:latin\":\"Kafe\""));
+  g_clear_pointer (&p, navi_place_free);
+  p = navi_tap_pick (NULL, near, 180, 400, tap_project, NULL);
+  g_assert_cmpstr (p->name, ==, "Kafe");
+  g_assert_cmpstr (p->category, ==, "cafe");
+  /* what is drawn under the finger itself wins over a nearer one in reach */
+  g_clear_pointer (&p, navi_place_free);
+  p = navi_tap_pick (fuel, near, 180, 400, tap_project, NULL);
+  g_assert_cmpstr (p->name, ==, "Aral");
+
+  /* a place's label: the town, its class its kind, the name its label shows */
+  const char *town = TAP_COLLECTION (
+    TAP_FEATURE ("place", 13.4, 52.5, "\"class\":\"suburb\"") ","
+    TAP_FEATURE ("place", 13.06, 52.4, "\"class\":\"town\",\"name\":\"Potsdam\",\"name:latin\":\"Potsdam\""));
+  g_clear_pointer (&p, navi_place_free);
+  p = navi_tap_pick (town, NULL, 0, 0, tap_project, NULL);
+  g_assert_cmpint (p->kind, ==, NAVI_PLACE_LOCALITY);
+  g_assert_cmpstr (p->name, ==, "Potsdam"); /* the nameless suburb's label is passed by */
+  g_assert_cmpstr (p->category, ==, "town");
+  /* its region, from a search for its name: the town of that name, not the nearer village */
+  const char *photon =
+    "{\"type\":\"FeatureCollection\",\"features\":["
+    "{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[13.07,52.41]},\"properties\":"
+    "{\"osm_key\":\"place\",\"osm_value\":\"village\",\"type\":\"city\",\"name\":\"Golm\",\"state\":\"Elsewhere\"}},"
+    "{\"type\":\"Feature\",\"geometry\":{\"type\":\"Point\",\"coordinates\":[13.0645,52.4009]},\"properties\":"
+    "{\"osm_key\":\"place\",\"osm_value\":\"city\",\"type\":\"city\",\"name\":\"Potsdam\",\"state\":\"Brandenburg\","
+    "\"country\":\"Deutschland\"}}]}";
+  g_autoptr (GPtrArray) found = navi_search_photon_parse (photon, -1, NULL);
+  g_assert_cmpstr (navi_tap_locality_detail (p, found), ==, "Brandenburg");
+  g_ptr_array_remove_index (found, 1);
+  g_assert_cmpstr (navi_tap_locality_detail (p, found), ==, "Elsewhere"); /* else a place near it */
+
+  /* an unnamed point of interest: no name, for the card to call it by its kind */
+  g_clear_pointer (&p, navi_place_free);
+  const char *toilets =
+    TAP_COLLECTION (TAP_FEATURE ("poi", 13.41, 52.53, "\"class\":\"toilets\",\"subclass\":\"toilets\""));
+  p = navi_tap_pick (toilets, NULL, 180, 400, tap_project, NULL);
+  g_assert_null (p->name);
+  g_assert_cmpstr (p->category, ==, "toilets");
+  /* where it is, from what /reverse named there */
+  g_autoptr (NaviPlace) address = navi_place_new (NAVI_PLACE_ADDRESS, "Rathausstraße 15", "Mitte, Berlin", 52.5, 13.4);
+  g_autofree char *a = navi_tap_address (address);
+  g_assert_cmpstr (a, ==, "Rathausstraße 15, Mitte, Berlin");
+  g_autoptr (NaviPlace) poi = navi_place_new (NAVI_PLACE_POI, "Rotes Rathaus", "Mitte, Berlin", 52.5, 13.4);
+  g_autofree char *b = navi_tap_address (poi);
+  g_assert_cmpstr (b, ==, "Mitte, Berlin");
+}
+
+/* a tap on empty map: nothing under the finger, a card open closes; nothing else changes */
+static void
+test_tap_empty (void)
+{
+  const char *other = TAP_COLLECTION (TAP_FEATURE ("transportation_name", 13.41, 52.53, "\"name\":\"Kantstraße\""));
+  g_assert_null (navi_tap_pick (NULL, NULL, 180, 400, tap_project, NULL));
+  g_assert_null (navi_tap_pick (other, other, 180, 400, tap_project, NULL));
+  g_assert_null (navi_tap_pick ("not json", "{\"features\": 3}", 180, 400, tap_project, NULL));
+  g_assert_null (navi_tap_pick (TAP_COLLECTION ("{\"type\":\"Feature\",\"properties\":{\"navi:layer\":\"poi\"}}"),
+                                NULL, 180, 400, tap_project, NULL));
+  g_assert_cmpint (tap_decide (NAVI_MODE_PLACE, 1, FALSE, FALSE, FALSE), ==, NAVI_TAP_CLOSE);
+  g_assert_cmpstr (navi_tap_name (NAVI_TAP_CLOSE), ==, "close");
+  g_assert_cmpint (tap_decide (NAVI_MODE_BROWSE, 1, FALSE, FALSE, FALSE), ==, NAVI_TAP_NOTHING);
+  /* a double tap's second is the map's zoom: the card stays */
+  g_assert_cmpint (tap_decide (NAVI_MODE_PLACE, 2, FALSE, FALSE, FALSE), ==, NAVI_TAP_NOTHING);
+  g_assert_cmpint (tap_decide (NAVI_MODE_PLACE, 2, FALSE, FALSE, TRUE), ==, NAVI_TAP_NOTHING);
+  /* the routes' taps are theirs (another route), the drive's and the arrival's nobody's */
+  g_assert_cmpint (tap_decide (NAVI_MODE_ROUTES, 1, FALSE, FALSE, FALSE), ==, NAVI_TAP_ROUTE);
+  g_assert_cmpint (tap_decide (NAVI_MODE_DRIVE, 1, FALSE, TRUE, TRUE), ==, NAVI_TAP_NOTHING);
+  g_assert_cmpint (tap_decide (NAVI_MODE_ARRIVED, 1, FALSE, FALSE, TRUE), ==, NAVI_TAP_NOTHING);
+  /* the car's dot is over the places under it */
+  g_assert_cmpint (tap_decide (NAVI_MODE_BROWSE, 1, FALSE, TRUE, TRUE), ==, NAVI_TAP_HERE);
+  g_assert_cmpint (tap_decide (NAVI_MODE_PLACE, 1, FALSE, TRUE, FALSE), ==, NAVI_TAP_HERE);
+  /* a tablet's window header took the touch */
+  NaviTapState s = { .mode = NAVI_MODE_PLACE, .presses = 1, .owned = TRUE };
+  g_assert_cmpint (navi_tap_decide (&s), ==, NAVI_TAP_NOTHING);
+  for (NaviTap t = NAVI_TAP_NOTHING; t <= NAVI_TAP_ROUTE; t++)
+    g_assert_cmpstr (navi_tap_name (t), !=, "?");
+}
+
+/* a long press drops a pin there: its coordinates, then the address there, the pin where it was pressed */
+static void
+test_tap_long_press (void)
+{
+  static const NaviMode modes[] = { NAVI_MODE_BROWSE, NAVI_MODE_PLACE, NAVI_MODE_ROUTES };
+  for (guint i = 0; i < G_N_ELEMENTS (modes); i++) {
+    g_assert_cmpint (tap_decide (modes[i], 1, TRUE, FALSE, FALSE), ==, NAVI_TAP_PIN);
+    g_assert_cmpint (tap_decide (modes[i], 1, TRUE, TRUE, TRUE), ==, NAVI_TAP_PIN); /* on a place too */
+  }
+  g_assert_cmpint (tap_decide (NAVI_MODE_DRIVE, 1, TRUE, FALSE, FALSE), ==, NAVI_TAP_NOTHING);
+  g_assert_cmpint (tap_decide (NAVI_MODE_ARRIVED, 1, TRUE, FALSE, FALSE), ==, NAVI_TAP_NOTHING);
+  NaviTapState s = { .mode = NAVI_MODE_BROWSE, .presses = 1, .long_press = TRUE, .owned = TRUE };
+  g_assert_cmpint (navi_tap_decide (&s), ==, NAVI_TAP_NOTHING);
+
+  g_autoptr (NaviPlace) pin = navi_tap_pin ("Dropped pin", 52.516301, 13.377702);
+  g_assert_cmpint (pin->kind, ==, NAVI_PLACE_POINT);
+  g_assert_cmpstr (pin->name, ==, "Dropped pin");
+  /* the coordinates in a left-to-right isolate, latitude first in a Hebrew card too */
+  g_assert_cmpstr (pin->detail, ==, "⁦52.51630, 13.37770⁩");
+  g_autofree char *south_west = navi_tap_coordinates (-33.8568, -151.2153);
+  g_assert_cmpstr (south_west, ==, "⁦-33.85680, -151.21530⁩");
+  /* /reverse's address names it; the pin stays where it was pressed, not where the address is */
+  g_autoptr (NaviPlace) found =
+    navi_place_new (NAVI_PLACE_ADDRESS, "Pariser Platz 1", "Mitte, Berlin", 52.5161, 13.3790);
+  g_autoptr (NaviPlace) named = navi_tap_named (pin, found);
+  g_assert_cmpint (named->kind, ==, NAVI_PLACE_ADDRESS);
+  g_assert_cmpstr (named->name, ==, "Pariser Platz 1");
+  g_assert_cmpstr (named->detail, ==, "Mitte, Berlin");
+  g_assert_cmpfloat (named->lat, ==, pin->lat);
+  g_assert_cmpfloat (named->lng, ==, pin->lng);
+  /* the nearest thing there a point of interest (Photon's house layer has them): its address names the pin */
+  g_autoptr (NaviPlace) stone =
+    navi_place_new (NAVI_PLACE_POI, "Klaus Juliusburger", "Holzmarktstraße, Mitte, Berlin", 52.5149, 13.4205);
+  g_autoptr (NaviPlace) at_stone = navi_tap_named (pin, stone);
+  g_assert_cmpint (at_stone->kind, ==, NAVI_PLACE_ADDRESS);
+  g_assert_cmpstr (at_stone->name, ==, "Holzmarktstraße");
+  g_assert_cmpstr (at_stone->detail, ==, "Mitte, Berlin");
+  g_assert_null (at_stone->category);
+  g_assert_cmpfloat (at_stone->lat, ==, pin->lat);
+  g_autoptr (NaviPlace) shop = navi_place_new (NAVI_PLACE_POI, "Kiosk", "Mitte", 52.5149, 13.4205);
+  g_autoptr (NaviPlace) at_shop = navi_tap_named (pin, shop);
+  g_assert_cmpstr (at_shop->name, ==, "Mitte");
+  g_assert_null (at_shop->detail);
+  /* no address there: the pin keeps its coordinates */
+  g_autoptr (NaviPlace) nameless = navi_place_new (NAVI_PLACE_POINT, "", NULL, 52.5, 13.4);
+  g_assert_null (navi_tap_named (pin, nameless));
+  g_assert_null (navi_tap_named (pin, NULL));
+}
+
+/* a stand-in routing server: POST /route keeps the request's body and answers with the saved route */
+typedef struct {
+  char *body;
+  GMainLoop *loop;
+  GPtrArray *routes;
+} RouteServer;
+
+static void
+route_handler (SoupServer *server, SoupServerMessage *msg, const char *path, GHashTable *query, gpointer data)
+{
+  RouteServer *rs = data;
+  SoupMessageBody *body = soup_server_message_get_request_body (msg);
+  g_free (rs->body);
+  rs->body = g_strndup (body->data, body->length);
+  g_autofree char *file = g_test_build_filename (G_TEST_DIST, "data", "route-zoo-potsdamer-platz.json", NULL);
+  char *json;
+  gsize len;
+  g_assert_true (g_file_get_contents (file, &json, &len, NULL));
+  soup_server_message_set_status (msg, 200, NULL);
+  soup_server_message_set_response (msg, "application/json", SOUP_MEMORY_TAKE, json, len);
+}
+
+static void
+routes_got (GObject *src, GAsyncResult *res, gpointer data)
+{
+  RouteServer *rs = data;
+  g_autoptr (GError) error = NULL;
+  rs->routes = navi_route_request_finish (res, &error);
+  g_assert_no_error (error);
+  g_main_loop_quit (rs->loop);
+}
+
+/* the body's locations: their (lat, lon) pairs */
+static GArray *
+body_locations (const char *body)
+{
+  g_autoptr (JsonParser) parser = json_parser_new ();
+  g_assert_true (json_parser_load_from_data (parser, body, -1, NULL));
+  JsonArray *l = json_object_get_array_member (json_node_get_object (json_parser_get_root (parser)), "locations");
+  GArray *out = g_array_new (FALSE, FALSE, sizeof (double));
+  for (guint i = 0; i < json_array_get_length (l); i++) {
+    JsonObject *o = json_array_get_object_element (l, i);
+    double ll[2] = { json_object_get_double_member (o, "lat"), json_object_get_double_member (o, "lon") };
+    g_array_append_vals (out, ll, 2);
+  }
+  return out;
+}
+
+/* Navigate on a tapped place's card hands routing that place's own point: the request, and what reaches the server */
+static void
+test_tap_navigate (void)
+{
+  const char *fuel = TAP_COLLECTION (TAP_FEATURE ("poi", 13.4105, 52.5298, "\"class\":\"fuel\",\"subclass\":\"fuel\","
+                                                  "\"name\":\"Aral\""));
+  g_autoptr (NaviPlace) dest = navi_tap_pick (fuel, NULL, 214, 422, tap_project, NULL);
+  /* its address came meanwhile: the card's place is still at the marker */
+  dest->detail = g_strdup ("Kantstraße 1, Charlottenburg");
+  NaviRouteRequest req = { .alternates = 2 };
+  navi_tap_route_request (&req, 52.5070, 13.3320, 90, dest, NULL);
+  g_assert_cmpfloat (req.from_lat, ==, 52.5070);
+  g_assert_cmpfloat (req.from_lng, ==, 13.3320);
+  g_assert_cmpfloat (req.from_heading, ==, 90);
+  g_assert_cmpfloat (req.to_lat, ==, dest->lat);
+  g_assert_cmpfloat (req.to_lng, ==, dest->lng);
+  g_assert_false (req.have_via);
+  g_assert_cmpuint (req.alternates, ==, 2); /* the caller's own fields stay */
+  /* through a stop: the stop on the way */
+  g_autoptr (NaviPlace) stop = navi_tap_pin ("Dropped pin", 52.52, 13.37);
+  NaviRouteRequest via = { 0 };
+  navi_tap_route_request (&via, 52.5070, 13.3320, -1, dest, stop);
+  g_assert_true (via.have_via);
+  g_assert_cmpfloat (via.via_lat, ==, 52.52);
+  g_assert_cmpfloat (via.via_lng, ==, 13.37);
+
+  /* and asked of a routing server (the stand-in): the last location it is sent is the place */
+  RouteServer rs = { 0 };
+  g_autoptr (SoupServer) server = soup_server_new (NULL, NULL);
+  soup_server_add_handler (server, "/route", route_handler, &rs, NULL);
+  g_autoptr (GError) error = NULL;
+  g_assert_true (soup_server_listen_local (server, 0, SOUP_SERVER_LISTEN_IPV4_ONLY, &error));
+  g_assert_no_error (error);
+  GSList *uris = soup_server_get_uris (server);
+  g_autofree char *url = g_uri_to_string (uris->data);
+  g_slist_free_full (uris, (GDestroyNotify) g_uri_unref);
+  if (url[strlen (url) - 1] == '/')
+    url[strlen (url) - 1] = '\0';
+  g_setenv ("NAVI_SERVER", url, TRUE);
+  if (g_strcmp0 (navi_server_url (), url)) {
+    g_test_skip ("the server's address was read before this test");
+    return;
+  }
+  rs.loop = g_main_loop_new (NULL, FALSE);
+  navi_route_request_async (&req, NULL, routes_got, &rs);
+  g_main_loop_run (rs.loop);
+  g_main_loop_unref (rs.loop);
+  g_assert_nonnull (rs.routes);
+  g_assert_cmpuint (rs.routes->len, >, 0);
+  g_autoptr (GArray) at = body_locations (rs.body);
+  g_assert_cmpuint (at->len, ==, 4);
+  g_assert_cmpfloat (fabs (g_array_index (at, double, 0) - 52.5070), <, 1e-6);
+  g_assert_cmpfloat (fabs (g_array_index (at, double, 1) - 13.3320), <, 1e-6);
+  g_assert_cmpfloat (fabs (g_array_index (at, double, 2) - 52.5298), <, 1e-6);
+  g_assert_cmpfloat (fabs (g_array_index (at, double, 3) - 13.4105), <, 1e-6);
+  g_ptr_array_unref (rs.routes);
+  g_free (rs.body);
+}
+
+/* Home and Work: set (from a card, or from the car's own place), used (Navigate home), changed and removed; navi.ini
+ * keeps them as Vibe's "take me home" reads them ([home] and [work]: name, lat, lng) */
+static void
+test_home_work (void)
+{
+  g_autofree char *ini = g_build_filename (g_get_user_config_dir (), "vibeos-navi", "navi.ini", NULL);
+  NaviSettings *st = navi_settings_load ();
+  g_assert_null (st->home);
+  g_assert_null (st->work);
+
+  /* Set as Home on the car's own place's card: the address there, at the car's point */
+  g_autofree char *where = navi_tap_coordinates (52.5163, 13.3777);
+  g_autoptr (NaviPlace) here = navi_place_new (NAVI_PLACE_POINT, where, NULL, 52.5163, 13.3777);
+  g_autoptr (NaviPlace) found =
+    navi_place_new (NAVI_PLACE_ADDRESS, "Pariser Platz 1", "Mitte, Berlin", 52.5161, 13.379);
+  g_autoptr (NaviPlace) named = navi_tap_named (here, found);
+  navi_settings_set_home (st, named);
+  /* Set as Work on a tapped point of interest's card */
+  g_autoptr (NaviPlace) work = navi_place_new (NAVI_PLACE_POI, "Kulturbrauerei", "Prenzlauer Berg", 52.5389, 13.4128);
+  work->category = g_strdup ("theatre");
+  navi_settings_set_work (st, work);
+  g_assert_true (st->home != named && st->work != work); /* copies */
+  navi_settings_flush (st);
+  g_autoptr (GKeyFile) kf = g_key_file_new ();
+  g_assert_true (g_key_file_load_from_file (kf, ini, G_KEY_FILE_NONE, NULL));
+  g_autofree char *home_name = g_key_file_get_string (kf, "home", "name", NULL);
+  g_assert_cmpstr (home_name, ==, "Pariser Platz 1");
+  g_assert_cmpfloat (fabs (g_key_file_get_double (kf, "home", "lat", NULL) - 52.5163), <, 1e-9);
+  g_assert_cmpfloat (fabs (g_key_file_get_double (kf, "home", "lng", NULL) - 13.3777), <, 1e-9);
+  g_autoptr (NaviPlace) work_read = navi_settings_read_place (kf, "work");
+  g_assert_cmpstr (work_read->name, ==, "Kulturbrauerei");
+  g_assert_cmpstr (work_read->category, ==, "theatre");
+
+  /* Navigate home: the routes to Home's point */
+  NaviRouteRequest req = { 0 };
+  navi_tap_route_request (&req, 52.5070, 13.3320, -1, st->home, NULL);
+  g_assert_cmpfloat (req.to_lat, ==, 52.5163);
+  g_assert_cmpfloat (req.to_lng, ==, 13.3777);
+
+  /* Change: another Home; the same place again is no change */
+  g_autoptr (NaviPlace) moved =
+    navi_place_new (NAVI_PLACE_ADDRESS, "Rathausstraße 15", "Mitte, Berlin", 52.5186, 13.4083);
+  navi_settings_set_home (st, moved);
+  navi_settings_set_home (st, st->home);
+  g_assert_cmpstr (st->home->name, ==, "Rathausstraße 15");
+  /* a nameless place is not one */
+  g_autoptr (NaviPlace) nameless = navi_place_new (NAVI_PLACE_POINT, "", NULL, 1, 2);
+  navi_settings_set_work (st, nameless);
+  g_assert_null (st->work);
+  navi_settings_set_work (st, work);
+
+  /* Remove Home: gone from navi.ini, Work kept */
+  navi_settings_set_home (st, NULL);
+  g_assert_null (st->home);
+  navi_settings_flush (st);
+  g_autoptr (GKeyFile) after = g_key_file_new ();
+  g_assert_true (g_key_file_load_from_file (after, ini, G_KEY_FILE_NONE, NULL));
+  g_assert_false (g_key_file_has_group (after, "home"));
+  g_assert_null (navi_settings_read_place (after, "home"));
+  g_autoptr (NaviPlace) work_after = navi_settings_read_place (after, "work");
+  g_assert_cmpstr (work_after->name, ==, "Kulturbrauerei");
+  navi_settings_set_work (st, NULL);
+  navi_settings_flush (st);
+}
+
 int
 main (int argc, char **argv)
 {
@@ -1160,6 +1511,11 @@ main (int argc, char **argv)
   /* English's decimal point (navi_format_distance writes the user's) */
   g_unsetenv ("LC_ALL");
   g_unsetenv ("LC_NUMERIC");
+  /* the settings' navi.ini (test_home_work) in a directory of the test's own, and the stand-in routing server on
+   * 127.0.0.1 asked straight, through no proxy the machine has (test_tap_navigate) */
+  g_autofree char *config = g_dir_make_tmp ("navi-test-XXXXXX", NULL);
+  g_setenv ("XDG_CONFIG_HOME", config, TRUE);
+  g_setenv ("GIO_USE_PROXY_RESOLVER", "dummy", TRUE);
   g_test_init (&argc, &argv, NULL);
   g_test_add_func ("/navi/geo", test_geo);
   g_test_add_func ("/navi/compass", test_compass);
@@ -1182,5 +1538,16 @@ main (int argc, char **argv)
   g_test_add_func ("/navi/motion", test_motion);
   g_test_add_func ("/navi/compass/wanted", test_compass_wanted);
   g_test_add_func ("/navi/night-pick", test_night_pick);
-  return g_test_run ();
+  g_test_add_func ("/navi/tap/poi", test_tap_poi);
+  g_test_add_func ("/navi/tap/empty", test_tap_empty);
+  g_test_add_func ("/navi/tap/long-press", test_tap_long_press);
+  g_test_add_func ("/navi/tap/navigate", test_tap_navigate);
+  g_test_add_func ("/navi/settings/home-work", test_home_work);
+  int status = g_test_run ();
+  g_autofree char *ini_dir = g_build_filename (config, "vibeos-navi", NULL);
+  g_autofree char *ini = g_build_filename (ini_dir, "navi.ini", NULL);
+  g_remove (ini);
+  g_rmdir (ini_dir);
+  g_rmdir (config);
+  return status;
 }

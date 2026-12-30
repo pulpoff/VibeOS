@@ -10,7 +10,8 @@
  * over the map's bottom left on a tablet, where browsing has none: the rail has Search):
  *
  *   BROWSE   the map round the car, "Where to?"
- *   PLACE    a place's card: one found, a home, a long press on the map
+ *   PLACE    a place's card: one found, a home, one tapped on the map (navi-tap.h), a long press's pin, the car's
+ *            own place (a tap on its dot)
  *   ROUTES   the routes there: "Your location -> destination", their times on the map, Leave later and Go now
  *   DRIVE    driving: the banner with the next turn, the car followed in 3D, the bar with the arrival time
  *   ARRIVED  "You have arrived"
@@ -107,8 +108,10 @@ typedef struct {
   gint64 last_frame_us;
   char **poi_layers;        /* the style's point-of-interest layers, for a tap */
   int poi_scale;            /* the scale their markers were drawn at */
-  guint poi_seq;            /* the point of interest tapped last, for its address coming back */
+  guint place_seq;          /* the place card opened last from the map, for its address coming back */
   gint64 poi_tapped_at;     /* when a tap last opened a place's card (on_double_tap ()) */
+  guint close_source;       /* a tap on empty map closing the card, once it is no double tap's first */
+  gboolean touch_long;      /* the touch on the map now became a long press: its release is no tap */
   guint keep_awake;         /* the idle inhibitor while a route is driven (gtk_application_inhibit), 0 when none */
   /* what runs while the window is seen or not (navi-awake.h): the position, the timers, the sleep inhibitor */
   NaviAwake *awake;
@@ -135,6 +138,7 @@ typedef struct {
 
   /* the routes */
   NaviPlace *dest;
+  gboolean dest_here;       /* the place card is the car's own place (a tap on its dot): no pin, no route there */
   NaviPlace *stop;          /* a stop on the way while driving, NULL when none (or once it is reached) */
   GtkWidget *back;          /* the unseen "Back" the shell's back gesture presses (navi-back.h) */
   GPtrArray *routes;        /* NaviRoute, best first */
@@ -181,6 +185,9 @@ void navi_window_stop_compass (Navi *navi);
 void navi_window_set_mode (Navi *navi, NaviMode mode);
 /* the place's card, the camera on it */
 void navi_show_place (Navi *navi, const NaviPlace *place);
+/* a touch on the map where (lat, lng) is drawn, as a finger makes it: a tap, or a long press (navi-tap.h); for tests
+ * (--touch) */
+void navi_window_touch (Navi *navi, gboolean long_press, double lat, double lng);
 /* routes from the car to `place`, and their preview */
 void navi_preview_routes (Navi *navi, const NaviPlace *place);
 void navi_select_route (Navi *navi, guint index);
@@ -209,6 +216,8 @@ double navi_distance_from_car (Navi *navi, double lat, double lng);
 /* navi-panels.c */
 /* a point of interest's kind in words, "Gas station", from its group (navi-poi.h); NULL for an unknown one */
 const char *navi_poi_label (const char *group);
+/* a place label's kind in words, "City", from its class (navi_tap_pick ()'s category); NULL for another */
+const char *navi_locality_label (const char *cls);
 NaviPanels *navi_panels_new (Navi *navi);
 void        navi_panels_set_tablet (NaviPanels *p, gboolean tablet);
 /* the voice and the countdowns stop: the window is going */
@@ -240,6 +249,8 @@ void navi_panels_set_rerouting (NaviPanels *panels, gboolean rerouting);
 void navi_panels_set_compass (NaviPanels *panels, double bearing);
 /* the height the bottom sheet (a phone's) or card (a tablet's) covers, and the banner's at the top */
 int navi_panels_bottom_inset (NaviPanels *panels);
+/* the sheet's height once its page has changed (the stack's size moves from the page before to the new one) */
+int navi_panels_bottom_inset_settled (NaviPanels *panels);
 int navi_panels_top_inset (NaviPanels *panels);
 /* speak a prompt, as the voice setting allows */
 void navi_panels_say (NaviPanels *panels, const char *text, gboolean alert);

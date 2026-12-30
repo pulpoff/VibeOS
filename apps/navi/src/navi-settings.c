@@ -222,6 +222,27 @@ navi_settings_add_recent (NaviSettings *s, const NaviPlace *place)
   navi_settings_save (s);
 }
 
+static void
+set_slot (NaviSettings *s, NaviPlace **slot, const NaviPlace *place)
+{
+  NaviPlace *copy = place && place->name && *place->name ? navi_place_copy (place) : NULL;
+  g_clear_pointer (slot, navi_place_free);
+  *slot = copy;
+  navi_settings_save (s);
+}
+
+void
+navi_settings_set_home (NaviSettings *s, const NaviPlace *place)
+{
+  set_slot (s, &s->home, place);
+}
+
+void
+navi_settings_set_work (NaviSettings *s, const NaviPlace *place)
+{
+  set_slot (s, &s->work, place);
+}
+
 int
 navi_settings_find_saved (NaviSettings *s, const NaviPlace *place)
 {

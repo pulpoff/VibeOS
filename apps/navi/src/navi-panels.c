@@ -94,6 +94,8 @@ struct _NaviPanels {
   NaviCategory category;
   char *category_text;
   Choosing choosing;
+  gboolean choosing_shows; /* chosen from Home's (Work's) Change: the place's card follows, not its routes */
+  gboolean menu_home;      /* Home's menu is open (Change, Remove), else Work's */
   GHashTable *markers;     /* "fuel@30x2" -> GdkTexture: the points of interest's markers, for the widgets */
   struct Along *along;     /* a category's search along the route, while driving */
 
@@ -338,6 +340,27 @@ navi_poi_label (const char *group)
   return NULL;
 }
 
+const char *
+navi_locality_label (const char *cls)
+{
+  static const struct {
+    const char *cls, *label;
+  } labels[] = {
+    /* TRANSLATORS: what a place tapped on the map is, on its card ("City · Brandenburg"); this and the next five: a
+     * city, a town, a village, and the parts of a city (a suburb, a quarter, a neighbourhood) */
+    { "city", NC_ ("a kind of place on the map", "City") },
+    { "town", NC_ ("a kind of place on the map", "Town") },
+    { "village", NC_ ("a kind of place on the map", "Village") },
+    { "suburb", NC_ ("a kind of place on the map", "Suburb") },
+    { "quarter", NC_ ("a kind of place on the map", "Quarter") },
+    { "neighbourhood", NC_ ("a kind of place on the map", "Neighbourhood") },
+  };
+  for (guint i = 0; cls && i < G_N_ELEMENTS (labels); i++)
+    if (!strcmp (labels[i].cls, cls))
+      return g_dpgettext2 (NULL, "a kind of place on the map", labels[i].label);
+  return NULL;
+}
+
 /* a point of interest's marker as on the map, `size` points across, for a widget; NULL for no known group */
 static GtkWidget *
 poi_marker (NaviPanels *p, const char *group, int size)
@@ -443,14 +466,20 @@ pick_place (NaviPanels *p, const NaviPlace *place)
 {
   Navi *n = p->navi;
   Choosing choosing = p->choosing;
+  gboolean shows = p->choosing_shows;
   p->choosing = CHOOSE_NONE;
+  p->choosing_shows = FALSE;
   close_search (p);
   if (choosing == CHOOSE_HOME || choosing == CHOOSE_WORK) {
-    NaviPlace **slot = choosing == CHOOSE_HOME ? &n->settings->home : &n->settings->work;
-    g_clear_pointer (slot, navi_place_free);
-    *slot = navi_place_copy (place);
-    navi_settings_save (n->settings);
-    navi_preview_routes (n, place);
+    if (choosing == CHOOSE_HOME)
+      navi_settings_set_home (n->settings, place);
+    else
+      navi_settings_set_work (n->settings, place);
+    /* "Set once and go"; a Change shows the new place's card ("Your Home") */
+    if (shows && n->mode != NAVI_MODE_DRIVE)
+      navi_show_place (n, place);
+    else if (!shows)
+      navi_preview_routes (n, place);
     return;
   }
   if (n->mode == NAVI_MODE_DRIVE) {
@@ -470,6 +499,17 @@ row_clicked (GtkWidget *row, NaviPanels *p)
   }
 }
 
+/* the next place picked in the search is Home (Work): its routes follow, or with `shows` (Change) its card */
+static void
+choose_home_work (NaviPanels *p, gboolean home, gboolean shows)
+{
+  p->choosing = home ? CHOOSE_HOME : CHOOSE_WORK;
+  p->choosing_shows = shows;
+  vibeos_search_view_set_text (VIBEOS_SEARCH_VIEW (p->search_view), "");
+  set_text (p->search_status, home ? _("Search for your home address") : _("Search for your work address"));
+  gtk_widget_set_visible (p->search_status, TRUE);
+}
+
 static void
 saved_clicked (GtkWidget *row, NaviPanels *p)
 {
@@ -486,10 +526,7 @@ saved_clicked (GtkWidget *row, NaviPanels *p)
     return;
   }
   /* "Set once and go": the next place picked is it */
-  p->choosing = home ? CHOOSE_HOME : CHOOSE_WORK;
-  vibeos_search_view_set_text (VIBEOS_SEARCH_VIEW (p->search_view), "");
-  set_text (p->search_status, home ? _("Search for your home address") : _("Search for your work address"));
-  gtk_widget_set_visible (p->search_status, TRUE);
+  choose_home_work (p, home, FALSE);
 }
 
 static const char *
@@ -670,6 +707,40 @@ saved_row (NaviPanels *p, const NaviSaved *saved)
   return row;
 }
 
+/* Home's (Work's) menu: Change, the search for another address; Remove */
+static void
+change_home_work (gpointer data)
+{
+  NaviPanels *p = data;
+  if (p->search_view)
+    choose_home_work (p, p->menu_home, TRUE);
+}
+
+static void
+remove_home_work (gpointer data)
+{
+  NaviPanels *p = data;
+  if (p->menu_home)
+    navi_settings_set_home (p->navi->settings, NULL);
+  else
+    navi_settings_set_work (p->navi->settings, NULL);
+  saved_list_changed (p);
+  /* a card showing says Set as Home (Work) again */
+  if (p->place && p->navi->mode == NAVI_MODE_PLACE)
+    navi_panels_show_place (p, p->place);
+}
+
+static void
+home_work_more_clicked (GtkWidget *button, NaviPanels *p)
+{
+  p->menu_home = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (button), "navi-home"));
+  VibeosMenu *menu = vibeos_menu_new ();
+  /* TRANSLATORS: in the menu of Home or Work in the search's list: another address for it */
+  vibeos_menu_append (menu, C_("Home's or Work's address", "Change"), change_home_work, p);
+  vibeos_menu_append (menu, _("Remove"), remove_home_work, p);
+  vibeos_menu_present (menu, button);
+}
+
 /* the planned drive's row: the routes there; its button cancels the reminder */
 static void
 plan_row_clicked (GtkWidget *row, NaviPanels *p)
@@ -714,9 +785,10 @@ fill_saved (NaviPanels *p)
   vibeos_card_list_remove_all (list);
   for (int k = 0; k < 2; k++) {
     NaviPlace *place = k == 0 ? n->settings->home : n->settings->work;
+    /* its address whole: the street and number too (Home set from your location's card) */
+    g_autofree char *where = place && place->detail ? g_strdup_printf ("%s, %s", place->name, place->detail) : NULL;
     GtkWidget *row = vibeos_list_row_new (k == 0 ? _("Home") : _("Work"),
-                                          place ? (place->detail ? place->detail : place->name)
-                                                : _("Set once and go"));
+                                          where ? where : place ? place->name : _("Set once and go"));
     if (k == 0) {
       vibeos_list_row_set_icon (VIBEOS_LIST_ROW (row), "user-home-symbolic");
     } else {
@@ -724,6 +796,14 @@ fill_saved (NaviPanels *p)
       GdkRGBA c = vibeos_color (VIBEOS_ON_SURFACE_VARIANT);
       navi_icon_set_color (i, &c);
       vibeos_list_row_set_start_widget (VIBEOS_LIST_ROW (row), i);
+    }
+    /* set: a tap drives there (Navigate home, to work); its menu changes or removes it */
+    if (place) {
+      GtkWidget *more = vibeos_icon_button_new ("vibeos-more-symbolic");
+      gtk_accessible_update_property (GTK_ACCESSIBLE (more), GTK_ACCESSIBLE_PROPERTY_LABEL, _("More options"), -1);
+      g_object_set_data (G_OBJECT (more), "navi-home", GINT_TO_POINTER (k == 0));
+      g_signal_connect (more, "clicked", G_CALLBACK (home_work_more_clicked), p);
+      vibeos_list_row_set_end_widget (VIBEOS_LIST_ROW (row), more);
     }
     g_object_set_data (G_OBJECT (row), "navi-home", GINT_TO_POINTER (k == 0));
     g_signal_connect (row, "clicked", G_CALLBACK (saved_clicked), p);
@@ -1123,6 +1203,7 @@ search_closed (VibeosSearchView *view, NaviPanels *p)
   }
   p->search_view = p->search_list = p->search_status = p->search_box = NULL;
   p->choosing = CHOOSE_NONE;
+  p->choosing_shows = FALSE;
   if (p->search_host)
     gtk_widget_set_visible (p->search_host, FALSE);
 }
@@ -1985,10 +2066,10 @@ save_as_clicked (GtkWidget *w, NaviPanels *p)
   if (!p->place)
     return;
   gboolean home = GPOINTER_TO_INT (g_object_get_data (G_OBJECT (w), "navi-home"));
-  NaviPlace **slot = home ? &p->navi->settings->home : &p->navi->settings->work;
-  g_clear_pointer (slot, navi_place_free);
-  *slot = navi_place_copy (p->place);
-  navi_settings_save (p->navi->settings);
+  if (home)
+    navi_settings_set_home (p->navi->settings, p->place);
+  else
+    navi_settings_set_work (p->navi->settings, p->place);
   GtkWidget *label = g_object_get_data (G_OBJECT (w), "navi-label");
   set_text (label, home ? _("Saved as Home") : _("Saved as Work"));
 }
@@ -2921,6 +3002,19 @@ navi_panels_bottom_inset (NaviPanels *p)
 }
 
 int
+navi_panels_bottom_inset_settled (NaviPanels *p)
+{
+  int nat = navi_panels_bottom_inset (p), w = gtk_widget_get_width (p->stack);
+  GtkWidget *page = gtk_stack_get_visible_child (GTK_STACK (p->stack));
+  if (!nat || !page || w <= 0)
+    return nat;
+  int min, now, settled;
+  gtk_widget_measure (p->stack, GTK_ORIENTATION_VERTICAL, w, &min, &now, NULL, NULL);
+  gtk_widget_measure (page, GTK_ORIENTATION_VERTICAL, w, &min, &settled, NULL, NULL);
+  return nat - now + settled;
+}
+
+int
 navi_panels_top_inset (NaviPanels *p)
 {
   GtkWidget *top = NULL;
@@ -3035,23 +3129,39 @@ navi_panels_set_place_drive (NaviPanels *p, double metres, double seconds)
 void
 navi_panels_show_place (NaviPanels *p, const NaviPlace *place)
 {
+  gboolean fresh = FALSE;
   if (p->place != place) {
     /* the same place again (its address came): the drive there stays */
-    if (!p->place || navi_geo_distance (p->place->lat, p->place->lng, place->lat, place->lng) > 1)
+    fresh = !p->place || navi_geo_distance (p->place->lat, p->place->lng, place->lat, place->lng) > 1;
+    if (fresh)
       p->place_drive_m = p->place_drive_s = 0;
     g_clear_pointer (&p->place, navi_place_free);
     p->place = navi_place_copy (place);
   }
-  set_text (p->place_name, place->name);
-  /* a point of interest: its marker, what it is, then where */
-  gboolean poi = place->kind == NAVI_PLACE_POI;
-  const char *what = poi ? navi_poi_label (place->category) : NULL;
+  /* the car's own place (a tap on its dot): "Your location" over its address, no distance and no Go */
+  gboolean here = p->navi->dest_here;
+  const char *title = here ? _("Your location") : place->name;
+  set_text (p->place_name, title);
+  /* a point of interest: its marker, what it is, then where; a place's label (a city): what it is, then where */
+  gboolean poi = place->kind == NAVI_PLACE_POI && !here;
+  const char *what = poi                                             ? navi_poi_label (place->category)
+                     : place->kind == NAVI_PLACE_LOCALITY && !here ? navi_locality_label (place->category)
+                                                                   : NULL;
   if (what && !g_strcmp0 (what, place->name))
     what = NULL; /* unnamed: its kind is the title already */
-  g_autofree char *detail = what && place->detail ? g_strdup_printf ("%s · %s", what, place->detail)
-                                                  : g_strdup (what ? what : place->detail);
+  g_autofree char *where = !here || !place->detail ? g_strdup (here ? place->name : place->detail)
+                                                   : g_strdup_printf ("%s, %s", place->name, place->detail);
+  g_autofree char *detail = what && where ? g_strdup_printf ("%s · %s", what, where)
+                                          : g_strdup (what ? what : where);
   set_text (p->place_detail, detail);
   gtk_widget_set_visible (p->place_detail, detail != NULL);
+  gtk_widget_set_visible (gtk_widget_get_parent (p->place_distance), !here);
+  gtk_widget_set_visible (p->place_go, !here);
+  /* a screen reader says the card that opened (its address, coming later, is on the card) */
+  if (fresh) {
+    g_autofree char *said = detail ? g_strdup_printf ("%s, %s", title, detail) : g_strdup (title);
+    gtk_accessible_announce (GTK_ACCESSIBLE (p->sheet), said, GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM);
+  }
   GtkWidget *old = gtk_widget_get_first_child (p->place_icon);
   if (old)
     gtk_box_remove (GTK_BOX (p->place_icon), old);
