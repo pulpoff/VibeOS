@@ -1,0 +1,14 @@
+# The time zone from the mobile network: from login, whether or not Automatic time zone is on (it follows the switch)
+[Unit]
+Description=Time zone from the mobile network
+Documentation=man:vibeos-timezone(8)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=@path@
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

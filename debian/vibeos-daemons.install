@@ -15,5 +15,10 @@ usr/libexec/vibeos-swipe-migrate
 usr/share/polkit-1/actions/org.vibeos.set-screen-lock.policy
 usr/share/polkit-1/rules.d/45-vibeos-swipe.rules
 usr/share/polkit-1/rules.d/50-vibeos-set-screen-lock.rules
+usr/share/polkit-1/rules.d/50-vibeos-timezone.rules
 usr/sbin/vibeos-wifi-idle
 usr/lib/systemd/system/vibeos-wifi-idle.service
+usr/libexec/vibeos-timezone
+usr/lib/systemd/user/vibeos-timezone.service
+usr/share/glib-2.0/schemas/vibeos.Timezone.gschema.xml
+usr/share/locale/*/LC_MESSAGES/vibeos-timezone.mo

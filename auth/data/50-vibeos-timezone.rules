@@ -1,0 +1,10 @@
+// The time zone, as on Android: the phone's owner sets it without a password, whatever the screen lock, by hand in
+// Settings' Date and time and from the mobile network (vibeos-timezone, a service of the user's session, which polkit
+// counts as the session's). Only the active session on this device's own seat: anything else (an ssh login, a
+// session in the background) is left to polkit as before, an administrator's password. With Swipe,
+// 45-vibeos-swipe.rules has said yes already.
+polkit.addRule(function (action, subject) {
+    if (action.id !== "org.freedesktop.timedate1.set-timezone")
+        return polkit.Result.NOT_HANDLED;
+    return subject.local && subject.active ? polkit.Result.YES : polkit.Result.NOT_HANDLED;
+});

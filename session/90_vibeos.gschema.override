@@ -16,3 +16,8 @@ color-scheme='prefer-dark'
 # (The session's own unlock never gets that far: power.js makes no UnlockDialog.)
 [org.gnome.login-screen]
 enable-fingerprint-authentication=false
+
+# the time zone from the mobile network, as on Android ("Use network-provided time zone", on from the start there):
+# vibeos-timezone follows the switch (vibeos-daemons, timezone/); Settings shows it on a device with a modem
+[org.gnome.desktop.datetime]
+automatic-timezone=true

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- What vibeos-timezone found on the mobile network, for Settings' Date and time. Its switch is GNOME's
+     org.gnome.desktop.datetime automatic-timezone. -->
+<schemalist>
+  <schema id="vibeos.Timezone" path="/vibeos/Timezone/">
+    <key name="network-zone" type="s">
+      <default>""</default>
+      <summary>The time zone the mobile network gave</summary>
+      <description>The zone vibeos-timezone last set or found right for the network the phone was registered on, ""
+        before any. While it is the system's zone and the switch is on, Settings says the zone is from the mobile
+        network; otherwise it was set by hand.</description>
+    </key>
+    <key name="network-country" type="s">
+      <default>""</default>
+      <summary>The country of the last mobile network</summary>
+      <description>The ISO 3166 code, in lower case, of the country of the last network that gave one, "" before any.
+        A network that gives its offset from UTC but no country code gets a zone of this country.</description>
+    </key>
+  </schema>
+</schemalist>
