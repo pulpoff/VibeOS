@@ -862,6 +862,41 @@ Comment:
  "Selawik" is a Reserved Font Name (so the files stay as Microsoft made
  them) and a trademark of Microsoft Corporation.
 
+Files: fonts/exo2/*
+Copyright: 2013 The Exo 2 Project Authors (https://github.com/googlefonts/Exo-2.0)
+License: OFL-1.1
+Comment:
+ Exo 2 2.010, unmodified, without Reserved Font Names, as Google Fonts ships
+ it in ofl/exo2 of https://github.com/google/fonts at commit
+ d50d12f162efc7bde4ce60f64b03949c56c9f317: Exo2[wght].ttf (sha256
+ 205a448676a2586f9c57c25f3d5c58ca8db7e6cf5edf7506783a010c6fe2bfb5) and
+ Exo2-Italic[wght].ttf (sha256
+ bad568cea9ed23d6ae4aea41ad3f7747752952aabdd85d7f01474af392a21b32), here
+ Exo2.ttf and Exo2-Italic.ttf: renamed, not changed (their brackets are
+ globs to dh_install). OFL.txt is that directory's.
+
+Files: fonts/orbitron/*
+Copyright: 2018 The Orbitron Project Authors (https://github.com/theleagueof/orbitron), with Reserved Font Name "Orbitron"
+License: OFL-1.1
+Comment:
+ Orbitron 2.001, unmodified, as Google Fonts ships it in ofl/orbitron of
+ https://github.com/google/fonts at commit
+ d50d12f162efc7bde4ce60f64b03949c56c9f317: Orbitron[wght].ttf (sha256
+ f42db2dd16e642258e35782916eceb1dcdbea06fb958d77ad71dc5963587e8fd), here
+ Orbitron.ttf: renamed, not changed. OFL.txt is that directory's.
+ "Orbitron" is a Reserved Font Name: the file stays as it is shipped.
+
+Files: fonts/audiowide/*
+Copyright: 2012 Brian J. Bonislawsky DBA Astigmatic (AOETI) (astigma@astigmatic.com), with Reserved Font Name "Audiowide"
+License: OFL-1.1
+Comment:
+ Audiowide 1.003, unmodified, as Google Fonts ships it in ofl/audiowide of
+ https://github.com/google/fonts at commit
+ d50d12f162efc7bde4ce60f64b03949c56c9f317: Audiowide-Regular.ttf (sha256
+ c7c0f2b0f6fad8c623e31772ce79f94a4edb9321ffce9fce978ea892d20ae730). OFL.txt
+ is that directory's. "Audiowide" is a Reserved Font Name: the file stays
+ as it is shipped.
+
 Files: patches/mutter/*.patch
        patches/gnome-shell/*.patch
        patches/modemmanager/*/*.patch

@@ -229,8 +229,8 @@ VibeOS is free and open source. Its own code is under the **GPL-3.0-or-later**. 
 libvibeos-speech, libspongy) are under the **LGPL-2.1-or-later**, so apps under any licence, closed ones too, can
 use them. The GNOME Shell extension is **GPL-2.0-or-later**, as GNOME Shell is, and the SDK's app templates are
 **0BSD**. Parts from other projects keep their own licences: icons, images and sounds from AOSP and LineageOS
-(Apache-2.0), Roboto, Google Sans Flex and Selawik (OFL-1.1; "Google Sans Flex" is Google's trademark, "Selawik"
-Microsoft's), NASA's public-domain pictures, OBDex's trouble codes (CC0) and the rest, file by file in
+(Apache-2.0), the fonts (Roboto, Google Sans Flex, Selawik, Exo 2, Orbitron, Audiowide: OFL-1.1; "Google Sans Flex"
+is Google's trademark, "Selawik" Microsoft's), NASA's public-domain pictures, OBDex's trouble codes (CC0) and the rest, file by file in
 [`debian/copyright`](debian/copyright).
 [LICENSING.md](LICENSING.md) says which part is under which licence, and its history.
 

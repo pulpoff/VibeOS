@@ -1,6 +1,7 @@
 /* Which fonts Settings offers in a language (ns-fonts.c), on a fontconfig of the test's own with the repository's
- * four fonts: VibeOS Roboto (Latin, Cyrillic, Vietnamese), Droid Sans Mono (Latin, Cyrillic), Google Sans Flex as
- * fonts-vibeos-sansflex ships it (Latin, Vietnamese) and Selawik as fonts-vibeos-selawik does (Latin), none with
+ * seven fonts: VibeOS Roboto (Latin, Cyrillic, Vietnamese), Droid Sans Mono (Latin, Cyrillic), Google Sans Flex as
+ * fonts-vibeos-sansflex ships it (Latin, Vietnamese), Selawik as fonts-vibeos-selawik does (Latin), and Exo 2 (Latin,
+ * Cyrillic, Vietnamese), Orbitron (Latin but Polish) and Audiowide (Latin) as fonts-vibeos-display does, none with
  * Hebrew; and Debian's Inter and Pretendard where the
  * build machine has them (TEST_INTER, TEST_PRETENDARD). Run by meson with FONTCONFIG_FILE naming the configuration it
  * writes. */
@@ -35,6 +36,21 @@ test_covers (void)
   g_assert_false (ns_font_covers ("Selawik", "el"));
   g_assert_false (ns_font_covers ("Selawik", "vi"));
   g_assert_false (ns_font_covers ("Selawik", "he"));
+  /* the display faces: Exo 2 with Cyrillic and Vietnamese, Orbitron without Polish's letters, Audiowide with them */
+  for (const char *const *l = latin; *l; l++)
+    {
+      g_assert_true (ns_font_covers ("Exo 2", *l));
+      g_assert_true (ns_font_covers ("Audiowide", *l));
+      g_assert_true (ns_font_covers ("Orbitron", *l) == !g_str_equal (*l, "pl"));
+    }
+  g_assert_true (ns_font_covers ("Exo 2", "ru"));
+  g_assert_true (ns_font_covers ("Exo 2", "uk"));
+  g_assert_true (ns_font_covers ("Exo 2", "vi"));
+  g_assert_false (ns_font_covers ("Exo 2", "el"));
+  g_assert_false (ns_font_covers ("Exo 2", "he"));
+  g_assert_false (ns_font_covers ("Orbitron", "ru"));
+  g_assert_false (ns_font_covers ("Audiowide", "ru"));
+  g_assert_false (ns_font_covers ("Audiowide", "he"));
   /* a family that is not installed has no letters; nor does fontconfig's substitute for it count */
   g_assert_false (ns_font_covers ("No Such Font", "en"));
   g_assert_false (ns_font_covers ("sans-serif", "en"));
@@ -125,8 +141,8 @@ joined (GPtrArray *choices)
 }
 
 /* Settings' own list: Google Sans Flex first, offered in a Latin language and not in Russian or Hebrew, then Inter and
- * Pretendard where they are here, in Russian too, and Selawik, in a Latin language only; of the image's other fonts,
- * none is in this fontconfig, so none is offered */
+ * Pretendard where they are here, in Russian too, Selawik, in a Latin language only, and the display faces, Exo 2 in
+ * Russian too; of the image's other fonts, none is in this fontconfig, so none is offered */
 static void
 test_offered (void)
 {
@@ -147,7 +163,8 @@ test_offered (void)
       g_string_append (en_want, ", Pretendard");
       g_string_append_printf (ru_want, "%sPretendard", ru_want->len ? ", " : "");
     }
-  g_string_append (en_want, ", Selawik");
+  g_string_append (en_want, ", Selawik, Exo 2, Orbitron, Audiowide");
+  g_string_append_printf (ru_want, "%sExo 2", ru_want->len ? ", " : "");
   g_assert_cmpstr (ns_fonts[0], ==, "Google Sans Flex");
   g_assert_cmpstr (en_s, ==, en_want->str);
   g_assert_cmpstr (ru_s, ==, ru_want->str);
