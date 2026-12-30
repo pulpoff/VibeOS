@@ -69,6 +69,10 @@ test('catch-up', executable('test-catch-up', 'tests/test-catch-up.c', include_di
 test('companions', executable('test-companions', 'tests/test-companions.c', include_directories: src, link_with: core,
                               dependencies: [gio, appstream]), timeout: 120,
      env: {'VIBEOS_SANDBOX_COMPANIONS': meson.project_source_root() / '../../sandbox/data/companions.conf'})
+# what is never uninstalled and what the user may uninstall (Car, Getit, OBD2, the store's apps), against a made-up
+# dpkg database read by the real dpkg-query, and the plans that would take vibeos along
+test('protect', executable('test-protect', 'tests/test-protect.c', include_directories: src, link_with: core,
+                           dependencies: [gio, appstream]), timeout: 120)
 # the System update's job against a stand-in helper, its words, and the guard's match
 test('system', executable('test-system', 'tests/test-system.c', include_directories: src, link_with: core,
                           dependencies: [gio, appstream]), timeout: 120)

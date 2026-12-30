@@ -23,6 +23,10 @@ void      inst_dpkg_info_clear   (InstDpkgInfo *info);
 /* the installed package's files, or NULL */
 GStrv     inst_dpkg_files        (const char *package);
 
+/* the names the installed package's Depends and Pre-Depends give, each alternative of an "a | b" too, without
+ * versions or architectures; empty when it is not installed (never NULL) */
+GStrv     inst_dpkg_depends      (const char *package);
+
 /* the system's architecture (arm64) and the foreign ones dpkg accepts */
 const char *inst_dpkg_native_arch (void);
 gboolean  inst_dpkg_arch_supported (const char *architecture);

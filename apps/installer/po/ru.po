@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-installer\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-19 10:40+0100\n"
+"POT-Creation-Date: 2026-12-30 01:57+0100\n"
 "PO-Revision-Date: 2026-11-24 03:42+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: Russian\n"
@@ -54,10 +54,24 @@ msgid "This update is not available yet. Try again in a few minutes."
 msgstr ""
 "Это обновление пока недоступно. Повторите попытку через несколько минут."
 
+#. TRANSLATORS: %s is a package's name ("vibeos-software"): Settings, Software or App Installer
 #: src/inst-job.c
 #, c-format
-msgid "%s is part of VibeOS."
-msgstr "%s входит в состав VibeOS."
+msgid "%s is what installs and uninstalls apps, so it stays installed."
+msgstr "%s устанавливает и удаляет приложения, поэтому не удаляется."
+
+#. TRANSLATORS: %s is a package's name ("vibeos-dialer"): the Phone app or Messaging
+#: src/inst-job.c
+#, c-format
+msgid ""
+"%s makes and answers the phone's calls and texts, so it stays installed."
+msgstr "%s отвечает за звонки и сообщения телефона, поэтому не удаляется."
+
+#. TRANSLATORS: %s is a package's name ("vibeos-launcher")
+#: src/inst-job.c
+#, c-format
+msgid "%s is part of VibeOS itself, so it stays installed."
+msgstr "%s входит в состав самой VibeOS, поэтому не удаляется."
 
 #: src/inst-job.c
 #, c-format
@@ -282,8 +296,12 @@ msgstr "Проверка зависимостей"
 #. * shows this sentence alone
 #: src/inst-job.c
 #, c-format
-msgid "%s can’t run on VibeOS yet. It is made with %s, which works only with X11, and apps on VibeOS use Wayland."
-msgstr "%s пока не работает в VibeOS. Приложение сделано на %s, который работает только с X11, а приложения в VibeOS используют Wayland."
+msgid ""
+"%s can’t run on VibeOS yet. It is made with %s, which works only with X11, "
+"and apps on VibeOS use Wayland."
+msgstr ""
+"%s пока не работает в VibeOS. Приложение сделано на %s, который работает "
+"только с X11, а приложения в VibeOS используют Wayland."
 
 #: src/inst-job.c
 msgid "Can’t run on VibeOS yet"
@@ -311,7 +329,9 @@ msgstr "Не найдено"
 #: src/inst-job.c
 #, c-format
 msgid "%s needs %s to run on VibeOS, and the software sources do not have it."
-msgstr "Для работы в VibeOS приложению %s нужен пакет %s, а в источниках программ его нет."
+msgstr ""
+"Для работы в VibeOS приложению %s нужен пакет %s, а в источниках программ "
+"его нет."
 
 #: src/inst-job.c
 msgid "Removing it would leave other software with something it needs missing."
@@ -382,7 +402,7 @@ msgstr "Не удается удалять программы"
 msgid "dpkg, which keeps track of the installed software, is missing."
 msgstr "Отсутствует dpkg, который ведет учет установленных программ."
 
-#: src/inst-job.c
+#: src/inst-job.c src/inst-service.c
 #, c-format
 msgid "“%s” is not installed."
 msgstr "Пакет «%s» не установлен."

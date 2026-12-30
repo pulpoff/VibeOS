@@ -144,8 +144,10 @@ const char *inst_job_get_result  (InstJob *job);
 /* a new job id: InstJob's and the System update's (inst-system.h) come from the same count */
 guint       inst_job_new_id (void);
 
-/* why `package` must never be removed by App Installer (part of VibeOS, of the shell or the session, or something
- * the system needs), or NULL */
+/* why `package` must never be removed by App Installer, or NULL: the user may uninstall it. The rule is in
+ * inst-job.c: VibeOS itself (vibeos and what its Depends names), VibeOS's pieces that are no app, Settings,
+ * Software, App Installer, the Phone app and Messaging, the shell and the session, and what the system marks
+ * Essential or required. Apps outside them (Car, Getit, OBD2, Podcasts, Camera, ...) are removable. */
 char       *inst_job_protected_reason (const char *package);
 
 G_END_DECLS

@@ -509,6 +509,27 @@ on_method_call (GDBusConnection *connection, const char *sender, const char *pat
       else
         get_state (invocation, name);
     }
+  else if (!strcmp (method, "CanRemove"))
+    {
+      const char *name;
+      InstDpkgInfo info;
+      g_autofree char *reason = NULL;
+
+      /* the package alone, by inst-job.c's rule: what an uninstall would take with it, its job checks */
+      g_variant_get (params, "(&s)", &name);
+      if (!valid_package (name))
+        {
+          g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR, G_DBUS_ERROR_INVALID_ARGS,
+                                                 "“%s” is not a package name", name);
+          return;
+        }
+      if (!inst_dpkg_query (name, NULL, &info, NULL) || !info.version)
+        reason = g_strdup_printf (_("“%s” is not installed."), name);
+      else
+        reason = inst_job_protected_reason (name);
+      inst_dpkg_info_clear (&info);
+      g_dbus_method_invocation_return_value (invocation, g_variant_new ("(bs)", reason == NULL, reason ? reason : ""));
+    }
   else
     g_dbus_method_invocation_return_error (invocation, G_DBUS_ERROR, G_DBUS_ERROR_UNKNOWN_METHOD, "No method %s",
                                            method);
