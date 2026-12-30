@@ -314,7 +314,12 @@ test_live (void)
   child = load_procs_get (procs, pid);
   g_assert_nonnull (child);
   g_assert_cmpstr (child->name, ==, "sleep");
-  g_assert_cmpstr (child->cmdline, ==, "sleep 30");
+  /* (under qemu-user, VIBEOS_TEST_EMULATED: the arm64 package build, a process's command line begins with the
+   * emulator's and the program's paths) */
+  if (g_getenv ("VIBEOS_TEST_EMULATED") && strcmp (child->cmdline, "sleep 30"))
+    g_assert_true (g_str_has_suffix (child->cmdline, " sleep 30"));
+  else
+    g_assert_cmpstr (child->cmdline, ==, "sleep 30");
   g_assert_cmpuint (child->uid, ==, getuid ());
   me = load_procs_get (procs, getpid ());
   g_assert_nonnull (me);
