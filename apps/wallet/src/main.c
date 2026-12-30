@@ -6,33 +6,21 @@
 #include <vibeos.h>
 #include <spongy-gtk.h>
 
-#include "wallet-store.h"
+#include "wallet-add.h"
 #include "wallet-scan.h"
+#include "wallet-store.h"
 
 #define APP_ID "vibeos.Wallet"
 #define APP_NAME "Wallet"
 
-typedef struct AddForm AddForm;
 typedef struct Detail Detail;
 
 typedef struct WalletWindowState {
   GPtrArray *cards;
   GtkWidget *window;
+  GtkWidget *pages;
   GtkWidget *list;
 } WalletWindowState;
-
-struct AddForm {
-  VibeosSheet *sheet;
-  GtkWidget *error;
-  GtkEntry *number;
-  GtkEntry *expiry;
-  GtkEntry *holder;
-  GtkEntry *cvv;
-  GtkEntry *service;
-  GtkEntry *discretionary;
-  GtkEntry *track2;
-  GtkEntry *name;
-};
 
 struct Detail {
   WalletCard *card;
@@ -42,59 +30,6 @@ struct Detail {
 static WalletWindowState state;
 
 static void refresh_list (void);
-
-static void
-set_error (AddForm *form, const char *message)
-{
-  gtk_label_set_text (GTK_LABEL (form->error), message);
-  gtk_widget_set_visible (form->error, TRUE);
-}
-
-static void
-clear_error (AddForm *form)
-{
-  gtk_label_set_text (GTK_LABEL (form->error), "");
-  gtk_widget_set_visible (form->error, FALSE);
-}
-
-static void
-on_scan_done (const char *pan, const char *exp, gpointer data);
-
-static void
-on_scan_card (GtkWidget *button, gpointer data)
-{
-  AddForm *form = data;
-  wallet_scan_present (GTK_WIDGET (state.window), on_scan_done, form);
-}
-
-static void
-on_scan_done (const char *pan, const char *exp, gpointer data)
-{
-  AddForm *form = data;
-  if (pan)
-    gtk_editable_set_text (GTK_EDITABLE (form->number), pan);
-  if (exp)
-    gtk_editable_set_text (GTK_EDITABLE (form->expiry), exp);
-  clear_error (form);
-}
-
-static GtkWidget *
-add_field (GtkWidget *parent, const char *label, const char *placeholder)
-{
-  GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 2);
-  GtkWidget *title = gtk_label_new (label);
-  GtkWidget *entry = gtk_entry_new ();
-
-  gtk_label_set_xalign (GTK_LABEL (title), 0);
-  gtk_widget_add_css_class (title, "vibeos-label-medium");
-  gtk_widget_add_css_class (entry, "vibeos-entry");
-  gtk_entry_set_placeholder_text (GTK_ENTRY (entry), placeholder);
-  gtk_widget_set_hexpand (entry, TRUE);
-  gtk_box_append (GTK_BOX (box), title);
-  gtk_box_append (GTK_BOX (box), entry);
-  gtk_box_append (GTK_BOX (parent), box);
-  return entry;
-}
 
 static void
 on_more (GtkWidget *button, gpointer data)
@@ -111,13 +46,6 @@ on_more (GtkWidget *button, gpointer data)
   VibeosMenu *menu = vibeos_menu_new ();
   vibeos_menu_append_about (menu, &about);
   vibeos_menu_present (menu, button);
-}
-
-static void
-on_cancel (GtkWidget *button, gpointer data)
-{
-  AddForm *form = data;
-  vibeos_sheet_close (VIBEOS_SHEET (form->sheet));
 }
 
 static void
@@ -216,146 +144,56 @@ on_card_row (VibeosListRow *row, gpointer data)
   open_card_detail (data);
 }
 
-static void
-on_save (GtkWidget *button, gpointer data)
+static char *
+keep_card (WalletCard *card)
 {
-  AddForm *form = data;
-  clear_error (form);
+  g_autoptr (GError) error = NULL;
 
-  char *pan = wallet_card_normalize_pan (gtk_editable_get_text (GTK_EDITABLE (form->number)));
-  if (!pan) {
-    set_error (form, "Card number should be 12 to 19 digits");
-    return;
-  }
-
-  char *exp = wallet_card_normalize_expiry (gtk_editable_get_text (GTK_EDITABLE (form->expiry)));
-  if (!exp) {
-    set_error (form, "Expiry should be MM/YY (for example 12/34)");
-    g_free (pan);
-    return;
-  }
-
-  char *service = g_strdup (gtk_editable_get_text (GTK_EDITABLE (form->service)));
-  if (!service[0]) {
-    g_free (service);
-    service = g_strdup ("201");
-  }
-  if (strlen (service) != 3) {
-    set_error (form, "Service code should be 3 digits (default 201)");
-    g_free (pan);
-    g_free (exp);
-    g_free (service);
-    return;
-  }
-
-  WalletCard *card = wallet_card_new ();
-  g_free (card->id);
-  card->id = g_strdup_printf ("%u", g_random_int ());
-  g_free (card->pan);
-  card->pan = pan;
-  g_free (card->exp);
-  card->exp = exp;
-  g_free (card->service);
-  card->service = service;
-  g_free (card->network);
-  card->network = wallet_card_network_from_pan (pan);
-  g_free (card->cvv);
-  card->cvv = g_strdup (gtk_editable_get_text (GTK_EDITABLE (form->cvv)));
-  g_free (card->holder);
-  card->holder = g_strdup (gtk_editable_get_text (GTK_EDITABLE (form->holder)));
-  g_free (card->discretionary);
-  card->discretionary = g_strdup (gtk_editable_get_text (GTK_EDITABLE (form->discretionary)));
-  g_free (card->track2);
-  card->track2 = g_strdup (gtk_editable_get_text (GTK_EDITABLE (form->track2)));
-  g_free (card->name);
-  const char *nick = gtk_editable_get_text (GTK_EDITABLE (form->name));
-  if (nick && nick[0]) {
-    card->name = g_strdup (nick);
-  } else {
-    char *last4 = wallet_card_last4 (card->pan);
-    card->name = g_strdup_printf ("%s ••%s", card->network, last4);
-    g_free (last4);
-  }
-  card->is_default = (state.cards->len == 0);
-
-  char *error_message = NULL;
-  if (!wallet_card_validate (card, &error_message)) {
-    set_error (form, error_message ? error_message : "Invalid card details");
-    g_free (error_message);
-    wallet_card_free (card);
-    return;
-  }
-
+  card->is_default = state.cards->len == 0;
   g_ptr_array_add (state.cards, card);
-  GError *save_error = NULL;
-  if (!wallet_store_save (state.cards, &save_error)) {
-    set_error (form, save_error ? save_error->message : "Could not save card");
-    g_clear_error (&save_error);
-    g_ptr_array_remove (state.cards, card);
-    return;
+  if (!wallet_store_save (state.cards, &error)) {
+    /* the page keeps the card: taken off the list again without being freed */
+    g_ptr_array_steal_index (state.cards, state.cards->len - 1);
+    return g_strdup (error ? error->message : "Could not save card");
   }
-
   refresh_list ();
-  vibeos_sheet_close (VIBEOS_SHEET (form->sheet));
+  return NULL;
 }
 
 static void
-open_add_card_sheet (void)
+close_page (void)
 {
-  VibeosSheet *sheet = VIBEOS_SHEET (vibeos_sheet_new ("Add card"));
-  AddForm *form = g_new0 (AddForm, 1);
-  form->sheet = sheet;
-  g_object_set_data_full (G_OBJECT (sheet), "wallet-add-form", form, g_free);
+  vibeos_page_stack_pop (VIBEOS_PAGE_STACK (state.pages));
+}
 
-  GtkWidget *content = gtk_box_new (GTK_ORIENTATION_VERTICAL, 10);
+static void
+open_add_card (GtkWidget *pressed)
+{
+  GtkWidget *page = wallet_add_page_new (keep_card, close_page);
 
-  form->error = gtk_label_new ("");
-  gtk_label_set_xalign (GTK_LABEL (form->error), 0);
-  gtk_label_set_wrap (GTK_LABEL (form->error), TRUE);
-  gtk_widget_add_css_class (form->error, "vibeos-label-medium");
-  gtk_widget_set_visible (form->error, FALSE);
-  gtk_box_append (GTK_BOX (content), form->error);
+  if (pressed)
+    vibeos_page_stack_push_from (VIBEOS_PAGE_STACK (state.pages), page, pressed);
+  else
+    vibeos_page_stack_push (VIBEOS_PAGE_STACK (state.pages), page);
+}
 
-  GtkWidget *buttons = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 8);
-  GtkWidget *cancel = vibeos_text_button_new ("Cancel");
-  GtkWidget *scan = vibeos_text_button_new ("Scan card");
-  GtkWidget *save = vibeos_text_button_new ("Save");
-  g_signal_connect (cancel, "clicked", G_CALLBACK (on_cancel), form);
-  g_signal_connect (scan, "clicked", G_CALLBACK (on_scan_card), form);
-  g_signal_connect (save, "clicked", G_CALLBACK (on_save), form);
-  gtk_box_append (GTK_BOX (buttons), cancel);
-  gtk_box_append (GTK_BOX (buttons), scan);
-  gtk_box_append (GTK_BOX (buttons), save);
-  gtk_box_append (GTK_BOX (content), buttons);
-
-  form->number = GTK_ENTRY (add_field (content, "Card number", "Digits only, 12 to 19 digits"));
-  form->expiry = GTK_ENTRY (add_field (content, "Expiry", "MM/YY"));
-  form->holder = GTK_ENTRY (add_field (content, "Cardholder name", "Name on card (optional)"));
-  form->cvv = GTK_ENTRY (add_field (content, "CVV", "3 or 4 digits (optional)"));
-  form->service = GTK_ENTRY (add_field (content, "Service code", "201"));
-  gtk_editable_set_text (GTK_EDITABLE (form->service), "201");
-  form->discretionary = GTK_ENTRY (add_field (content, "Discretionary data", "digits (optional)"));
-  form->track2 = GTK_ENTRY (add_field (content, "Magstripe track 2", "optional; leave empty to derive"));
-  form->name = GTK_ENTRY (add_field (content, "Nickname", "e.g. My Visa (optional)"));
-
-  GtkWidget *scroll = spongy_scroll_view_new ();
-  spongy_scroll_view_set_child (SPONGY_SCROLL_VIEW (scroll), content);
-  gtk_widget_set_vexpand (scroll, TRUE);
-  vibeos_sheet_set_full_height (sheet, TRUE);
-  vibeos_sheet_set_content (sheet, scroll);
-  vibeos_sheet_present (sheet, GTK_WIDGET (state.window));
+/* Back: the page over the cards closes; with none open the window does what it did before */
+static gboolean
+on_back_key (GtkWidget *widget, GVariant *args, gpointer data)
+{
+  return vibeos_page_stack_pop (VIBEOS_PAGE_STACK (state.pages));
 }
 
 static void
 on_add_action (GtkWidget *button, gpointer data)
 {
-  open_add_card_sheet ();
+  open_add_card (NULL);
 }
 
 static void
 on_add_row (VibeosListRow *row, gpointer data)
 {
-  open_add_card_sheet ();
+  open_add_card (GTK_WIDGET (row));
 }
 
 static void
@@ -428,12 +266,31 @@ on_activate (GApplication *app, gpointer data)
     gtk_widget_set_vexpand (scroll, TRUE);
     gtk_box_append (GTK_BOX (root), scroll);
 
-    vibeos_window_set_content (GTK_WINDOW (window), root);
+    state.pages = vibeos_page_stack_new ();
+    vibeos_page_stack_set_root (VIBEOS_PAGE_STACK (state.pages), root);
+    vibeos_window_set_content (GTK_WINDOW (window), state.pages);
+
+    GtkEventController *shortcuts = gtk_shortcut_controller_new ();
+    static const struct { guint key; GdkModifierType mods; } back[] = {
+      { GDK_KEY_Escape, 0 }, { GDK_KEY_Left, GDK_ALT_MASK }, { GDK_KEY_Back, 0 }
+    };
+    for (guint i = 0; i < G_N_ELEMENTS (back); i++)
+      gtk_shortcut_controller_add_shortcut (GTK_SHORTCUT_CONTROLLER (shortcuts),
+                                            gtk_shortcut_new (gtk_keyval_trigger_new (back[i].key, back[i].mods),
+                                                              gtk_callback_action_new (on_back_key, NULL, NULL)));
+    gtk_widget_add_controller (window, shortcuts);
     gtk_window_set_title (GTK_WINDOW (window), APP_NAME);
     state.window = window;
     refresh_list ();
   }
   gtk_window_present (GTK_WINDOW (state.window));
+}
+
+/* the last window has gone: a camera that is still closing finishes first */
+static void
+on_shutdown (GApplication *app, gpointer data)
+{
+  wallet_scan_shutdown ();
 }
 
 int
@@ -442,5 +299,6 @@ main (int argc, char **argv)
   g_autoptr (GtkApplication) app = gtk_application_new (APP_ID, G_APPLICATION_DEFAULT_FLAGS);
   g_signal_connect (app, "startup", G_CALLBACK (on_startup), NULL);
   g_signal_connect (app, "activate", G_CALLBACK (on_activate), NULL);
+  g_signal_connect (app, "shutdown", G_CALLBACK (on_shutdown), NULL);
   return g_application_run (G_APPLICATION (app), argc, argv);
 }

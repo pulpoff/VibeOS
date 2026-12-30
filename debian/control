@@ -699,6 +699,8 @@ Package: vibeos-wallet
 Architecture: any
 Depends: gstreamer1.0-libcamera,
          gstreamer1.0-plugins-base,
+         gstreamer1.0-plugins-good,
+         gstreamer1.0-gtk4,
          tesseract-ocr,
          ${shlibs:Depends},
          ${misc:Depends},

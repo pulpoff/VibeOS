@@ -1,427 +1,510 @@
-/* Camera card scanner: libcamerasrc preview + capture + OCR.
+/* wallet-scan: see wallet-scan.h.
  *
- * OCR is done by the `tesseract` CLI (tesseract-ocr). It reads the card number
- * and expiry from a captured frame; the user can retry if OCR fails. */
+ * The camera, its opening off the main thread with its tries again, and the viewfinder are the Camera app's
+ * (apps/camera/src). Two readers take a frame each, over and over: one reads the picture as it is, which suits the
+ * number, the other an evened out one, which suits the date (wallet-scan-image.h). A number has its check digit
+ * against misreads; a date has nothing, so it is taken from the evened out picture alone, which gave no wrong one on
+ * the test cards while the plain one did. Both count once they were read twice. */
 #include "wallet-scan.h"
 
-#include <glib/gstdio.h>
-#include <gdk-pixbuf/gdk-pixbuf.h>
-#include <gst/app/gstappsink.h>
-#include <gst/gst.h>
-#include <gst/video/video.h>
 #include <string.h>
-#include <stdlib.h>
 #include <vibeos.h>
-#include <spongy-gtk.h>
 
-typedef struct ScanState ScanState;
-typedef struct ScanUpdate ScanUpdate;
+#include "cam-constants.h"
+#include "cam-devices.h"
+#include "cam-shutdown.h"
+#include "cam-startup.h"
+#include "cam-viewfinder.h"
+#include "wallet-scan-image.h"
+#include "wallet-scan-text.h"
 
-struct ScanState {
-  VibeosSheet *sheet;
-  GtkWidget *picture;
-  GtkWidget *status;
-  GtkWidget *error;
+#define PIXELS         (1920 * 1440) /* the stream's size: a card in the guide is then some 900 pixels wide */
+#define CARD_ASPECT    (85.6 / 53.98)
+#define READS_TO_TRUST 2
+#define EXPIRY_WAIT_S  5             /* the number read, how long to go on for the date */
+#define HELP_AFTER_S   10
+
+enum { PLAIN, EVEN, N_READERS };
+
+typedef struct {
+  GtkWidget         *page, *view, *guide, *hint, *retry;
   WalletScanDoneFunc done;
-  gpointer data;
-  GstElement *pipeline;
-  GstAppSink *appsink;
-  GstSample *latest;
-};
+  gpointer           data;
+  GSettings         *privacy;
+  GtkWindow         *window;            /* while the page is mapped */
+  CamCamera         *camera;            /* the one that streams for the page, NULL while none does */
+  GHashTable        *reads;             /* a number or a date → how often it was read */
+  char              *number, *expiry;
+  gboolean           reading[N_READERS];
+  guint              asked;             /* frames asked for */
+  guint              help_timer, finish_timer;
+} Scan;
 
-struct ScanUpdate {
-  GObject *sheet;
-  ScanState *state;
-  GstSample *sample;
-};
+/* the page that is open, and its number: a frame or a text may come in after its page has gone */
+static Scan *scan;
+static guint scan_serial;
 
-static void scan_clear_error (ScanState *state);
-static void scan_set_error (ScanState *state, const char *message);
-static void scan_state_free (gpointer data);
+/* the cameras and the one pipeline of the process (cam-pipeline.h: it cannot be made twice), kept when the page goes */
+static struct {
+  GPtrArray   *cameras;
+  CamPipeline *pipeline;
+  char        *error;
+  gboolean     starting;
+} camera;
 
-static GdkTexture *
-texture_from_sample (GstSample *sample)
+typedef struct {
+  guint           serial;
+  int             reader, orientation;
+  const char     *layout;               /* tesseract's page segmentation mode */
+  GstSample      *frame;
+  graphene_rect_t card;
+  gint64          asked, came;          /* when the frame was asked for, and when it came */
+} Read;
+
+static void sync_camera (void);
+static void read_next (int reader);
+
+/* ---- what the page says ---- */
+
+static void
+say (const char *text, gboolean retry)
 {
-  GstCaps *caps = gst_sample_get_caps (sample);
-  GstVideoInfo info;
-  GstBuffer *buffer = gst_sample_get_buffer (sample);
-  GstVideoFrame frame;
-  GdkTexture *texture = NULL;
-
-  if (!caps || !buffer || !gst_video_info_from_caps (&info, caps))
-    return NULL;
-  if (GST_VIDEO_INFO_FORMAT (&info) != GST_VIDEO_FORMAT_RGBA)
-    return NULL;
-  if (!gst_video_frame_map (&frame, &info, buffer, GST_MAP_READ))
-    return NULL;
-
-  gsize size = (gsize) info.stride[0] * (info.height - 1) +
-               (gsize) info.width * 4;
-  GBytes *bytes = g_bytes_new (frame.data[0], size);
-  texture = gdk_memory_texture_new (info.width, info.height,
-                                    GDK_MEMORY_R8G8B8A8, bytes,
-                                    info.stride[0]);
-  g_bytes_unref (bytes);
-  gst_video_frame_unmap (&frame);
-  return texture;
-}
-
-static gboolean
-scan_save_png (GstSample *sample, const char *path, GError **error)
-{
-  GstCaps *caps = gst_sample_get_caps (sample);
-  GstVideoInfo info;
-  GstBuffer *buffer = gst_sample_get_buffer (sample);
-  GstVideoFrame frame;
-  gboolean ok = FALSE;
-
-  if (!caps || !buffer || !gst_video_info_from_caps (&info, caps)) {
-    g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED, "No video frame");
-    return FALSE;
-  }
-  if (GST_VIDEO_INFO_FORMAT (&info) != GST_VIDEO_FORMAT_RGBA) {
-    g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED, "Unsupported video format");
-    return FALSE;
-  }
-  if (!gst_video_frame_map (&frame, &info, buffer, GST_MAP_READ)) {
-    g_set_error (error, G_FILE_ERROR, G_FILE_ERROR_FAILED, "Cannot map video frame");
-    return FALSE;
-  }
-
-  GdkPixbuf *pixbuf = gdk_pixbuf_new_from_data ((const guchar *) frame.data[0],
-                                                GDK_COLORSPACE_RGB, TRUE, 8,
-                                                info.width, info.height,
-                                                info.stride[0], NULL, NULL);
-  if (pixbuf) {
-    ok = gdk_pixbuf_save (pixbuf, path, "png", error, NULL);
-    g_object_unref (pixbuf);
-  }
-  gst_video_frame_unmap (&frame);
-  return ok;
-}
-
-static gboolean
-extract_card_ocr (const char *ocr, char **out_pan, char **out_exp)
-{
-  GString *compact = g_string_new (NULL);
-  for (const char *p = ocr ? ocr : ""; *p; p++) {
-    if (g_ascii_isdigit (*p) || *p == '/')
-      g_string_append_c (compact, *p);
-  }
-  if (compact->len == 0) {
-    g_string_free (compact, TRUE);
-    return FALSE;
-  }
-
-  char *slash = strrchr (compact->str, '/');
-  if (slash) {
-    size_t before = (size_t) (slash - compact->str);
-    if (before < 14 || before - 2 > 19) {
-      g_string_free (compact, TRUE);
-      return FALSE;
-    }
-    const char *after = slash + 1;
-    if (strlen (after) < 2) {
-      g_string_free (compact, TRUE);
-      return FALSE;
-    }
-    char month_buf[3] = { slash[-2], slash[-1], 0 };
-    char year_buf[3] = { after[0], after[1], 0 };
-    int month = atoi (month_buf);
-    int year = atoi (year_buf);
-    if (month < 1 || month > 12 || year < 0 || year > 99) {
-      g_string_free (compact, TRUE);
-      return FALSE;
-    }
-    *out_pan = g_strndup (compact->str, before - 2);
-    *out_exp = g_strdup_printf ("%02d/%02d", month, year);
-    g_string_free (compact, TRUE);
-    return TRUE;
-  }
-
-  if (compact->len < 16 || compact->len > 23) {
-    g_string_free (compact, TRUE);
-    return FALSE;
-  }
-  size_t card_len = compact->len - 4;
-  if (card_len < 12 || card_len > 19) {
-    g_string_free (compact, TRUE);
-    return FALSE;
-  }
-  char month_buf[3] = { compact->str[card_len], compact->str[card_len + 1], 0 };
-  char year_buf[3] = { compact->str[card_len + 2], compact->str[card_len + 3], 0 };
-  int month = atoi (month_buf);
-  int year = atoi (year_buf);
-  if (month < 1 || month > 12 || year < 0 || year > 99) {
-    g_string_free (compact, TRUE);
-    return FALSE;
-  }
-  *out_pan = g_strndup (compact->str, card_len);
-  *out_exp = g_strdup_printf ("%02d/%02d", month, year);
-  g_string_free (compact, TRUE);
-  return TRUE;
-}
-
-static gboolean
-run_ocr (const char *image_path, char **out_pan, char **out_exp,
-         char **error_message)
-{
-  char *argv[] = {
-    "tesseract", (char *) image_path, "stdout",
-    "--psm", "6", "-l", "eng",
-    "-c", "tessedit_char_whitelist=0123456789/",
-    NULL
-  };
-  gchar *out = NULL;
-  GError *spawn_error = NULL;
-  int wait_status = 0;
-
-  if (!g_spawn_sync (NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL,
-                     &out, NULL, &wait_status, &spawn_error)) {
-    g_free (out);
-    *error_message = g_strdup_printf ("Tesseract failed: %s",
-                                      spawn_error ? spawn_error->message : "unknown error");
-    g_clear_error (&spawn_error);
-    return FALSE;
-  }
-
-  GError *status_error = NULL;
-  if (!g_spawn_check_wait_status (wait_status, &status_error)) {
-    *error_message = g_strdup_printf ("Tesseract failed: %s",
-                                      status_error ? status_error->message : "OCR error");
-    g_clear_error (&status_error);
-    g_free (out);
-    return FALSE;
-  }
-
-  gboolean ok = extract_card_ocr (out, out_pan, out_exp);
-  if (!ok)
-    *error_message = g_strdup ("Could not read card number/expiry from the image");
-  g_free (out);
-  return ok;
+  gtk_label_set_text (GTK_LABEL (scan->hint), text);
+  gtk_widget_set_visible (scan->retry, retry);
 }
 
 static void
-scan_clear_error (ScanState *state)
+leave (GtkWidget *page)
 {
-  gtk_label_set_text (GTK_LABEL (state->error), "");
-  gtk_widget_set_visible (state->error, FALSE);
+  GtkWidget *stack = gtk_widget_get_ancestor (page, VIBEOS_TYPE_PAGE_STACK);
+
+  if (stack && vibeos_page_stack_get_top (VIBEOS_PAGE_STACK (stack)) == page)
+    vibeos_page_stack_pop (VIBEOS_PAGE_STACK (stack));
 }
 
-static void
-scan_set_error (ScanState *state, const char *message)
-{
-  gtk_label_set_text (GTK_LABEL (state->error), message);
-  gtk_widget_set_visible (state->error, TRUE);
-}
+/* ---- the reading ---- */
 
 static void
-scan_update_free (gpointer data)
+read_free (gpointer data)
 {
-  ScanUpdate *update = data;
-  if (!update)
+  Read *read = data;
+
+  g_clear_pointer (&read->frame, gst_sample_unref);
+  g_free (read);
+}
+
+/* a thread of its own: tesseract on the card's part of the frame */
+static void
+read_card (GTask *task, gpointer source, gpointer data, GCancellable *cancellable)
+{
+  Read *read = data;
+  g_autoptr (GBytes) image = wallet_scan_card_image (read->frame, &read->card, read->orientation,
+                                                    read->reader == EVEN);
+  g_autoptr (GBytes) text = NULL;
+  g_autoptr (GError) error = NULL;
+  g_autoptr (GSubprocessLauncher) launcher = NULL;
+  g_autoptr (GSubprocess) process = NULL;
+
+  if (!image) {
+    g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "a frame that cannot be read");
     return;
-  if (update->sheet)
-    g_object_unref (update->sheet);
-  if (update->sample)
-    gst_sample_unref (update->sample);
-  g_free (update);
+  }
+  launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE
+                                        | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
+  /* one thread each: its own several only wait for each other on a picture this small */
+  g_subprocess_launcher_setenv (launcher, "OMP_THREAD_LIMIT", "1", TRUE);
+  process = g_subprocess_launcher_spawn (launcher, &error, "tesseract", "stdin", "stdout", "--psm", read->layout,
+                                         "-l", "eng", NULL);
+  if (!process || !g_subprocess_communicate (process, image, NULL, &text, NULL, &error)) {
+    g_task_return_error (task, g_steal_pointer (&error));
+    return;
+  }
+  g_task_return_pointer (task, g_strndup (g_bytes_get_data (text, NULL), g_bytes_get_size (text)), g_free);
 }
 
 static gboolean
-scan_update_idle (gpointer data)
+on_finish (gpointer data)
 {
-  ScanUpdate *update = data;
-  ScanState *state = update->sheet
-    ? g_object_get_data (update->sheet, "wallet-scan") : NULL;
+  GtkWidget *page = scan->page;
+  WalletScanDoneFunc done = scan->done;
 
-  if (state && state->picture && update->sample) {
-    GdkTexture *texture = texture_from_sample (update->sample);
-    if (texture) {
-      gtk_picture_set_paintable (GTK_PICTURE (state->picture),
-                                 GDK_PAINTABLE (texture));
-      g_object_unref (texture);
-    }
-    g_clear_pointer (&state->latest, gst_sample_unref);
-    state->latest = gst_sample_ref (update->sample);
-  }
+  scan->finish_timer = 0;
+  g_debug ("scan: done%s", scan->expiry ? "" : ", without an expiry");
+  scan->done = NULL;            /* once: the other reader may still answer while the page goes */
+  done (scan->number, scan->expiry, scan->data);
+  leave (page);
   return G_SOURCE_REMOVE;
 }
 
-static GstFlowReturn
-on_new_sample (GstAppSink *sink, gpointer data)
+/* counts a value read; TRUE when it was read often enough to be believed */
+static gboolean
+count (const char *value)
 {
-  ScanState *state = data;
-  GstSample *sample = gst_app_sink_pull_sample (sink);
-  if (!sample)
-    return GST_FLOW_ERROR;
+  int n = value ? GPOINTER_TO_INT (g_hash_table_lookup (scan->reads, value)) + 1 : 0;
 
-  ScanUpdate *update = g_new0 (ScanUpdate, 1);
-  update->sheet = g_object_ref (G_OBJECT (state->sheet));
-  update->state = state;
-  update->sample = sample;
-  if (!g_idle_add_full (G_PRIORITY_DEFAULT_IDLE, scan_update_idle, update,
-                        scan_update_free))
-    scan_update_free (update);
-  return GST_FLOW_OK;
+  if (value)
+    g_hash_table_replace (scan->reads, g_strdup (value), GINT_TO_POINTER (n));
+  return n >= READS_TO_TRUST;
 }
 
 static void
-scan_state_free (gpointer data)
+on_read (GObject *source, GAsyncResult *result, gpointer data)
 {
-  ScanState *state = data;
-  if (!state)
+  Read *read = g_task_get_task_data (G_TASK (result));
+  g_autoptr (GError) error = NULL;
+  g_autofree char *text = g_task_propagate_pointer (G_TASK (result), &error);
+  g_autoptr (GDateTime) now = g_date_time_new_now_local ();
+  g_autofree char *pan = text ? wallet_scan_find_pan (text) : NULL;
+  g_autofree char *exp = text && read->reader == EVEN ? wallet_scan_find_expiry (text, g_date_time_get_year (now)) : NULL;
+
+  if (!scan || read->serial != scan_serial || !scan->done)
     return;
-  if (state->pipeline) {
-    gst_element_set_state (state->pipeline, GST_STATE_NULL);
-    gst_object_unref (state->pipeline);
-    state->pipeline = NULL;
+  /* what was found, never what it says */
+  g_debug ("scan: reader %d: frame after %d ms, read in %d ms:%s%s", read->reader,
+           (int) ((read->came - read->asked) / 1000), (int) ((g_get_monotonic_time () - read->came) / 1000),
+           pan ? " number" : "", exp ? " expiry" : "");
+  scan->reading[read->reader] = FALSE;
+  if (!text) {
+    g_warning ("scan: %s", error->message);
+    say ("The card cannot be read on this phone. Enter its details by hand.", FALSE);
+    return;
   }
-  g_clear_pointer (&state->appsink, gst_object_unref);
-  g_clear_pointer (&state->latest, gst_sample_unref);
-  g_free (state);
+  if (!scan->number && count (pan)) {
+    scan->number = g_strdup (pan);
+    g_clear_handle_id (&scan->help_timer, g_source_remove);
+    gtk_widget_add_css_class (scan->guide, "found");
+    say ("Number read. Looking for the expiry…", FALSE);
+    scan->finish_timer = g_timeout_add_seconds (EXPIRY_WAIT_S, on_finish, NULL);
+  }
+  if (!scan->expiry && count (exp))
+    scan->expiry = g_strdup (exp);
+  if (scan->number && scan->expiry) {
+    if (scan->finish_timer)
+      g_source_remove (scan->finish_timer);
+    on_finish (NULL);
+    return;
+  }
+  read_next (read->reader);
 }
 
+/* where the guide is on the whole picture, 0 to 1, with a little around it: a card is not held exactly */
 static gboolean
-scan_start (ScanState *state)
+find_card (graphene_rect_t *card)
 {
-  GError *error = NULL;
-  const char *launch =
-    "libcamerasrc name=src ! capsfilter caps=\"video/x-raw,width=1280,height=720\" ! "
-    "videoconvertscale ! video/x-raw,format=RGBA ! "
-    "appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false";
+  graphene_rect_t guide;
+  int fw, fh;
+  double w = gtk_widget_get_width (scan->view), h = gtk_widget_get_height (scan->view);
 
-  state->pipeline = gst_parse_launch (launch, &error);
-  if (!state->pipeline) {
-    scan_set_error (state, error ? error->message : "Cannot start camera");
-    g_clear_error (&error);
+  cam_pipeline_get_size (camera.pipeline, &fw, &fh);
+  if (!fw || !fh || w <= 0 || h <= 0 || !gtk_widget_compute_bounds (scan->guide, scan->view, &guide))
     return FALSE;
+  if (scan->camera->orientation % 180) {
+    int t = fw;
+    fw = fh;
+    fh = t;
   }
-
-  state->appsink = GST_APP_SINK (gst_bin_get_by_name (GST_BIN (state->pipeline), "sink"));
-  if (!state->appsink) {
-    scan_set_error (state, "Camera pipeline has no appsink");
-    return FALSE;
-  }
-  g_signal_connect (state->appsink, "new-sample", G_CALLBACK (on_new_sample), state);
-
-  GstStateChangeReturn ret = gst_element_set_state (state->pipeline, GST_STATE_PLAYING);
-  if (ret == GST_STATE_CHANGE_FAILURE) {
-    scan_set_error (state, "Could not start the camera stream");
-    return FALSE;
-  }
-  ret = gst_element_get_state (state->pipeline, NULL, NULL, 2 * GST_SECOND);
-  if (ret == GST_STATE_CHANGE_FAILURE) {
-    scan_set_error (state, "The camera did not start");
-    return FALSE;
-  }
+  graphene_rect_inset (&guide, -guide.size.width * .03f, -guide.size.height * .03f);
+  /* the picture covers the view: its longer side stands out on both ends */
+  double scale = MAX (w / fw, h / fh);
+  graphene_rect_init (card, .5 + (guide.origin.x - w / 2) / (fw * scale), .5 + (guide.origin.y - h / 2) / (fh * scale),
+                      guide.size.width / (fw * scale), guide.size.height / (fh * scale));
   return TRUE;
 }
 
 static void
-on_cancel (GtkWidget *button, gpointer data)
+on_frame (GstSample *frame, gpointer data)
 {
-  ScanState *state = data;
-  vibeos_sheet_close (VIBEOS_SHEET (state->sheet));
+  Read *read = data;
+
+  read->frame = frame;
+  if (!scan || read->serial != scan_serial) {
+    read_free (read);
+    return;
+  }
+  if (!frame || !scan->camera || !find_card (&read->card)) {
+    scan->reading[read->reader] = FALSE;        /* the stream stopped: the next "streaming" starts it again */
+    read_free (read);
+    return;
+  }
+  read->orientation = scan->camera->orientation;
+  read->came = g_get_monotonic_time ();
+
+  g_autoptr (GTask) task = g_task_new (NULL, NULL, on_read, NULL);
+  g_task_set_task_data (task, read, read_free);
+  g_task_run_in_thread (task, read_card);
 }
 
 static void
-on_capture (GtkWidget *button, gpointer data)
+read_next (int reader)
 {
-  ScanState *state = data;
-  scan_clear_error (state);
+  Read *read;
 
-  if (!state->latest) {
-    scan_set_error (state, "No camera frame yet; wait for the preview and try again.");
+  if (scan->reading[reader])
     return;
-  }
+  scan->reading[reader] = TRUE;
+  read = g_new0 (Read, 1);
+  read->serial = scan_serial;
+  read->reader = reader;
+  /* one block of lines, or whatever text there is, wherever it stands: each finds dates that the other misses */
+  read->layout = reader == EVEN && scan->asked++ % 2 == 0 ? "11" : "6";
+  read->asked = g_get_monotonic_time ();
+  cam_pipeline_grab (camera.pipeline, on_frame, read);
+}
 
-  GstSample *sample = gst_sample_ref (state->latest);
-  char *path = g_strdup_printf ("/tmp/vibeos-wallet-scan-%u.png", g_random_int ());
-  GError *error = NULL;
+/* ---- the camera ---- */
 
-  if (!scan_save_png (sample, path, &error)) {
-    scan_set_error (state, error ? error->message : "Could not save camera frame");
-    g_clear_error (&error);
-    gst_sample_unref (sample);
-    g_free (path);
-    return;
-  }
-  gst_sample_unref (sample);
-
-  char *pan = NULL;
-  char *exp = NULL;
-  char *ocr_error = NULL;
-  gboolean ok = run_ocr (path, &pan, &exp, &ocr_error);
-  g_unlink (path);
-  g_free (path);
-
-  if (!ok) {
-    scan_set_error (state, ocr_error ? ocr_error : "Could not read the card");
-    g_free (ocr_error);
-    g_free (pan);
-    g_free (exp);
-    return;
-  }
-  g_free (ocr_error);
-
-  if (state->done)
-    state->done (pan, exp, state->data);
-
-  g_free (pan);
-  g_free (exp);
-  vibeos_sheet_close (VIBEOS_SHEET (state->sheet));
+static gboolean
+on_help (gpointer data)
+{
+  scan->help_timer = 0;
+  say ("Hold the card flat and closer, so that it fills the frame, in good light and without a reflection.", FALSE);
+  return G_SOURCE_REMOVE;
 }
 
 static void
-open_scan_sheet (ScanState *state)
+on_streaming (CamPipeline *pipeline, gpointer data)
 {
-  GtkWidget *content = gtk_box_new (GTK_ORIENTATION_VERTICAL, 10);
+  if (!scan || !scan->camera)
+    return;
+  cam_viewfinder_set_paintable (CAM_VIEWFINDER (scan->view), cam_pipeline_get_paintable (pipeline));
+  if (!scan->number) {
+    say ("Hold the card inside the frame. Its number and expiry are read by themselves.", FALSE);
+    if (!scan->help_timer)
+      scan->help_timer = g_timeout_add_seconds (HELP_AFTER_S, on_help, NULL);
+  }
+  for (int i = 0; i < N_READERS; i++)
+    read_next (i);
+}
 
-  state->error = gtk_label_new ("");
-  gtk_label_set_xalign (GTK_LABEL (state->error), 0);
-  gtk_label_set_wrap (GTK_LABEL (state->error), TRUE);
-  gtk_widget_add_css_class (state->error, "vibeos-label-medium");
-  gtk_widget_set_visible (state->error, FALSE);
-  gtk_box_append (GTK_BOX (content), state->error);
+static void
+on_error (CamPipeline *pipeline, int error, const char *detail, gpointer data)
+{
+  g_message ("scan: camera error %d: %s", error, detail ? detail : "");
+  if (!scan || error == CAM_PIPELINE_ERROR_RECOVERABLE)
+    return;
+  g_clear_handle_id (&scan->help_timer, g_source_remove);
+  say (error == CAM_PIPELINE_ERROR_BUSY ? "The camera is in use by another app. Close it, then try again."
+                                        : "The camera did not start.", TRUE);
+}
 
-  state->picture = gtk_picture_new ();
-  gtk_picture_set_content_fit (GTK_PICTURE (state->picture), GTK_CONTENT_FIT_CONTAIN);
-  gtk_picture_set_can_shrink (GTK_PICTURE (state->picture), TRUE);
-  gtk_widget_set_vexpand (state->picture, TRUE);
-  gtk_widget_add_css_class (state->picture, "vibeos-picture");
-  gtk_box_append (GTK_BOX (content), state->picture);
+static void
+on_started (GPtrArray *cameras, CamPipeline *pipeline, GError *error, gpointer data)
+{
+  camera.starting = FALSE;
+  g_clear_pointer (&camera.cameras, g_ptr_array_unref);
+  camera.cameras = cameras;
+  camera.pipeline = pipeline;
+  g_free (camera.error);
+  camera.error = error ? g_strdup (error->message) : NULL;
+  g_clear_error (&error);
+  if (camera.error)
+    g_warning ("scan: %s", camera.error);
+  if (pipeline) {
+    g_signal_connect (pipeline, "streaming", G_CALLBACK (on_streaming), NULL);
+    g_signal_connect (pipeline, "error", G_CALLBACK (on_error), NULL);
+  }
+  if (!scan)
+    return;
+  if (!cameras->len)
+    say ("No camera found.", TRUE);
+  else
+    sync_camera ();
+}
 
-  state->status = gtk_label_new ("Align the card number and expiry, then tap Capture card.");
-  gtk_label_set_xalign (GTK_LABEL (state->status), 0);
-  gtk_label_set_wrap (GTK_LABEL (state->status), TRUE);
-  gtk_widget_add_css_class (state->status, "vibeos-label-medium");
-  gtk_box_append (GTK_BOX (content), state->status);
+/* Settings' Camera switch: libcamera is opened past PipeWire here, as in the Camera app, so it is kept to by hand */
+static gboolean
+camera_off (void)
+{
+  return scan->privacy && g_settings_get_boolean (scan->privacy, "disable-camera");
+}
 
-  GtkWidget *buttons = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 8);
-  GtkWidget *cancel = vibeos_text_button_new ("Cancel");
-  GtkWidget *capture = vibeos_text_button_new ("Capture card");
-  g_signal_connect (cancel, "clicked", G_CALLBACK (on_cancel), state);
-  g_signal_connect (capture, "clicked", G_CALLBACK (on_capture), state);
-  gtk_box_append (GTK_BOX (buttons), cancel);
-  gtk_box_append (GTK_BOX (buttons), capture);
-  gtk_box_append (GTK_BOX (content), buttons);
+/* the camera runs while the page can be seen and Settings lets it */
+static void
+sync_camera (void)
+{
+  CamCamera *back;
+  int width, height;
 
-  vibeos_sheet_set_full_height (state->sheet, TRUE);
-  vibeos_sheet_set_content (state->sheet, content);
+  if (!scan->window || gtk_window_is_suspended (scan->window) || camera_off ()) {
+    if (scan->window && camera_off ())
+      say ("Camera access is off. Turn it on in Settings, Security and privacy.", FALSE);
+    g_clear_handle_id (&scan->help_timer, g_source_remove);
+    scan->camera = NULL;
+    if (camera.pipeline)
+      cam_pipeline_stop (camera.pipeline);
+    return;
+  }
+  if (scan->camera)
+    return;
+  say ("Starting the camera…", FALSE);
+  if (camera.starting)
+    return;
+  if (!camera.pipeline) {
+    /* a run that listed a camera is the last one (cam-startup.h) */
+    if (camera.cameras && camera.cameras->len) {
+      say ("The camera did not start.", FALSE);
+      return;
+    }
+    camera.starting = TRUE;
+    cam_startup_run (on_started, NULL);
+    return;
+  }
+
+  back = cam_devices_main_for (camera.cameras, CAM_FACING_BACK);
+  if (!back)
+    back = camera.cameras->pdata[0];
+  if (!cam_camera_pick_size (back, 4, 3, PIXELS, &width, &height)
+      && !cam_camera_pick_size (back, 16, 9, PIXELS, &width, &height)) {
+    width = 1280;
+    height = 720;
+  }
+  scan->camera = back;
+  cam_viewfinder_set_geometry (CAM_VIEWFINDER (scan->view), back->orientation, back->facing == CAM_FACING_FRONT, TRUE,
+                               width, height);
+  cam_pipeline_start (camera.pipeline, back->id, width, height);
+}
+
+static void
+on_retry (GtkWidget *button, gpointer data)
+{
+  if (camera.pipeline)
+    cam_pipeline_stop (camera.pipeline);
+  scan->camera = NULL;
+  sync_camera ();
+}
+
+/* ---- the page ---- */
+
+static void
+on_change (gpointer object, GParamSpec *pspec, gpointer data)
+{
+  if (scan)
+    sync_camera ();
+}
+
+static void
+on_privacy (GSettings *settings, const char *key, gpointer data)
+{
+  if (scan)
+    sync_camera ();
+}
+
+static void
+on_map (GtkWidget *page, gpointer data)
+{
+  scan->window = GTK_WINDOW (gtk_widget_get_root (page));
+  g_signal_connect (scan->window, "notify::suspended", G_CALLBACK (on_change), NULL);
+  sync_camera ();
+}
+
+static void
+on_unmap (GtkWidget *page, gpointer data)
+{
+  if (!scan || scan->page != page || !scan->window)
+    return;
+  g_signal_handlers_disconnect_by_func (scan->window, on_change, NULL);
+  scan->window = NULL;
+  sync_camera ();
+}
+
+static void
+on_back (gpointer bar, GtkWidget *page)
+{
+  leave (page);
+}
+
+static void
+scan_free (gpointer data)
+{
+  Scan *self = data;
+
+  if (scan == self)
+    scan = NULL;
+  g_clear_handle_id (&self->help_timer, g_source_remove);
+  g_clear_handle_id (&self->finish_timer, g_source_remove);
+  g_clear_object (&self->privacy);
+  g_hash_table_unref (self->reads);
+  g_free (self->number);
+  g_free (self->expiry);
+  g_free (self);
+}
+
+static GSettings *
+privacy_settings (void)
+{
+  GSettingsSchemaSource *source = g_settings_schema_source_get_default ();
+  g_autoptr (GSettingsSchema) schema = source ? g_settings_schema_source_lookup (source, "org.gnome.desktop.privacy",
+                                                                                 TRUE) : NULL;
+
+  return schema && g_settings_schema_has_key (schema, "disable-camera") ? g_settings_new_full (schema, NULL, NULL)
+                                                                         : NULL;
+}
+
+GtkWidget *
+wallet_scan_page_new (WalletScanDoneFunc done, gpointer data)
+{
+  static GtkCssProvider *css;
+  GtkWidget *box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0), *overlay = gtk_overlay_new (), *frame;
+
+  if (!css)
+    css = vibeos_css_load_string (
+      ".wallet-scan { border-radius: 28px; background: black; }"
+      /* the guide's shadow, larger than any view, dims what is outside the card */
+      ".wallet-scan-guide { border: 2px solid white; border-radius: 14px; box-shadow: 0 0 0 3000px rgba(0,0,0,.45);"
+      "  transition: border-color 200ms; }"
+      ".wallet-scan-guide.found { border-color: @vibeos_primary; }", GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+
+  scan = g_new0 (Scan, 1);
+  scan_serial++;
+  scan->done = done;
+  scan->data = data;
+  scan->reads = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+
+  scan->view = cam_viewfinder_new (NULL);
+  gtk_overlay_set_child (GTK_OVERLAY (overlay), scan->view);
+  scan->guide = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+  gtk_widget_add_css_class (scan->guide, "wallet-scan-guide");
+  frame = gtk_aspect_frame_new (.5, .5, CARD_ASPECT, FALSE);
+  gtk_aspect_frame_set_child (GTK_ASPECT_FRAME (frame), scan->guide);
+  gtk_widget_set_margin_start (frame, 12);
+  gtk_widget_set_margin_end (frame, 12);
+  gtk_widget_set_can_target (frame, FALSE);
+  gtk_overlay_add_overlay (GTK_OVERLAY (overlay), frame);
+  gtk_widget_add_css_class (overlay, "wallet-scan");
+  gtk_widget_set_overflow (overlay, GTK_OVERFLOW_HIDDEN);
+  gtk_widget_set_vexpand (overlay, TRUE);
+  gtk_widget_set_margin_start (overlay, 16);
+  gtk_widget_set_margin_end (overlay, 16);
+  gtk_accessible_update_property (GTK_ACCESSIBLE (overlay), GTK_ACCESSIBLE_PROPERTY_LABEL, "Camera", -1);
+  gtk_box_append (GTK_BOX (box), overlay);
+
+  scan->hint = vibeos_settings_note (box, "");
+  gtk_accessible_update_property (GTK_ACCESSIBLE (scan->hint), GTK_ACCESSIBLE_PROPERTY_LABEL, "Scan card", -1);
+  scan->retry = gtk_button_new_with_label ("Try again");
+  gtk_widget_add_css_class (scan->retry, "vibeos-tonal-button");
+  gtk_widget_set_halign (scan->retry, GTK_ALIGN_END);
+  gtk_widget_set_margin_end (scan->retry, 16);
+  gtk_widget_set_margin_bottom (scan->retry, 24);
+  gtk_widget_set_visible (scan->retry, FALSE);
+  g_signal_connect (scan->retry, "clicked", G_CALLBACK (on_retry), NULL);
+  gtk_box_append (GTK_BOX (box), scan->retry);
+
+  scan->page = vibeos_settings_page_new_fixed ("Scan card", box);
+  g_object_set_data_full (G_OBJECT (scan->page), "wallet-scan", scan, scan_free);
+  g_signal_connect (vibeos_settings_page_get_bar (scan->page), "back", G_CALLBACK (on_back), scan->page);
+  g_signal_connect (scan->page, "map", G_CALLBACK (on_map), NULL);
+  g_signal_connect (scan->page, "unmap", G_CALLBACK (on_unmap), NULL);
+  scan->privacy = privacy_settings ();
+  if (scan->privacy)
+    g_signal_connect_object (scan->privacy, "changed::disable-camera", G_CALLBACK (on_privacy), scan->page, 0);
+  return scan->page;
 }
 
 void
-wallet_scan_present (GtkWidget *parent, WalletScanDoneFunc done, gpointer data)
+wallet_scan_shutdown (void)
 {
-  ScanState *state = g_new0 (ScanState, 1);
-  state->sheet = VIBEOS_SHEET (vibeos_sheet_new ("Scan card"));
-  state->done = done;
-  state->data = data;
-  g_object_set_data_full (G_OBJECT (state->sheet), "wallet-scan", state,
-                          scan_state_free);
-
-  open_scan_sheet (state);
-  vibeos_sheet_present (state->sheet, parent);
-  scan_start (state);
+  if (camera.pipeline)
+    cam_pipeline_stop (camera.pipeline);
+  if (!cam_shutdown_wait (CAM_MS_CLOSE_WAIT))
+    g_warning ("scan: the camera is still closing, ending all the same");
 }
