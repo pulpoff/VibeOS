@@ -1348,6 +1348,47 @@ class FooterButton extends St.Button {
 
 // --- header
 
+// A header's child moved, faded, shown or hidden only when that changes (what it was last given is kept on it,
+// _kept): the second pull lays the header out in every frame, much of it as it already is, and each of these is a call
+// into Clutter. Only the header sets these on its children; ShadeHeader._forget() starts them over.
+function kept(actor) {
+    return (actor._kept ??= {});
+}
+
+function moveTo(actor, x, y) {
+    const k = kept(actor);
+    if (k.x === x && k.y === y)
+        return;
+    k.x = x;
+    k.y = y;
+    actor.set_position(x, y);
+}
+
+function fadeTo(actor, opacity) {
+    const k = kept(actor);
+    if (k.opacity === opacity)
+        return;
+    k.opacity = opacity;
+    actor.opacity = opacity;
+}
+
+function translateTo(actor, x, y) {
+    const k = kept(actor);
+    if (k.tx === x && k.ty === y)
+        return;
+    k.tx = x;
+    k.ty = y;
+    actor.set_translation(x, y, 0);
+}
+
+function showIf(actor, on) {
+    const k = kept(actor);
+    if (k.visible === on)
+        return;
+    k.visible = on;
+    actor.visible = on;
+}
+
 const ShadeHeader = GObject.registerClass(
 class ShadeHeader extends St.Widget {
     constructor(state) {
@@ -1379,9 +1420,35 @@ class ShadeHeader extends St.Widget {
         this._wallClock = new GnomeDesktop.WallClock({time_only: true});
         this._wallClock.connectObject('notify::clock', () => this._syncTime(), this);
         state.connectObject('changed', () => this._syncCarrier(), this);
+        // the date's baseline, logical px, read again once its text or its scale changes
+        this._dateBaselineNow = null;
+        this._date.connect('resource-scale-changed', () => {
+            this._dateBaselineNow = null;
+        });
         this._q = 0;
         this._syncTime();
         this._syncCarrier();
+    }
+
+    get _dateBaseline() {
+        return (this._dateBaselineNow ??=
+            this._date.get_layout().get_baseline() / 1024 / this._date.get_resource_scale());
+    }
+
+    // what moveTo, fadeTo and showIf keep, forgotten: the layout given anew (a new layout, the bar's line, a text)
+    _forget() {
+        for (const child of [this._clock, this._bigClock, this._date, this._icons, this._carrier, this._weather,
+            this._weatherIcon])
+            delete child._kept;
+        this._iconsPlaced = false;
+    }
+
+    // the icons' canvas on the header's top (the bar puts it at its x: SystemIcons.setEnd)
+    _placeIcons() {
+        if (this._iconsPlaced)
+            return;
+        this._iconsPlaced = true;
+        this._icons.set_position(this._icons.x, 0);
     }
 
     _syncTime() {
@@ -1393,9 +1460,11 @@ class ShadeHeader extends St.Widget {
             this._bigClock.text = time;
         }
         this._date.text = formatDate(now, DATE_SHORT);
+        this._dateBaselineNow = null;
         this._clockInk = inkBox(this._clock);
         this._bigInk = inkBox(this._bigClock);
         this._dateInk = inkBox(this._date);
+        this._forget();
         this.setProgress(this._q);
     }
 
@@ -1405,6 +1474,7 @@ class ShadeHeader extends St.Widget {
         if (this._carrier.text !== text) {
             this._carrier.text = text;
             this._carrierInk = inkBox(this._carrier);
+            this._forget();
             this.setProgress(this._q);
         }
     }
@@ -1417,6 +1487,7 @@ class ShadeHeader extends St.Widget {
         this.set_size(px(header.width), px(TABLET_HEADER_H));
         this.opacity = 255;
         this._icons.set_translation(0, 0, 0);
+        this._forget();
         this.setProgress(this._q);
     }
 
@@ -1427,6 +1498,7 @@ class ShadeHeader extends St.Widget {
         this._phoneHeader = header;
         this._tabletHeader = null;
         this.set_size(px(header.width), px(PHONE_HEADER_H));
+        this._forget();
         this.setProgress(this._q);
     }
 
@@ -1446,34 +1518,35 @@ class ShadeHeader extends St.Widget {
             this._icons.setEnd(line.systemEnd);
         this._icons.setStart(line.systemStart ?? -Infinity);
         this._icons.setCenterY(line.centerY);
+        this._dateBaselineNow = null;
+        this._forget();
         this.setProgress(this._q);
     }
 
     // the date fades in and out with the shade's content; the clock and the icons are there all the while
     setDateAlpha(alpha) {
-        this._date.opacity = Math.round(255 * alpha);
+        fadeTo(this._date, Math.round(255 * alpha));
     }
 
     _layoutTablet() {
         const line = this._barLine;
-        this._bigClock.visible = false;
-        this._carrier.visible = false;
-        this._clock.visible = !!line;
-        this._icons.visible = !!line;
-        this._date.visible = !!line;
+        showIf(this._bigClock, false);
+        showIf(this._carrier, false);
+        showIf(this._clock, !!line);
+        showIf(this._icons, !!line);
+        showIf(this._date, !!line);
         if (!line)
             return;
         // the clock's ink where the status bar's is
         const ink = this._clockInk;
         const top = px(line.clockInkTop);
-        this._clock.set_position(px(line.clockInkX) - ink.x, top - ink.y);
+        moveTo(this._clock, px(line.clockInkX) - ink.x, top - ink.y);
         // the date on the clock's baseline, past its end
         const baseline = top + ink.height;
-        const dateBaseline = this._date.get_layout().get_baseline() / 1024 / this._date.get_resource_scale();
-        this._date.set_position(px(line.clockInkX + TABLET_DATE_GAP) + ink.width - this._dateInk.x,
-            baseline - dateBaseline);
-        this._icons.set_position(this._icons.x, 0);
-        this._icons.opacity = 255;
+        moveTo(this._date, px(line.clockInkX + TABLET_DATE_GAP) + ink.width - this._dateInk.x,
+            baseline - this._dateBaseline);
+        this._placeIcons();
+        fadeTo(this._icons, 255);
     }
 
     // A phone's over the QS expansion q: the big clock grows out of the bar's clock's digits and moves to its place;
@@ -1522,26 +1595,28 @@ class ShadeHeader extends St.Widget {
     _layoutMiui() {
         const line = this._barLine, header = this._phoneHeader;
         for (const child of [this._date, this._icons, this._carrier])
-            child.visible = !!line;
-        this._clock.visible = this._bigClock.visible = false;
+            showIf(child, !!line);
+        showIf(this._clock, false);
+        showIf(this._bigClock, false);
         if (!line)
             return;
         const alpha = Math.round(255 * clamp(this._miuiAlpha));
         this._layoutWeather(header, alpha);
-        this._date.set_position(px(header.dateX) - this._dateInk.x, px(header.dateInkTop) - this._dateInk.y);
-        this._date.opacity = alpha;
-        this._icons.set_position(this._icons.x, 0);
-        this._icons.set_translation(px(header.iconsEnd - line.systemEnd), px(header.iconsCY - line.centerY), 0);
-        this._icons.opacity = alpha;
+        moveTo(this._date, px(header.dateX) - this._dateInk.x, px(header.dateInkTop) - this._dateInk.y);
+        fadeTo(this._date, alpha);
+        this._placeIcons();
+        translateTo(this._icons, px(header.iconsEnd - line.systemEnd), px(header.iconsCY - line.centerY));
+        fadeTo(this._icons, alpha);
         const ink = this._carrierInk ??= inkBox(this._carrier);
-        this._carrier.set_position(px(header.carrierEnd) - ink.x - ink.width, px(header.carrierInkTop) - ink.y);
-        this._carrier.opacity = alpha;
+        moveTo(this._carrier, px(header.carrierEnd) - ink.x - ink.width, px(header.carrierInkTop) - ink.y);
+        fadeTo(this._carrier, alpha);
     }
 
     // "Berlin", the sky's icon, the temperature: at the left, on the line of the carrier at the right
     _layoutWeather(header, alpha) {
         const on = this._weatherOn && alpha > 0;
-        this._weather.visible = this._weatherIcon.visible = on;
+        showIf(this._weather, on);
+        showIf(this._weatherIcon, on);
         if (!on)
             return;
         const ink = inkBox(this._weather);
@@ -1560,16 +1635,16 @@ class ShadeHeader extends St.Widget {
             return;
         }
         const line = this._barLine, header = this._phoneHeader;
-        for (const child of [this._clock, this._bigClock, this._date, this._icons, this._carrier])
-            child.visible = !!line;
+        for (const child of [this._date, this._icons, this._carrier])
+            showIf(child, !!line);
+        showIf(this._clock, !!line && q <= 0);
+        showIf(this._bigClock, !!line && q > 0);
         if (!line)
             return;
         const small = this._clockInk;
         const clockX = px(line.clockInkX), clockY = px(line.clockInkTop);
-        this._clock.visible = q <= 0;
-        this._bigClock.visible = q > 0;
         if (q <= 0) {
-            this._clock.set_position(clockX - small.x, clockY - small.y);
+            moveTo(this._clock, clockX - small.x, clockY - small.y);
         } else {
             const big = this._bigInk;
             const k = lerp(small.height / big.height, 1, q);
@@ -1590,19 +1665,19 @@ class ShadeHeader extends St.Widget {
         };
         // the date's ink: on the clock's baseline past its digits, then under the big clock
         const dateInk = this._dateInk;
-        const dateBaseline = this._date.get_layout().get_baseline() / 1024 / this._date.get_resource_scale();
-        const date = keyed(clockX + small.width + px(header.dateGap), clockY + small.height - dateBaseline + dateInk.y,
-            px(header.dateX) + dateInk.x, px(header.dateInkTop));
-        this._date.set_position(date.x - dateInk.x, date.y - dateInk.y);
-        this._date.opacity = Math.round(255 * date.alpha);
+        const date = keyed(clockX + small.width + px(header.dateGap),
+            clockY + small.height - this._dateBaseline + dateInk.y, px(header.dateX) + dateInk.x,
+            px(header.dateInkTop));
+        moveTo(this._date, date.x - dateInk.x, date.y - dateInk.y);
+        fadeTo(this._date, Math.round(255 * date.alpha));
         const icons = keyed(0, 0, px(header.iconsEnd - line.systemEnd), px(header.iconsCY - line.centerY));
-        this._icons.set_position(this._icons.x, 0);
-        this._icons.set_translation(icons.x, icons.y, 0);
-        this._icons.opacity = Math.round(255 * icons.alpha);
+        this._placeIcons();
+        translateTo(this._icons, icons.x, icons.y);
+        fadeTo(this._icons, Math.round(255 * icons.alpha));
 
         const ink = this._carrierInk ??= inkBox(this._carrier);
-        this._carrier.set_position(px(header.carrierEnd) - ink.x - ink.width, px(header.carrierInkTop) - ink.y);
-        this._carrier.opacity = Math.round(255 * clamp((q - HEADER_FADE_IN) / (1 - HEADER_FADE_IN)));
+        moveTo(this._carrier, px(header.carrierEnd) - ink.x - ink.width, px(header.carrierInkTop) - ink.y);
+        fadeTo(this._carrier, Math.round(255 * clamp((q - HEADER_FADE_IN) / (1 - HEADER_FADE_IN))));
     }
 
     // q: the QS expansion
