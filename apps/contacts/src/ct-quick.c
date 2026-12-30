@@ -870,7 +870,7 @@ contact_card (Quick *quick)
           switch (kinds[k])
             {
             case CT_KIND_PHONE:
-              header = phone_number_format (item->value, country);
+              header = phone_number_shown (item->value, country);     /* in an isolate in a right-to-left UI */
               entry.uri = g_strconcat ("tel:", value, NULL);
               entry.alt_icon = "ct-message-symbolic";
               entry.alt_uri = g_strconcat ("sms:", value, NULL);
