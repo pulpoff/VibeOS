@@ -5236,13 +5236,14 @@ msgstr "De la red"
 msgid "Automatic time zone"
 msgstr "Zona horaria automática"
 
+#. Translators: where the time zone came from, after its name ("Asia/Jerusalem · From the mobile network")
 #: src/ns-system.c
-msgid "From the phone's location"
-msgstr "Según la ubicación del teléfono"
+msgid "From the mobile network"
+msgstr "De la red móvil"
 
 #: src/ns-system.c
-msgid "From the tablet's location"
-msgstr "Según la ubicación de la tablet"
+msgid "Set by hand"
+msgstr "Establecida manualmente"
 
 #. clock-format is read by the status bar and the lock screen (statusbar.js, keyguard.js) and by the apps.
 #. * No weekday, date or seconds switches (clock-show-*): the status bar shows the time alone.
@@ -5524,3 +5525,79 @@ msgstr "%s: más pequeño"
 #, c-format
 msgid "%s larger"
 msgstr "%s: más grande"
+
+#. TRANSLATORS: %s is a font's name; Font is the choice of the font on Wallpaper and style
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s is installed. Pick it under Font."
+msgstr "%s está instalada. Elígela en Fuente."
+
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s is already installed."
+msgstr "%s ya está instalada."
+
+#. TRANSLATORS: a font's name, then why it could not be written (the system's message)
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s could not be installed: %s"
+msgstr "No se pudo instalar %s: %s"
+
+#. TRANSLATORS: a font's name, then the downloaded file's name: a zip that is not the font VibeOS checked
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s was not installed: %s is not the zip VibeOS checked."
+msgstr "%s no se instaló: %s no es el zip que VibeOS comprobó."
+
+#: src/ns-fonts-extra-page.c
+msgid "No zip of these fonts is in Downloads yet. Get one from FontSpace first."
+msgstr "Aún no hay ningún zip de estas fuentes en Descargas. Descarga primero uno de FontSpace."
+
+#. TRANSLATORS: %s is a font's name
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s is removed."
+msgstr "%s se ha quitado."
+
+#: src/ns-fonts-extra-page.c
+msgid "Get from FontSpace"
+msgstr "Obtener de FontSpace"
+
+#. TRANSLATORS: %s is a font's designer (a person or a foundry, as they name themselves)
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "By %s"
+msgstr "De %s"
+
+#: src/ns-fonts-extra-page.c
+msgid "Free for personal, non-commercial use only"
+msgstr "Gratis solo para uso personal y no comercial"
+
+#: src/ns-fonts-extra-page.c
+msgid "Installed"
+msgstr "Instalada"
+
+#: src/ns-fonts-extra-page.c
+msgid "Not installed"
+msgstr "No instalada"
+
+#: src/ns-fonts-extra-page.c src/ns-pages.c
+msgid "Extra fonts"
+msgstr "Fuentes adicionales"
+
+#: src/ns-fonts-extra-page.c
+msgid "These fonts are free for personal, non-commercial use only: commercial use needs a licence from their designers. VibeOS may not pass them on, so get each one from its page on FontSpace in the Browser. Once its zip is in Downloads, Settings checks it and installs it."
+msgstr "Estas fuentes son gratis solo para uso personal y no comercial: el uso comercial necesita una licencia de sus diseñadores. VibeOS no puede distribuirlas, así que descarga cada una desde su página de FontSpace en el Navegador. Cuando su zip esté en Descargas, Ajustes lo comprueba y la instala."
+
+#: src/ns-fonts-extra-page.c
+msgid "Install downloaded font"
+msgstr "Instalar fuente descargada"
+
+#. TRANSLATORS: before a link to alefalefalef.co.il, a site whose free Hebrew fonts each user downloads there
+#: src/ns-fonts-extra-page.c
+msgid "More Hebrew fonts:"
+msgstr "Más fuentes hebreas:"
+
+#: src/ns-pages.c
+msgid "Decorative fonts from FontSpace"
+msgstr "Fuentes decorativas de FontSpace"

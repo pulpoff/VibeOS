@@ -14,18 +14,17 @@
     <file alias="icons/scalable/actions/dictate-radio-on-symbolic.svg">icons/dictate-radio-on-symbolic.svg</file>
     <file alias="icons/scalable/actions/dictate-radio-off-symbolic.svg">icons/dictate-radio-off-symbolic.svg</file>
     <file alias="icons/scalable/actions/dictate-speak-symbolic.svg">icons/dictate-speak-symbolic.svg</file>
-    <file alias="icons/scalable/actions/dictate-speak-off-symbolic.svg">icons/dictate-speak-off-symbolic.svg</file>
     <file alias="icons/scalable/actions/dictate-step-active-symbolic.svg">icons/dictate-step-active-symbolic.svg</file>
     <file alias="icons/scalable/actions/dictate-check-symbolic.svg">icons/dictate-check-symbolic.svg</file>
     <file alias="icons/scalable/actions/dictate-close-symbolic.svg">icons/dictate-close-symbolic.svg</file>
     <file alias="icons/scalable/actions/dictate-send-symbolic.svg">icons/dictate-send-symbolic.svg</file>
     <file alias="icons/scalable/actions/dictate-fullscreen-symbolic.svg">icons/dictate-fullscreen-symbolic.svg</file>
     <file alias="icons/scalable/actions/dictate-eye-symbolic.svg">icons/dictate-eye-symbolic.svg</file>
+    <file alias="icons/scalable/actions/vibe-warning-symbolic.svg">icons/vibe-warning-symbolic.svg</file>
     <file alias="icons/scalable/actions/vibe-band-working-symbolic.svg">icons/vibe-band-working-symbolic.svg</file>
     <file alias="icons/scalable/actions/vibe-band-keys-symbolic.svg">icons/vibe-band-keys-symbolic.svg</file>
     <file alias="icons/scalable/actions/vibe-band-call-symbolic.svg">icons/vibe-band-call-symbolic.svg</file>
     <file alias="icons/scalable/actions/vibe-band-message-symbolic.svg">icons/vibe-band-message-symbolic.svg</file>
-    <file alias="icons/scalable/actions/vibe-band-time-symbolic.svg">icons/vibe-band-time-symbolic.svg</file>
     <file alias="icons/scalable/actions/vibe-band-quiet-symbolic.svg">icons/vibe-band-quiet-symbolic.svg</file>
     <file alias="icons/scalable/actions/vibe-band-offline-symbolic.svg">icons/vibe-band-offline-symbolic.svg</file>
   </gresource>

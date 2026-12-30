@@ -1,5 +1,6 @@
 /* The launcher's text in the font picked in Settings (text.c), on a fontconfig of the test's own with the
- * repository's VibeOS Roboto and Droid Sans Mono (FONTCONFIG_FILE, written by meson), and a renderer of the test's:
+ * repository's VibeOS Roboto (Roboto Flex, then Roboto 3) and Droid Sans Mono (FONTCONFIG_FILE, written by meson),
+ * and a renderer of the test's:
  * the glyph atlas is a size and a count of what is written to it, and a draw a list of quads.
  *   - The system's family takes the font picked first, its letters from VibeOS Roboto where the font has none; other
  *     families keep theirs; the system's font again is the very font of before.

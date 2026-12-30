@@ -22,7 +22,8 @@
     <key name="font" type="s">
       <default>"system"</default>
       <summary>The font the system's text is set in</summary>
-      <description>"system": each program's own (the apps' VibeOS Roboto, the shell's Google Sans Flex). Otherwise
+      <description>"system": each program's own (the apps' VibeOS Roboto, which is Roboto Flex, the shell's Google
+        Sans Flex). Otherwise
         a font family's name, as Settings' Wallpaper and style offers the fonts installed that have the letters of
         the language in use: the shell and the VibeOS apps set their text in it at once, with their own font for any
         letter it lacks. Monospaced text keeps its font. GNOME's own apps follow org.gnome.desktop.interface

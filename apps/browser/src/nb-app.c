@@ -175,6 +175,45 @@ setup_memory (void)
   webkit_memory_pressure_settings_free (m);
 }
 
+/* WebKit keeps the pages a tab has left, for Back, and every site has a web process of its own: one tab that went
+ * through seven news sites held 1.3 GB in ten processes, 0.4 GB in four without them. They are let go when the browser
+ * is out of sight for a while (nb-switcher.c) and when a page has loaded with less than a quarter of the memory left.
+ * The pages in the tabs stay as they are; Back to a page let go loads it again. Only WebKit's memory cache: cookies,
+ * logins and the files kept on the disk are not touched. */
+static void
+release_pages (WebKitNetworkSession *s)
+{
+  if (s)
+    webkit_website_data_manager_clear (webkit_network_session_get_website_data_manager (s),
+                                       WEBKIT_WEBSITE_DATA_MEMORY_CACHE, 0, NULL, NULL, NULL);
+}
+
+void
+nb_app_release_pages (void)
+{
+  release_pages (nb->session);
+  release_pages (nb->incog_session);
+}
+
+/* a value of /proc/meminfo in kB, 0 without one */
+static guint64
+meminfo_kb (const char *text, const char *key)
+{
+  const char *line = strstr (text, key);
+  return line ? g_ascii_strtoull (line + strlen (key), NULL, 10) : 0;
+}
+
+void
+nb_app_check_memory (void)
+{
+  g_autofree char *text = NULL;
+  if (!g_file_get_contents ("/proc/meminfo", &text, NULL, NULL))
+    return;
+  guint64 available = meminfo_kb (text, "MemAvailable:");
+  if (available && available < meminfo_kb (text, "MemTotal:") / 4)
+    nb_app_release_pages ();
+}
+
 /* WebKit lays out and draws every page at its text DPI over 96: GTK's gtk-xft-dpi, which GTK has from the settings
  * portal (96 x Font size). With no portal GTK has none, and WebKit takes the screen's DPI from its size in mm instead,
  * for every view made after its first web process had the screen's properties (the first tab escaped it). The desk
@@ -192,6 +231,22 @@ pin_text_dpi (void)
   g_object_get (settings, "gtk-xft-dpi", &dpi, NULL);
   if (dpi <= 0)
     g_object_set (settings, "gtk-xft-dpi", 96 * 1024, NULL);
+}
+
+/* a page that asks which cameras and microphones there are gets its answer without the system's camera question
+ * (devices.js): in the page's own world and in every frame, as ads ask from theirs */
+static void
+devices_setup (void)
+{
+  g_autoptr (GBytes) bytes = g_resources_lookup_data ("/vibeos/Browser/devices.js", G_RESOURCE_LOOKUP_FLAGS_NONE,
+                                                      NULL);
+  if (!bytes)
+    return;
+  g_autofree char *script = g_strndup (g_bytes_get_data (bytes, NULL), g_bytes_get_size (bytes));
+  WebKitUserScript *s = webkit_user_script_new (script, WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
+                                                WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, NULL, NULL);
+  webkit_user_content_manager_add_script (nb->ucm, s);
+  webkit_user_script_unref (s);
 }
 
 static void
@@ -218,6 +273,7 @@ setup_engine (void)
   webkit_user_style_sheet_unref (sheet);
   nb_refresh_setup ();
   nb_select_setup ();
+  devices_setup ();
   g_autofree char *filters = g_build_filename (nb->data_dir, "filters", NULL);
   nb->filters = webkit_user_content_filter_store_new (filters);
   if (nb_store_adblock (nb->store))

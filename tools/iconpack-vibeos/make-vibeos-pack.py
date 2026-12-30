@@ -87,6 +87,7 @@ ICONS = {
     "getit":      ("fa/magnet",         "#C2185B",                           WHITE),      # no H2O: a deep pink
     "podcasts":   ("fa/podcast",        "#8E24AA",                           WHITE),      # our own: a deep purple
     "racer":      ("fa/flag-checkered", "#558B2F",                           WHITE),      # our own: a terrace's olive green
+    "load":       ("fa/chart-line",     "#263238",                           "#5EE89A"),  # our own: a monitor's green trace
 }
 
 # desktop id -> drawable (our apps by their own ids, GNOME's by theirs): gnome-free's map
@@ -112,6 +113,7 @@ MAP = {
     "vibeos.Getit.desktop": "getit",
     "vibeos.Podcasts.desktop": "podcasts", "org.gnome.Podcasts.desktop": "podcasts",
     "vibeos.Racer.desktop": "racer",
+    "vibeos.Load.desktop": "load",
     "vibeos.Terminal.desktop": "terminal",
     "vibeos.Car.desktop": "car",
     "org.gnome.Console.desktop": "terminal", "org.gnome.Ptyxis.desktop": "terminal",

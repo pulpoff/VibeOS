@@ -1,6 +1,6 @@
 /* The network against the test server: redirects (and whether a feed moved for good), conditional requests, errors,
  * the size limit, the ways real feeds failed (a redirect chain, gone, a server's trouble, a redirect to nowhere, a
- * firewall's User-Agent rules, gzip and deflate, a charset, a dropped connection, no answer), progress, pictures cached; downloads whole, resumed after a broken connection, restarted when the file
+ * firewall's User-Agent rules, gzip and deflate, a charset, a dropped connection, no answer), progress (pictures: test-covers); downloads whole, resumed after a broken connection, restarted when the file
  * changed, refused when a web page comes instead, cancelled, held back on a network that counts the data, and
  * deleted. Downloads broken off going on by themselves from their part (after a wait, or at once when the network
  * comes back), waiting for Wi-Fi rather than going on over mobile data, failing after too many breaks; and the phone
@@ -232,37 +232,6 @@ test_progress (void)
   g_assert_cmpint (g_array_index (seen, gint64, 1), ==, (gint64) size);
   /* at the end: all of it */
   g_assert_cmpint (g_array_index (seen, gint64, seen->len - 2), ==, (gint64) size);
-  got_clear (&got);
-}
-
-static void
-on_image (GObject *source, GAsyncResult *result, gpointer data)
-{
-  Got *got = data;
-
-  got->path = pod_net_cache_image_finish (result, &got->error);
-  got->done = TRUE;
-}
-
-static void
-test_images (void)
-{
-  g_autofree char *url = pod_test_server_url (server, "/cover.png");
-  Got got = { 0 };
-  g_autofree char *expected = pod_net_image_path (url);
-
-  pod_net_cache_image (url, NULL, on_image, &got);
-  g_assert_true (pod_test_wait (&got.done, 10));
-  g_assert_no_error (got.error);
-  g_assert_cmpstr (got.path, ==, expected);
-  g_assert_true (g_file_test (got.path, G_FILE_TEST_EXISTS));
-  g_assert_cmpuint (pod_test_server_hits (server, "/cover.png"), ==, 1);
-  got_clear (&got);
-  /* from the cache the second time */
-  pod_net_cache_image (url, NULL, on_image, &got);
-  g_assert_true (pod_test_wait (&got.done, 10));
-  g_assert_cmpstr (got.path, ==, expected);
-  g_assert_cmpuint (pod_test_server_hits (server, "/cover.png"), ==, 1);
   got_clear (&got);
 }
 
@@ -813,7 +782,6 @@ main (int argc, char **argv)
   g_test_add_func ("/net/errors", test_errors);
   g_test_add_func ("/net/failures", test_failures);
   g_test_add_func ("/net/progress", test_progress);
-  g_test_add_func ("/net/images", test_images);
   g_test_add_func ("/download/whole", test_download);
   g_test_add_func ("/download/resume", test_resume);
   g_test_add_func ("/download/resume-changed", test_resume_changed);

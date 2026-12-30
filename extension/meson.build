@@ -92,6 +92,14 @@ if gjs.found() and dbus_run_session.found()
     timeout: 120)
 endif
 
+# the JS heap collected in still moments only, GJS's own timer held off (gc.js), and no other source of the main context
+# looked at, on a stand-in stage with D-Bus calls under way (tests/collect-when-still.sh); needs gjs and a D-Bus
+# daemon. About 30 s of waits
+if gjs.found() and dbus_run_session.found()
+  test('collect-when-still', find_program('tests/collect-when-still.sh'), args: [meson.current_source_dir()],
+    timeout: 180)
+endif
+
 # units.js's device class kept across Display size steps made while the shell runs: a phone at 150 % (720 dp) stays a
 # phone, and its shade's layout a phone's, until the next start (tests/scale-class.sh); needs gjs
 if gjs.found()
@@ -189,7 +197,8 @@ if gjs.found()
 endif
 
 # the AOD's panel on fake DSI trees (the panel's clock or the shell's time, in low power mode) and vibeos.Shell
-# AodShowing on a bus of the test's own (tests/aod-showing.sh); needs gjs and a D-Bus daemon
+# AodShowing and Brightness (the shell's slider, announced as it moves, which Settings' slider follows) on a bus of the
+# test's own (tests/aod-showing.sh); needs gjs and a D-Bus daemon
 if gjs.found() and dbus_run_session.found()
   test('aod-showing', find_program('tests/aod-showing.sh'), args: [meson.current_source_dir()], timeout: 60)
 endif
@@ -273,6 +282,12 @@ endif
 if gjs.found()
   test('tile-order', find_program('tests/tile-order.sh'), args: [meson.current_source_dir()], timeout: 60)
 endif
+# the switches that take a while (Wi-Fi, Bluetooth, Airplane mode, mobile data...): a tap shown at once, the
+# backend's states on the way coalesced, the last tap winning, a rollback on a refusal or a timeout, and nothing asked
+# of a backend for its own signals, against stand-ins on a clock of the test's own (tests/tile-switch.sh); needs gjs
+if gjs.found()
+  test('tile-switch', find_program('tests/tile-switch.sh'), args: [meson.current_source_dir()], timeout: 60)
+endif
 # what an NFC tag opens, and what it never does (tests/nfc-records.sh); needs gjs
 if gjs.found()
   test('nfc-records', find_program('tests/nfc-records.sh'), args: [meson.current_source_dir()], timeout: 60)
@@ -281,6 +296,11 @@ endif
 # the shell's components kept to the session mode, the keyring's dialog off under the lock (tests/componentsync.sh)
 if gjs.found()
   test('componentsync', find_program('tests/componentsync.sh'), args: [meson.current_source_dir()], timeout: 60)
+endif
+
+# the date menu's calendar built when it is shown, not at every lock and unlock (tests/lazy-calendar.sh)
+if gjs.found()
+  test('lazy-calendar', find_program('tests/lazy-calendar.sh'), args: [meson.current_source_dir()], timeout: 60)
 endif
 
 # the brightness kept through a start, a monitor change (a scale, a turn) and an idle dim, no level saved, never a
@@ -306,6 +326,12 @@ if gjs.found() and gresource.found() and glib_compile_schemas.found() and dbus_r
   # (tests/brightness-start.js). About 100 s of real eases and waits, 280 s under emulation
   test('brightness-start', find_program('tests/brightness-auto.sh'),
     args: [meson.current_source_dir(), 'brightness-start.js'], timeout: 420)
+  # no light sensor (the Galaxy S22 until its sensor hub is up, 12-27): auto follows nothing, claims nothing and hands
+  # the shell's own auto brightness nothing, gsd-power's target from a light before or not, so the slider sets the
+  # backlight; a light that comes keeps the level at its first reading that holds, one that goes during an ease stops
+  # it (tests/brightness-nolight.js). About 15 s
+  test('brightness-nolight', find_program('tests/brightness-auto.sh'),
+    args: [meson.current_source_dir(), 'brightness-nolight.js'], timeout: 120)
 endif
 
 # the owner's secret (Swipe as root has it in /etc/group, how it is asked for, the count of wrong attempts kept), and the
@@ -347,6 +373,16 @@ endif
 # needs gjs (and GdkPixbuf's typelib, else skipped)
 if gjs.found()
   test('end-cover', find_program('tests/end-cover.sh'), args: [meson.current_source_dir()], timeout: 60)
+endif
+
+# the power menu's items and what they ask of logind, on stand-ins (tests/power-menu.sh): Restart to recovery with its
+# device file only, never over the lock screen, its question before anything is asked, Cancel asking nothing, Restart
+# the recovery's reboot parameter and the restart under the end cover; and what the device files say
+# (tests/power-restarts.sh: /etc/vibeos/android and /etc/vibeos/recovery, and build-device.sh's for each device where
+# the tree has it); needs gjs
+if gjs.found()
+  test('power-menu', find_program('tests/power-menu.sh'), args: [meson.current_source_dir()], timeout: 60)
+  test('power-restarts', find_program('tests/power-restarts.sh'), args: [meson.current_source_dir()], timeout: 60)
 endif
 
 # every name a module uses is declared or imported (tests/undefined-names.sh); needs TypeScript's checker

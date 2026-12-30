@@ -527,6 +527,14 @@ s10e)
 	install -m 755 "$T/s10e/s10e-airplane" "$P/usr/local/sbin/s10e-airplane"
 	install -m 644 "$T/s10e/s10e-airplane.service" "$P/etc/systemd/system/s10e-airplane.service"
 	log "airplane mode: s10e-airplane ($(sha256sum < "$T/s10e/s10e-airplane" | cut -c1-16)) switches the CP's radio with WwanEnabled <- s10e/exynos-cpd-airplane.diff"
+	# The time zone from the network (2026-12-30): exynos-cpd reads the network's time and zone (NITZ), MISC 0a:05 as
+	# Samsung's RIL does, and answers +CCLK? with it, so that ModemManager's Time interface has the network's zone
+	# (NetworkTimezone, GetNetworkTime) for vibeos-timezone, which sets the phone's from it as Android does. Without
+	# the network's time, unregistered or on another country's network, +CCLK? is a bare OK: the interface stays,
+	# with no zone (test/cpd-nitz-test.sh)
+	patch --no-backup-if-mismatch -s -p1 -d "$P" < "$T/s10e/exynos-cpd-nitz.diff" ||
+		{ echo "s10e/exynos-cpd-nitz.diff does not apply to the stage's exynos-cpd" >&2; exit 1; }
+	log "network time zone: exynos-cpd's +CCLK from the network's NITZ <- s10e/exynos-cpd-nitz.diff"
 	# A crash comes back to VibeOS (2026-12-19): a running VibeOS found S-Boot's recovery in the PMU's INFORM3 with
 	# nothing in Linux writing it, so a panic or a watchdog bite went to LineageOS recovery, whose kernel overwrote the
 	# ramoops record. s10e-inform puts U-Boot's normal-boot values back early at each boot and every five minutes,
@@ -1582,6 +1590,25 @@ nabu) A=helper=/usr/local/sbin/vibeos-boot-android	# qbootctl -s a (slot a: Line
 *)    A= ;;
 esac
 [ -z "$A" ] || { install -d "$P/etc/vibeos"; echo "$A" > "$P/etc/vibeos/android"; chmod 644 "$P/etc/vibeos/android"; log "/etc/vibeos/android: $A"; }
+# /etc/vibeos/recovery: the power menu's Restart to recovery (extension/restarts.js; no file, no menu item), lines
+# reboot=ARG or helper=PATH as above, name=WORDS (what its confirmation calls the recovery, TWRP where none) and
+# unless=PATH (no item where PATH is). Only where the device tree's reboot-mode maps "recovery" to what the boot
+# loader reads and the recovery partition holds a recovery: S-Boot's INFORM3 recovery magic on the Galaxys (the S10e's
+# and S9's 0x12345674, the S20 FE's 0x12345604, syscon-reboot-mode), the PMIC's PON reason 1 on the POCO (qcom-pon,
+# which ABL takes to RECOVERY). Not the Tab S5e (U-Boot and LineageOS Recovery share its RECOVERY) nor the Xiaomi
+# Pad 5 (A/B: its TWRP is started from fastboot)
+case $DEV in
+s10e)    R="reboot=recovery
+unless=/etc/vibeos/android" ;;	# RECOVERY: LineageOS Recovery or TWRP beside U-Boot in BOOT (the one-zip install,
+				# whose zip-remove.list takes /etc/vibeos/android out); U-Boot itself on the dual boot
+s20)     R="reboot=recovery
+name=LineageOS Recovery" ;;	# RECOVERY keeps LineageOS Recovery, the way back (above)
+poco)    R="reboot=recovery
+name=LineageOS Recovery" ;;	# U-Boot in BOOT, LineageOS's recovery in RECOVERY (since 2026-11-23)
+starlte) R=reboot=recovery ;;	# U-Boot in BOOT, TWRP 3.7.0 in RECOVERY (the S9's zip installs from it)
+*)       R= ;;
+esac
+[ -z "$R" ] || { install -d "$P/etc/vibeos"; echo "$R" > "$P/etc/vibeos/recovery"; chmod 644 "$P/etc/vibeos/recovery"; log "/etc/vibeos/recovery: $(echo "$R" | tr '\n' ' ')"; }
 # Files the system image's packages own that this package ships too (the device's plymouthd.conf, the POCO's
 # UCM, the S5e's libssc): diverted in preinst, so that dpkg lets this package have them and an upgrade of the
 # other package writes its own to PATH.vibeos-distrib. Not renamed: the device zip has already put this

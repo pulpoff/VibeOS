@@ -360,6 +360,27 @@ inst_job_get_result (InstJob *self)
 
 /* ---- the rules: what must never be removed -------------------------------------------------------------------- */
 
+/* The user uninstalls apps; VibeOS keeps what it is made of and what it runs on. Never removed, neither the package
+ * asked for nor any package the plan would take with it (check_removals: an uninstall that would also remove vibeos
+ * is refused, and so is an install that would):
+ *   1. VibeOS itself: the vibeos metapackage and every package its Depends names, read from dpkg's record of the
+ *      installed vibeos, so the list follows debian/control (on 0.3.2: gnome-shell-extension-vibeos, vibeos-launcher,
+ *      vibeos-daemons, vibeos-archive-keyring, vibeos-sounds, and the five apps every device has: vibeos-gallery,
+ *      vibeos-documents, vibeos-notes, vibeos-info, vibeos-load);
+ *   2. VibeOS's pieces that are no app: a vibeos-* package with no desktop file in /usr/share/applications (the
+ *      session, the shell build, the sandbox, the push service, the speech data and speech packs, the icon packs, the
+ *      wallpapers, the developer tools), the device and kernel packages (vibeos-device-*, vibeos-kernel-*) whatever
+ *      they have, VibeOS's libraries (libvibeos*, libspongy*, libtonal*, gir1.2-spongy*; their -dev packages are a
+ *      developer's to remove) and its fonts (fonts-vibeos-*);
+ *   3. the apps that put the others back, Settings, Software and App Installer, and a phone's calls and texts, the
+ *      Phone app and Messaging (kept as they always were: a phone's incoming calls and texts come through them);
+ *   4. the shell, the window manager and the session (session_packages), and what dpkg marks Essential or
+ *      Priority: required.
+ * Everything else is the user's to uninstall: the apps vibeos only Recommends (the Browser, Camera, Weather, Video,
+ * Clock, Terminal, Vibe, ...), the apps from Software (Car, Navi, OBD2, Podcasts, Getit, Racer, Heart Rate, ...) and
+ * any other package. Debian's libraries need no rule of their own: the system's are what a package above depends on,
+ * so removing one would take that package with it, and that is refused. */
+
 /* the shell, the window manager and the session VibeOS runs in */
 static const char *const session_packages[] = {
   "gnome-shell", "gnome-shell-common", "mutter", "mutter-common", "mutter-common-bin", "gnome-session",
@@ -367,16 +388,57 @@ static const char *const session_packages[] = {
   "packagekit", NULL,
 };
 
-char *
-inst_job_protected_reason (const char *package)
+/* rule 3 */
+static const char *const app_tools[] = { "vibeos-settings", "vibeos-software", "vibeos-installer", NULL };
+static const char *const phone_apps[] = { "vibeos-dialer", "vibeos-messaging", NULL };
+
+/* rule 2, by name: what stays whatever it installs */
+static gboolean
+vibeos_piece (const char *package)
+{
+  static const char *const prefixes[] = { "vibeos-device-", "vibeos-kernel-", "fonts-vibeos-", "gir1.2-spongy", NULL };
+  static const char *const libraries[] = { "libvibeos", "libspongy", "libtonal", NULL };
+
+  for (guint i = 0; prefixes[i]; i++)
+    if (g_str_has_prefix (package, prefixes[i]))
+      return TRUE;
+  for (guint i = 0; libraries[i]; i++)
+    if (g_str_has_prefix (package, libraries[i]))
+      return !g_str_has_suffix (package, "-dev");
+  return FALSE;
+}
+
+/* whether the installed `package` has an app: a desktop file of its own in /usr/share/applications */
+static gboolean
+has_app (const char *package)
+{
+  g_auto (GStrv) files = inst_dpkg_files (package);
+
+  for (guint i = 0; files && files[i]; i++)
+    if (g_str_has_prefix (files[i], "/usr/share/applications/") && g_str_has_suffix (files[i], ".desktop"))
+      return TRUE;
+  return FALSE;
+}
+
+/* the rules for `package`, with `core` the names vibeos's Depends gives (rule 1), read once for a whole plan */
+static char *
+protected_reason (const char *package, const char *const *core)
 {
   InstDpkgInfo info;
   char *reason = NULL;
 
   if (!package)
     return NULL;
-  if (!strcmp (package, "vibeos") || g_str_has_prefix (package, "vibeos-"))
-    return g_strdup_printf (_("%s is part of VibeOS."), package);
+  if (g_strv_contains (app_tools, package))
+    /* TRANSLATORS: %s is a package's name ("vibeos-software"): Settings, Software or App Installer */
+    return g_strdup_printf (_("%s is what installs and uninstalls apps, so it stays installed."), package);
+  if (g_strv_contains (phone_apps, package))
+    /* TRANSLATORS: %s is a package's name ("vibeos-dialer"): the Phone app or Messaging */
+    return g_strdup_printf (_("%s makes and answers the phone's calls and texts, so it stays installed."), package);
+  if (!strcmp (package, "vibeos") || g_strv_contains (core, package) || vibeos_piece (package)
+      || (g_str_has_prefix (package, "vibeos-") && !has_app (package)))
+    /* TRANSLATORS: %s is a package's name ("vibeos-launcher") */
+    return g_strdup_printf (_("%s is part of VibeOS itself, so it stays installed."), package);
   if (g_strv_contains (session_packages, package) || g_str_has_prefix (package, "libmutter-"))
     return g_strdup_printf (_("%s is part of the phone's shell and session."), package);
   if (!inst_dpkg_query (package, NULL, &info, NULL))
@@ -389,22 +451,34 @@ inst_job_protected_reason (const char *package)
   return reason;
 }
 
+char *
+inst_job_protected_reason (const char *package)
+{
+  g_auto (GStrv) core = inst_dpkg_depends ("vibeos");
+
+  return protected_reason (package, (const char *const *) core);
+}
+
 /* the first package of `names` (and the job's own, for an uninstall) that must not go */
 static gboolean
 check_removals (InstJob *self)
 {
   const char *first = NULL;
   g_autofree char *reason = NULL;
+  g_auto (GStrv) core = NULL;
 
+  if (self->kind != INST_JOB_REMOVE && !self->plan.also_remove->len)
+    return TRUE;
+  core = inst_dpkg_depends ("vibeos");
   if (self->kind == INST_JOB_REMOVE)
     {
-      reason = inst_job_protected_reason (self->plan.package);
+      reason = protected_reason (self->plan.package, (const char *const *) core);
       first = self->plan.package;
     }
   for (guint i = 0; !reason && i < self->plan.also_remove->len; i++)
     {
       first = g_ptr_array_index (self->plan.also_remove, i);
-      reason = inst_job_protected_reason (first);
+      reason = protected_reason (first, (const char *const *) core);
     }
   if (!reason)
     return TRUE;
@@ -1305,6 +1379,7 @@ sandbox_new_apps (InstJob *self)
   g_autoptr (GPtrArray) argv = NULL;
   g_autoptr (GSubprocess) proc = NULL;
   g_autoptr (GError) error = NULL;
+  g_auto (GStrv) core = NULL;
 
   if (!self->sandbox || self->plan.change != INST_CHANGE_NEW || !self->plan.package
       || !g_file_test (SANDBOX_PATH, G_FILE_TEST_IS_EXECUTABLE) || inst_demo_active ())
@@ -1314,13 +1389,18 @@ sandbox_new_apps (InstJob *self)
   g_ptr_array_add (argv, g_strdup ("add"));
   g_ptr_array_add (argv, g_strdup (self->kind == INST_JOB_FILE ? "--origin=file" : "--origin=store"));
   g_ptr_array_add (argv, g_strdup (self->plan.package));
+  core = inst_dpkg_depends ("vibeos");
   for (guint i = 0; i < self->installing->len; i++)
     {
       const char *name = g_ptr_array_index (self->installing, i);
-      g_autofree char *reason = inst_job_protected_reason (name);
+      g_autofree char *reason = NULL;
 
-      if (!reason)
-        g_ptr_array_add (argv, g_strdup (name));
+      /* VibeOS's own packages are never sandboxed, the ones the user may uninstall too (vibeos-sandbox refuses
+       * them); nor is the rest of the system */
+      if (!strcmp (name, "vibeos") || g_str_has_prefix (name, "vibeos-")
+          || (reason = protected_reason (name, (const char *const *) core)))
+        continue;
+      g_ptr_array_add (argv, g_strdup (name));
     }
   g_ptr_array_add (argv, NULL);
   proc = g_subprocess_newv ((const char *const *) argv->pdata, G_SUBPROCESS_FLAGS_STDOUT_SILENCE, &error);

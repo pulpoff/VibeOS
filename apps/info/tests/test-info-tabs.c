@@ -1,5 +1,5 @@
-/* What each tab shows (info-tabs.h), on the fixture trees: an S10e (Exynos 9820), a PC, a Snapdragon 732G phone, and
- * a root with nothing in it, where every value says it is not available */
+/* What each tab shows (info-tabs.h), on the fixture trees: an S10e (Exynos 9820), a PC, a Snapdragon 732G phone, the
+ * GPU of a Galaxy S22 (Exynos 2200), and a root with nothing in it, where every value says it is not available */
 #include "info-format.h"
 #include "info-sysfs.h"
 #include "info-tabs.h"
@@ -46,7 +46,7 @@ test_s10e (void)
   InfoEnv env = { .px_width = 1080, .px_height = 2280, .width_mm = 62, .height_mm = 131, .scale = 2.5,
                   .refresh_mhz = 60000, .proxy = TRUE, .has_accel = TRUE, .has_light = TRUE, .has_proximity = TRUE,
                   .has_compass = TRUE, .accel_orientation = "normal", .light_unit = "lux", .light_level = 6,
-                  .heading = 300.27 };
+                  .heading = 300.27, .battery_left = (char *) "15 h" };
   g_autoptr(InfoTable) soc = info_tab_soc (state, &prefs, &env);
   g_autoptr(InfoTable) device = info_tab_device (state, &prefs, &env);
   g_autoptr(InfoTable) system = info_tab_system (state, &prefs, &env);
@@ -111,8 +111,19 @@ test_s10e (void)
   g_assert_cmpstr (value (battery, "full"), ==, "2283 mAh (76%)");
   g_assert_cmpstr (value (battery, "charge"), ==, "1257 mAh");
   g_assert_cmpstr (value (battery, "cycles"), ==, "438");
+  /* the time left on how the phone is used (the window's estimate), and the driver's at the drain of the moment */
   g_assert_cmpstr (label (battery, "time"), ==, "Time left");
-  g_assert_cmpstr (value (battery, "time"), ==, "2 h 14 min");
+  g_assert_cmpstr (value (battery, "time"), ==, "15 h");
+  g_assert_cmpstr (label (battery, "time-now"), ==, "At the current rate");
+  g_assert_cmpstr (value (battery, "time-now"), ==, "2 h 14 min");
+  /* with no estimate (none yet, or UPower not there), only the drain of the moment's, under its own name */
+  {
+    InfoEnv bare = { 0 };
+    g_autoptr(InfoTable) alone = info_tab_battery (state, &prefs, &bare);
+
+    g_assert_null (info_table_find (alone, "time"));
+    g_assert_cmpstr (value (alone, "time-now"), ==, "2 h 14 min");
+  }
   g_assert_null (info_table_find (battery, "peripherals"));
 
   g_assert_cmpstr (value (thermal, "battery"), ==, "29.0 °C");
@@ -161,6 +172,8 @@ test_pc (void)
   g_assert_cmpstr (value (soc, "clock"), ==, "800 MHz - 3.80 GHz");
   g_assert_cmpstr (value (soc, "cpu.7"), ==, "2900 MHz");
   g_assert_cmpstr (value (soc, "gpu.vendor"), ==, "Intel");
+  /* pci.ids's name for 8086:9bc8, "CometLake-S GT2 [UHD Graphics 630]": the part in brackets */
+  g_assert_cmpstr (value (soc, "gpu.renderer"), ==, "UHD Graphics 630 @ 1.10 GHz");
   g_assert_cmpstr (value (soc, "gpu.clock"), ==, "350 MHz");
   g_assert_cmpstr (value (soc, "gpu.driver"), ==, "i915");
 
@@ -225,6 +238,25 @@ test_surya (void)
   g_assert_cmpstr (value (battery, "power"), ==, "6.45 W");
   g_assert_cmpstr (value (battery, "design"), ==, "19.8 Wh");
   g_assert_cmpstr (value (battery, "full"), ==, "19.0 Wh (96%)");
+}
+
+/* the Galaxy S22's Xclipse 920: amdgpu's on an emulated PCI function with a Van Gogh's ids (1002:163f), beside
+ * simpledrm's card0, which shows the screen. Its name is the SoC table's, not pci.ids's "AMD Custom GPU 0405" */
+static void
+test_s22_gpu (void)
+{
+  g_autoptr(InfoState) state = state_for ("s22");
+  InfoEnv env = { 0 };
+  g_autoptr(InfoTable) soc = info_tab_soc (state, &prefs, &env);
+
+  g_assert_cmpstr (label (soc, "soc"), ==, "Samsung Exynos 2200");
+  g_assert_cmpstr (state->gpu->card, ==, "/sys/class/drm/card1");
+  g_assert_cmpstr (state->gpu->name, ==, "AMD Custom GPU 0405");
+  g_assert_cmpstr (state->gpu->maker, ==, "Advanced Micro Devices, Inc. [AMD/ATI]");
+  g_assert_cmpstr (value (soc, "gpu.vendor"), ==, "AMD");
+  g_assert_cmpstr (value (soc, "gpu.renderer"), ==, "Xclipse 920");
+  g_assert_cmpstr (value (soc, "gpu.driver"), ==, "amdgpu");
+  g_assert_cmpstr (value (soc, "gpu.clock"), ==, "Not available");
 }
 
 /* nothing there at all: every tab still has its rows, and says what is missing */
@@ -305,6 +337,7 @@ main (int argc, char **argv)
   g_test_add_func ("/tabs/s10e", test_s10e);
   g_test_add_func ("/tabs/pc", test_pc);
   g_test_add_func ("/tabs/surya", test_surya);
+  g_test_add_func ("/tabs/s22-gpu", test_s22_gpu);
   g_test_add_func ("/tabs/nothing", test_nothing);
   g_test_add_func ("/tabs/report", test_report);
   g_test_add_func ("/tabs/cpu-name", test_cpu_name);

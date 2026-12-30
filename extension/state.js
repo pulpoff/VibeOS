@@ -1,6 +1,9 @@
 // What the status bar, the shade header and the quick settings tiles show, read from the system's services
 // (NetworkManager, ModemManager, UPower, BlueZ, gsd's rfkill, GSettings), and the toggles the tiles flip.
-// One instance; 'changed' is coalesced to at most once per frame.
+// One instance; 'changed' is coalesced to at most once per frame. The switches whose real change takes a while (Wi-Fi,
+// Bluetooth, Airplane mode, Mobile data, Battery Saver, the torch) are PendingSwitches (tileswitch.js): `switches`
+// says what their tiles show, a tap's state at once; the fields (wifi.enabled...) stay what the system says, for the
+// status bar and the rest.
 import 'gi://GnomeBluetooth?version=3.0';
 
 import Gio from 'gi://Gio';
@@ -20,6 +23,7 @@ import {ChargeMeter} from './chargepower.js';
 import {_, formatNumber, formatPercent} from './l10n.js';
 import {PrivacySwitches} from './privacy.js';
 import {setUserOrientationLock, userOrientationLock} from './rotation.js';
+import {PendingSwitch} from './tileswitch.js';
 
 Gio._promisify(NM.Client, 'new_async');
 
@@ -87,6 +91,18 @@ const UP_PENDING_CHARGE = 5;
 // OnBattery) on the pad.
 // a plug-in brings a burst of uevents while the PD contract is made (500 mA first, the 9 V limit ~1 s later)
 const CHARGE_SETTLE_MS = 400;
+
+// How long each switch's backend has to get where a tap asked (tileswitch.js), and how long its state must stay there:
+// Wi-Fi and Bluetooth bring their radios up in a few seconds (their firmware), mobile data waits for a bearer from the
+// network, power-profiles-daemon and logind answer at once. gsd's rfkill and BlueZ may flip back once on the way.
+const SWITCH_TIMES = {
+    wifi: {timeoutMs: 10000},
+    bluetooth: {timeoutMs: 10000, steadyMs: 300},
+    airplane: {timeoutMs: 10000, steadyMs: 300},
+    mobile: {timeoutMs: 20000},
+    saver: {timeoutMs: 5000},
+    flashlight: {timeoutMs: 3000},
+};
 
 // what the lock screen and the AOD say while the battery charges: the percentage, then AOSP's "Charging slowly" and
 // "Charging", One UI's "Fast charging", "Super fast charging" and "Wireless charging", and AOSP's "Not charging" (the
@@ -161,7 +177,8 @@ function mobileLevel(quality) {
 }
 
 export const SystemState = GObject.registerClass({
-    Signals: {'changed': {}},
+    // switch-failed: a switch's change (its tile's id, the state asked for) did not get there
+    Signals: {'changed': {}, 'switch-failed': {param_types: [GObject.TYPE_STRING, GObject.TYPE_BOOLEAN]}},
 }, class SystemState extends GObject.Object {
     constructor() {
         super();
@@ -190,6 +207,7 @@ export const SystemState = GObject.registerClass({
 
         this._cancellable = new Gio.Cancellable();
         this._changedId = 0;
+        this.switches = this._makeSwitches();
 
         this._notifications = new Gio.Settings({schema_id: 'org.gnome.desktop.notifications'});
         this._interface = new Gio.Settings({schema_id: 'org.gnome.desktop.interface'});
@@ -272,6 +290,52 @@ export const SystemState = GObject.registerClass({
         });
     }
 
+    // What the tiles of the switches that take a while show (tileswitch.js), by their tiles' ids. Each one's state as
+    // the system says it, and the one request a tap makes of it.
+    _makeSwitches() {
+        const make = (id, params) => new PendingSwitch({
+            id, ...SWITCH_TIMES[id], ...params,
+            onChange: () => this._changed(),
+            onFail: on => this.emit('switch-failed', id, on),
+            log: line => console.log(`vibeos: switch ${line}`),
+        });
+        return {
+            wifi: make('wifi', {read: () => this.wifi.enabled, can: () => !!this._client,
+                apply: on => this._setWifiEnabled(on)}),
+            bluetooth: make('bluetooth', {read: () => this.bluetooth.powered, can: () => !!this._bt,
+                apply: on => this._setBluetooth(on)}),
+            airplane: make('airplane', {read: () => this.airplane, can: () => !!this._rfkill,
+                apply: on => this._setAirplane(on)}),
+            // with Airplane mode on, as Android's: the modem's radio stays off (the tile is unavailable)
+            mobile: make('mobile', {read: () => this.mobile.dataEnabled,
+                can: () => !!this._modemDevice && !this.switches.airplane.value,
+                apply: on => this._setMobileData(on)}),
+            saver: make('saver', {read: () => this.powerSave, can: () => this.powerSave !== null,
+                apply: on => this._setPowerSave(on)}),
+            flashlight: make('flashlight', {read: () => this.torch, can: () => this.torch !== null,
+                apply: on => this._setTorch(on)}),
+        };
+    }
+
+    // a D-Bus call's answer as a promise, on a proxy (@to) or at a bus's (name, path, interface): its error rejects it
+    _dbusCall(to, method, args) {
+        return new Promise((resolve, reject) => {
+            const answer = (o, res) => {
+                try {
+                    resolve(o.call_finish(res));
+                } catch (e) {
+                    reject(e);
+                }
+            };
+            if (to instanceof Gio.DBusProxy) {
+                to.call(method, args, Gio.DBusCallFlags.NONE, -1, this._cancellable, answer);
+            } else {
+                const [bus, name, path, iface] = to;
+                bus.call(name, path, iface, method, args, null, Gio.DBusCallFlags.NONE, -1, this._cancellable, answer);
+            }
+        });
+    }
+
     // --- NetworkManager, ModemManager
 
     async _initNetwork() {
@@ -325,7 +389,13 @@ export const SystemState = GObject.registerClass({
             this._modemDevice = modem;
             this._modem = null;
             if (modem) {
-                modem.connectObject('state-changed', () => this._syncNetwork(), this);
+                modem.connectObject('state-changed', (d, state) => {
+                    // an activation that ends in FAILED: mobile data did not come on (NetworkManager said yes to
+                    // starting it, then could not)
+                    if (state === NM.DeviceState.FAILED && this.switches.mobile.pending === true)
+                        this.switches.mobile.fail(new Error('the modem\'s connection failed'));
+                    this._syncNetwork();
+                }, this);
                 try {
                     this._modem = new BroadbandModem(modem.udi, modem.current_capabilities);
                     this._modem.connectObject(
@@ -494,6 +564,8 @@ export const SystemState = GObject.registerClass({
             connected: client.get_active_connections().some(c => isVpn(c) &&
                 c.state === NM.ActiveConnectionState.ACTIVATED),
         };
+        this.switches.wifi.sync();
+        this.switches.mobile.sync();
         this._changed();
     }
 
@@ -509,26 +581,53 @@ export const SystemState = GObject.registerClass({
         this._syncNetwork();
     }
 
+    // the tile's switch (tileswitch.js): shown at once, NetworkManager's WirelessEnabled set after
     setWifiEnabled(enabled) {
-        this._client?.dbus_set_property(NM.DBUS_PATH, NM.DBUS_INTERFACE, 'WirelessEnabled',
-            new GLib.Variant('b', enabled), -1, null, null);
+        this.switches.wifi.set(enabled);
+    }
+
+    // NetworkManager answers once polkit has let it and its radio has changed: a refusal rejects
+    _setWifiEnabled(enabled) {
+        return new Promise((resolve, reject) => this._client.dbus_set_property(NM.DBUS_PATH, NM.DBUS_INTERFACE,
+            'WirelessEnabled', new GLib.Variant('b', enabled), -1, null, (client, res) => {
+                try {
+                    client.dbus_set_property_finish(res);
+                    resolve();
+                } catch (e) {
+                    reject(e);
+                }
+            }));
     }
 
     // Mobile data: (de)activate the modem's connection
     setMobileData(enabled) {
+        this.switches.mobile.set(enabled);
+    }
+
+    _setMobileData(enabled) {
         const device = this._modemDevice;
         if (!device)
-            return;
+            return Promise.reject(new Error('no modem'));
+        const done = (resolve, reject, finish) => (o, res) => {
+            try {
+                finish(o, res);
+                resolve();
+            } catch (e) {
+                reject(e);
+            }
+        };
         if (!enabled) {
-            device.disconnect_async(null, null);
-            return;
+            return new Promise((resolve, reject) => device.disconnect_async(null,
+                done(resolve, reject, (d, res) => d.disconnect_finish(res))));
         }
         if (!this._client.wwan_enabled) {
             this._client.dbus_set_property(NM.DBUS_PATH, NM.DBUS_INTERFACE, 'WwanEnabled',
                 new GLib.Variant('b', true), -1, null, null);
         }
         const connection = device.get_available_connections()[0] ?? null;
-        this._client.activate_connection_async(connection, device, null, null, null);
+        // its answer only says the activation started: the bearer coming up is the device's ACTIVATED
+        return new Promise((resolve, reject) => this._client.activate_connection_async(connection, device, null, null,
+            done(resolve, reject, (c, res) => c.activate_connection_finish(res))));
     }
 
     // USB Ethernet's switch, as Wi-Fi's (the owner's "on/off switching like wifi, bt"): off disconnects every
@@ -683,21 +782,23 @@ export const SystemState = GObject.registerClass({
     _syncPowerSave() {
         const profile = this._ppd.get_cached_property('ActiveProfile')?.unpack();
         this.powerSave = profile === undefined ? null : profile === 'power-saver';
+        this.switches.saver.sync();
         this._changed();
     }
 
     setPowerSave(enabled) {
-        if (this.powerSave === null)
-            return;
-        this._ppd.call('org.freedesktop.DBus.Properties.Set',
+        this.switches.saver.set(enabled);
+    }
+
+    _setPowerSave(enabled) {
+        return this._dbusCall(this._ppd, 'org.freedesktop.DBus.Properties.Set',
             new GLib.Variant('(ssv)', [PPD_BUS, 'ActiveProfile',
-                new GLib.Variant('s', enabled ? 'power-saver' : 'balanced')]),
-            Gio.DBusCallFlags.NONE, -1, null, null);
+                new GLib.Variant('s', enabled ? 'power-saver' : 'balanced')]));
     }
 
     // --- the torch
 
-    // what the LED is at, read back from sysfs: the tile shows that, not what was asked for
+    // what the LED is at, read back from sysfs: the system's state (the tile shows a tap's until it is there)
     _syncTorch() {
         if (!this._torch)
             return;
@@ -711,29 +812,28 @@ export const SystemState = GObject.registerClass({
                         return;
                     this.torch = null;
                 }
+                this.switches.flashlight.sync();
                 this._changed();
             });
     }
 
-    // logind lets the active session set its seat's LEDs, so no udev rule is needed
     setTorch(on) {
-        if (this.torch === null)
-            return;
-        this.torch = on;
-        this._changed();
-        Gio.DBus.system.call('org.freedesktop.login1', '/org/freedesktop/login1/session/auto',
-            'org.freedesktop.login1.Session', 'SetBrightness',
-            new GLib.Variant('(ssu)', ['leds', this._torch.name, on ? this._torch.level : 0]),
-            null, Gio.DBusCallFlags.NONE, -1, this._cancellable, (bus, res) => {
-                try {
-                    bus.call_finish(res);
-                } catch (e) {
-                    if (e.matches(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED))
-                        return;
-                    console.warn(`vibeos: torch: ${e.message}`);
-                }
-                this._syncTorch();
-            });
+        this.switches.flashlight.set(on);
+    }
+
+    // logind lets the active session set its seat's LEDs, so no udev rule is needed. The LED is read back after it
+    // answers, either way
+    _setTorch(on) {
+        const read = () => this._syncTorch();
+        return this._dbusCall([Gio.DBus.system, 'org.freedesktop.login1', '/org/freedesktop/login1/session/auto',
+            'org.freedesktop.login1.Session'], 'SetBrightness',
+            new GLib.Variant('(ssu)', ['leds', this._torch.name, on ? this._torch.level : 0])).then(read, e => {
+            if (!e.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
+                console.warn(`vibeos: torch: ${e.message}`);
+                read();
+            }
+            throw e;
+        });
     }
 
     // --- Bluetooth, rfkill
@@ -777,6 +877,7 @@ export const SystemState = GObject.registerClass({
             connected: !!connected,
             name: connected?.alias ?? '',
         };
+        this.switches.bluetooth.sync();
         // a journal line each time what the status bar's icon is drawn from changes (counts only: no names, no
         // addresses), to set beside bluetoothd's own lines when the icon is missing with a car connected. Paired, not
         // all devices: the ones found while Settings looks come and go by the dozen
@@ -789,18 +890,32 @@ export const SystemState = GObject.registerClass({
     }
 
     setBluetooth(enabled) {
-        this._rfkill?._proxy.call('org.freedesktop.DBus.Properties.Set',
-            new GLib.Variant('(ssv)', ['org.gnome.SettingsDaemon.Rfkill', 'BluetoothAirplaneMode',
-                new GLib.Variant('b', !enabled)]),
-            Gio.DBusCallFlags.NONE, -1, null, null);
+        this.switches.bluetooth.set(enabled);
+    }
+
+    // gsd's rfkill blocks or lets the radio go (GNOME's own Bluetooth toggle does the same), and an adapter that is
+    // there and off is powered. A refusal of the rfkill change rejects
+    _setBluetooth(enabled) {
+        const rfkill = this._setRfkill('BluetoothAirplaneMode', !enabled);
         if (enabled && !this._bt.default_adapter_powered)
             this._bt.default_adapter_powered = true;
+        return rfkill;
+    }
+
+    // a property of gsd's rfkill (org.gnome.SettingsDaemon.Rfkill), set; its answer as a promise
+    _setRfkill(property, value) {
+        const proxy = this._rfkill?._proxy;
+        if (!proxy)
+            return Promise.reject(new Error('no rfkill'));
+        return this._dbusCall(proxy, 'org.freedesktop.DBus.Properties.Set',
+            new GLib.Variant('(ssv)', ['org.gnome.SettingsDaemon.Rfkill', property, new GLib.Variant('b', value)]));
     }
 
     _initRfkill() {
         this._rfkill = getRfkillManager();
         const sync = () => {
             this.airplane = !!this._rfkill.airplane_mode;
+            this.switches.airplane.sync();
             this._changed();
         };
         this._rfkill.connectObject('notify::airplane-mode', sync, this);
@@ -808,7 +923,11 @@ export const SystemState = GObject.registerClass({
     }
 
     setAirplane(enabled) {
-        this._rfkill.airplane_mode = enabled;
+        this.switches.airplane.set(enabled);
+    }
+
+    _setAirplane(enabled) {
+        return this._setRfkill('AirplaneMode', enabled);
     }
 
     // --- GSettings
@@ -908,6 +1027,8 @@ export const SystemState = GObject.registerClass({
     }
 
     destroy() {
+        for (const sw of Object.values(this.switches))
+            sw.destroy();
         this.attachNfc(null);
         this._privacy.destroy();
         this._cancellable.cancel();

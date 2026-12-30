@@ -32,7 +32,7 @@ parse = static_library('podcasts-parse', 'src/pod-feed.c', 'src/pod-parse.c', de
 
 # the podcasts' store, the network (feeds, downloads, the directories), the player, MPRIS and what pauses it: no GTK
 core_deps = [glib, gio, xml, json, sqlite, soup, gst, pixbuf, m]
-core = static_library('podcasts-core', 'src/pod-store.c', 'src/pod-net.c', 'src/pod-download.c',
+core = static_library('podcasts-core', 'src/pod-store.c', 'src/pod-net.c', 'src/pod-covers.c', 'src/pod-download.c',
                       'src/pod-refresh.c', 'src/pod-player.c', 'src/pod-mpris.c', 'src/pod-focus.c',
                       'src/pod-inhibit.c', 'src/pod-settings.c',
                       link_with: parse, dependencies: core_deps)
@@ -87,8 +87,9 @@ endforeach
 # the test server: the fixtures, redirects, conditional requests, ranges and a connection that breaks (pod-test-server.c)
 test_server = static_library('pod-test-server', 'tests/pod-test-server.c', dependencies: [glib, gio, soup, m])
 # the store, the network against the test server, downloads with their resumption, a refresh, the player (on a
-# fakesink) and MPRIS on a bus of its own
-foreach name : ['store', 'net', 'refresh', 'player', 'mpris']
+# fakesink), MPRIS on a bus of its own, and the covers kept on disk (asked about again with ETags and dates, replaced,
+# re-fetched when spoilt, a restart with no network, the size limit that never removes a subscription's)
+foreach name : ['store', 'net', 'refresh', 'player', 'mpris', 'covers']
   test(name, executable('test-' + name, 'tests/test-' + name + '.c', include_directories: src,
                         link_with: [core, test_server], dependencies: core_deps),
        env: test_env + ['GSETTINGS_BACKEND=memory', 'GSETTINGS_SCHEMA_DIR=' + meson.current_build_dir()],
@@ -111,9 +112,10 @@ executable('survey-subscribe', 'tests/survey-subscribe.c', include_directories: 
 
 # a podcast of 1200 episodes on its page while one in view downloads: its progress redraws its ring alone (the list
 # not asked for again, no row bound again, the page where it was scrolled); covers decoded once, never for rows
-# flung past (tests/test-downloads-ui.c)
+# flung past, a spoilt one fetched again, an episode's row with its podcast's cover until its own is there
+# (tests/test-downloads-ui.c)
 test('ui-downloads', find_program('tests/run-ui.sh'),
-     args: [executable('test-downloads-ui', 'tests/test-downloads-ui.c', resources, link_with: [ui, core],
+     args: [executable('test-downloads-ui', 'tests/test-downloads-ui.c', resources, link_with: [ui, core, test_server],
                        dependencies: [ui_deps, dependency('cairo')]),
             'downloads', '720', '1520'],
      env: ui_env, depends: schemas, timeout: 300, is_parallel: false)

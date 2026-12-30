@@ -136,6 +136,38 @@ msgstr "Гостиница"
 msgid "Toilets"
 msgstr "Туалеты"
 
+#. TRANSLATORS: what a place tapped on the map is, on its card ("City · Brandenburg"); this and the next five: a
+#. * city, a town, a village, and the parts of a city (a suburb, a quarter, a neighbourhood)
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "City"
+msgstr "Город"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Town"
+msgstr "Городок"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Village"
+msgstr "Деревня"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Suburb"
+msgstr "Район"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Quarter"
+msgstr "Квартал"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Neighbourhood"
+msgstr "Микрорайон"
+
 #: src/navi-panels.c
 msgid "Search for your home address"
 msgstr "Найдите свой домашний адрес"
@@ -168,6 +200,12 @@ msgstr "Удалить"
 #: src/navi-panels.c
 msgid "More options"
 msgstr "Ещё"
+
+#. TRANSLATORS: in the menu of Home or Work in the search's list: another address for it
+#: src/navi-panels.c
+msgctxt "Home's or Work's address"
+msgid "Change"
+msgstr "Изменить"
 
 #: src/navi-panels.c
 msgid "Cancel reminder"
@@ -801,8 +839,11 @@ msgid "Best"
 msgstr "Лучший"
 
 #: src/navi-window.c
-msgid "Navi cannot reach a road there. Choose a place on a road in Europe."
-msgstr "Navi не может найти там дорогу. Выберите место на дороге в Европе."
+msgid ""
+"Navi cannot reach a road there. Choose a place on a road in Europe or Israel."
+msgstr ""
+"Navi не может найти там дорогу. Выберите место на дороге в Европе или в "
+"Израиле."
 
 #: src/navi-window.c
 msgid "No route found there. Choose a place on a road."

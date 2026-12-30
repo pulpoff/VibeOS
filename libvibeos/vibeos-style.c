@@ -655,6 +655,11 @@ vibeos_init_full (VibeosInitFlags flags)
     extern void _vibeos_text_handles_init (void);
     _vibeos_text_handles_init ();
   }
+  /* an app whose desktop is gone ends (vibeos-display-lost.c) */
+  {
+    extern void _vibeos_display_lost_init (void);
+    _vibeos_display_lost_init ();
+  }
   self->initialized = TRUE;
   self->provider = gtk_css_provider_new ();
   /* its @media (prefers-contrast: more) rules with High contrast (vibeos-text.c) */

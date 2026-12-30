@@ -18,15 +18,19 @@ trap 'rm -rf "${t:?}"' EXIT
 shots=${2:-$t/shots}
 mkdir -p "$t/m" "$shots"
 
-# the repository's Google Sans Flex and Roboto, nothing of the system's
+# the repository's Google Sans Flex and VibeOS Roboto (Roboto Flex, Roboto 3: 56-vibeos-roboto.conf), nothing of
+# the system's
 roboto=$(cd "$src/../libvibeos/fonts" 2>/dev/null && pwd || true)
+robotoflex=$(cd "$src/../fonts/robotoflex" 2>/dev/null && pwd || true)
 sansflex=$(cd "$src/../fonts/sansflex" 2>/dev/null && pwd || true)
 cat > "$t/fonts.conf" <<EOF
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
 <fontconfig>
   ${sansflex:+<dir>$sansflex</dir>}
+  ${robotoflex:+<dir>$robotoflex</dir>}
   ${roboto:+<dir>$roboto</dir>}
+  ${roboto:+<include>$roboto/56-vibeos-roboto.conf</include>}
   <cachedir>$t/fc-cache</cachedir>
 </fontconfig>
 EOF
@@ -47,7 +51,12 @@ printf "\nexport {TILES as _TILES};\n" >> "$t/m/qs.js"
 cp "$src/tileorder.js" "$t/m/"
 # Material's geometry (shadematerial.js: plain arithmetic), as it is
 cp "$src/shadematerial.js" "$t/m/"
+# the switches that take a while (tileswitch.js: GLib's timeouts alone), as they are; the toast a stand-in
+cp "$src/tileswitch.js" "$t/m/"
+printf "export class Toast {}\n" > "$t/m/toast.js"
 printf "export class TileEditPage {}\n" > "$t/m/tileedit.js"
+# redraws.js (qs.js: its content as a picture, its sizes in whole pixels): stand-ins, at scale 1, no stage here
+printf "export function asPicture() {}\nexport function wholePoints() {\n    return v => Math.round(v);\n}\n" > "$t/m/redraws.js"
 # icons.js: its painters as they are, its actor classes (St.DrawingArea's virtual functions) stand-ins
 sed -E -e "s#'gi://St'#'./gi-St.js'#" -e '/^\/\/ St.DrawingArea draws its picture again/,$d' "$src/icons.js" \
 	> "$t/m/icons.js"

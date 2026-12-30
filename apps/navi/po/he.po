@@ -136,6 +136,38 @@ msgstr "מלון"
 msgid "Toilets"
 msgstr "שירותים"
 
+#. TRANSLATORS: what a place tapped on the map is, on its card ("City · Brandenburg"); this and the next five: a
+#. * city, a town, a village, and the parts of a city (a suburb, a quarter, a neighbourhood)
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "City"
+msgstr "עיר"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Town"
+msgstr "עיירה"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Village"
+msgstr "כפר"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Suburb"
+msgstr "רובע"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Quarter"
+msgstr "אזור"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Neighbourhood"
+msgstr "שכונה"
+
 #: src/navi-panels.c
 msgid "Search for your home address"
 msgstr "חיפוש כתובת הבית"
@@ -168,6 +200,12 @@ msgstr "הסרה"
 #: src/navi-panels.c
 msgid "More options"
 msgstr "אפשרויות נוספות"
+
+#. TRANSLATORS: in the menu of Home or Work in the search's list: another address for it
+#: src/navi-panels.c
+msgctxt "Home's or Work's address"
+msgid "Change"
+msgstr "שינוי"
 
 #: src/navi-panels.c
 msgid "Cancel reminder"
@@ -801,8 +839,10 @@ msgid "Best"
 msgstr "הכי טוב"
 
 #: src/navi-window.c
-msgid "Navi cannot reach a road there. Choose a place on a road in Europe."
-msgstr "ל-Navi אין גישה לכביש במקום הזה. יש לבחור מקום על כביש באירופה."
+msgid ""
+"Navi cannot reach a road there. Choose a place on a road in Europe or Israel."
+msgstr ""
+"ל-Navi אין גישה לכביש במקום הזה. יש לבחור מקום על כביש באירופה או בישראל."
 
 #: src/navi-window.c
 msgid "No route found there. Choose a place on a road."

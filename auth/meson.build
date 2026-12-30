@@ -11,11 +11,13 @@ policy = configuration_data()
 policy.set('libexecdir', get_option('prefix') / get_option('libexecdir'))
 configure_file(input: 'data/org.vibeos.set-screen-lock.policy.in', output: 'org.vibeos.set-screen-lock.policy',
                configuration: policy, install_dir: get_option('datadir') / 'polkit-1' / 'actions')
-install_data('data/45-vibeos-swipe.rules', 'data/50-vibeos-set-screen-lock.rules',
+# and with any screen lock, the time zone without a password for the active local session, by hand and from the mobile
+# network (data/50-vibeos-timezone.rules, timezone/)
+install_data('data/45-vibeos-swipe.rules', 'data/50-vibeos-set-screen-lock.rules', 'data/50-vibeos-timezone.rules',
              install_dir: get_option('datadir') / 'polkit-1' / 'rules.d')
 install_data('vibeos-swipe-migrate', install_dir: get_option('libexecdir'), install_mode: 'rwxr-xr-x')
 
-# the two rules as polkitd runs them, against stand-ins of its subjects, and every org.vibeos.* policy in the tree
+# the three rules as polkitd runs them, against stand-ins of its subjects, and every org.vibeos.* policy in the tree
 # against the Swipe rule (tests/swipe-rules.js); node (the build has it for TypeScript) or gjs
 js = find_program('node', 'nodejs', 'gjs', required: false)
 if js.found()

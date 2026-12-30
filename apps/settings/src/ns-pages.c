@@ -1,13 +1,16 @@
 /* VibeOS Settings' own pages (see ns-pages.h): the hubs and the small pages. The bigger ones have files of their own
  * (ns-net.c, ns-bt.c, ns-sound.c, ns-apps.c, ns-shell.c, ns-privacy.c, ns-system.c). Nothing here blocks: D-Bus
  * answers fill the page when they come. */
+#include "ns-brightness.h"
 #include "ns-caps.h"
 #include "ns-charge.h"
 #include "ns-datausage.h"
 #include "ns-fonts.h"
+#include "ns-fonts-extra-page.h"
 #include "ns-pages.h"
 #include "ns-parallax.h"
 #include "ns-ssh.h"
+#include "ns-still.h"
 #include "ns-ui.h"
 
 #include <fcntl.h>
@@ -583,107 +586,49 @@ night_row (GtkWidget *g, GSettings *color, GSettings *iface)
   night_row_changed (color, NULL, r);
 }
 
-/* ---- Brightness: the backlight as the compositor has it ----
+/* ---- Brightness: the shade's level, set through the compositor ----
  *
- * Mutter owns the backlight: its DisplayConfig lists it (the Backlight property: a serial, then each panel's
- * connector, min, max and value) and sets it (SetBacklight), and the shell's brightness slider goes through the
- * same object. Writing /sys behind mutter's back would leave the shell's slider and its saved level behind.
- *
- * The slider stands where the shell's does: VibeOS's brightness.js maps its slider to the backlight on the
- * power GAMMA (1.9), so that the levels comfortable indoors are not all in the first fifth. The two must agree, or
- * one slider would jump when the other moves. Adaptive brightness (brightness.js too) keeps a level set here as
- * its offset from the light's level. */
-
-#define BRIGHTNESS_GAMMA 1.9
+ * ns-brightness.h has what the slider shows and how it sets the backlight: the shell's slider as it announces it
+ * (mutter's Backlight property misses the shade, auto brightness and the keys), set through mutter's SetBacklight. */
 
 typedef struct {
-  GDBusProxy *config;           /* org.gnome.Mutter.DisplayConfig */
-  GtkWidget  *row, *scale;
-  guint       serial;           /* the Backlight property's, which SetBacklight must name */
-  char       *connector;
-  int         min, max;
-  gboolean    syncing;          /* the slider is being moved to the backlight, not by a finger */
+  NsBrightness *brightness;
+  GtkWidget    *row, *scale;
+  gboolean      syncing;        /* the slider is being moved to the level, not by a finger */
 } Brightness;
 
 static void
 brightness_free (Brightness *b)
 {
-  if (b->config)
-    g_signal_handlers_disconnect_by_data (b->config, b);
-  g_clear_object (&b->config);
-  g_free (b->connector);
+  g_clear_pointer (&b->brightness, ns_brightness_free);
   g_free (b);
 }
 
-/* the first panel mutter lists that is on: its connector, range and level, the slider moved to it */
+/* the row shown once mutter lists a panel that is on, the slider moved to the level */
 static void
-brightness_read (Brightness *b)
+brightness_changed (NsBrightness *brightness, gpointer data)
 {
-  /* the page went while mutter was being asked: nothing to show it in */
+  Brightness *b = data;
+  /* the page went: nothing to show it in */
   if (!gtk_widget_get_parent (b->row))
     return;
-  g_autoptr (GVariant) v = g_dbus_proxy_get_cached_property (b->config, "Backlight");
-  gboolean found = FALSE;
-  int value = 0;
-  if (v && g_variant_is_of_type (v, G_VARIANT_TYPE ("(uaa{sv})"))) {
-    g_autoptr (GVariant) monitors = NULL;
-    g_variant_get (v, "(u@aa{sv})", &b->serial, &monitors);
-    for (gsize i = 0; i < g_variant_n_children (monitors) && !found; i++) {
-      g_autoptr (GVariant) m = g_variant_get_child_value (monitors, i);
-      const char *connector;
-      gboolean active = TRUE;
-      g_variant_lookup (m, "active", "b", &active);
-      if (!active || !g_variant_lookup (m, "connector", "&s", &connector) || !g_variant_lookup (m, "min", "i", &b->min)
-          || !g_variant_lookup (m, "max", "i", &b->max) || !g_variant_lookup (m, "value", "i", &value)
-          || b->max <= b->min)
-        continue;
-      g_free (b->connector);
-      b->connector = g_strdup (connector);
-      found = TRUE;
-    }
-  }
+  gboolean found = ns_brightness_found (brightness);
   gtk_widget_set_visible (b->row, found);
   if (found)
     ns_group_set_visible (gtk_widget_get_parent (b->row), TRUE);
   /* not while a finger is on it */
   if (!found || gtk_widget_get_state_flags (b->scale) & GTK_STATE_FLAG_ACTIVE)
     return;
-  double level = CLAMP ((double) (value - b->min) / (b->max - b->min), 0, 1);
   b->syncing = TRUE;
-  gtk_range_set_value (GTK_RANGE (b->scale), 100 * pow (level, 1 / BRIGHTNESS_GAMMA));
+  gtk_range_set_value (GTK_RANGE (b->scale), 100 * ns_brightness_level (brightness));
   b->syncing = FALSE;
 }
 
 static void
 brightness_moved (GtkRange *r, Brightness *b)
 {
-  if (b->syncing || !b->connector)
-    return;
-  double level = pow (gtk_range_get_value (r) / 100, BRIGHTNESS_GAMMA);
-  int value = (int) lround (b->min + (b->max - b->min) * level);
-  /* a backlight whose range starts at 0 would go dark at the slider's start: the darkest step is 1 */
-  value = MAX (value, MAX (b->min, 1));
-  g_dbus_proxy_call (b->config, "SetBacklight", g_variant_new ("(usi)", b->serial, b->connector, value),
-                     G_DBUS_CALL_FLAGS_NONE, -1, NULL, NULL, NULL);
-}
-
-static void
-brightness_changed (GDBusProxy *config, GVariant *changed, GStrv invalidated, Brightness *b)
-{
-  if (g_variant_lookup_value (changed, "Backlight", NULL))
-    brightness_read (b);
-}
-
-static void
-brightness_proxy (GObject *src, GAsyncResult *res, gpointer row)
-{
-  Brightness *b = g_object_get_data (row, "ns-brightness");
-  b->config = g_dbus_proxy_new_for_bus_finish (res, NULL);
-  if (b->config) {
-    g_signal_connect (b->config, "g-properties-changed", G_CALLBACK (brightness_changed), b);
-    brightness_read (b);
-  }
-  g_object_unref (row);
+  if (!b->syncing)
+    ns_brightness_set_level (b->brightness, gtk_range_get_value (r) / 100);
 }
 
 /* the slider's row, hidden until mutter lists a backlight */
@@ -695,9 +640,7 @@ brightness_row (GtkWidget *g)
   gtk_widget_set_visible (b->row, FALSE);
   g_object_set_data_full (G_OBJECT (b->row), "ns-brightness", b, (GDestroyNotify) brightness_free);
   g_signal_connect (b->scale, "value-changed", G_CALLBACK (brightness_moved), b);
-  g_dbus_proxy_new_for_bus (G_BUS_TYPE_SESSION, G_DBUS_PROXY_FLAGS_DO_NOT_CONNECT_SIGNALS, NULL,
-                            "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
-                            "org.gnome.Mutter.DisplayConfig", NULL, brightness_proxy, g_object_ref (b->row));
+  b->brightness = ns_brightness_new (brightness_changed, b);
 }
 
 /* Adaptive brightness is gnome-settings-daemon's ambient-enabled key, which brightness.js reads; it needs a light
@@ -1276,35 +1219,29 @@ charge_mah_got (GObject *src, GAsyncResult *res, gpointer page)
   g_object_unref (page);
 }
 
+/* The level and what the battery is doing. On battery, the time it lasts is libvibeos's estimate from the phone's
+ * own use, asleep most of the time (vibeos-battery.h), said as Android's page says it: "Until about 14:30", "About 1
+ * day 4 h left". UPower's TimeToEmpty is the drain of the moment, with the screen on and Settings open: a fraction
+ * of what the charge lasts. The time to full is UPower's: a charge's rate holds. */
 static void
 charge_got (GObject *src, GAsyncResult *res, gpointer page)
 {
   Charge *ch = g_object_get_data (page, "charge");
-  g_autoptr (GVariant) v = g_dbus_connection_call_finish (G_DBUS_CONNECTION (src), res, NULL);
-  g_autoptr (GVariant) props = NULL;
-  if (v)
-    g_variant_get (v, "(@a{sv})", &props);
-  double p = 0;
-  guint32 st = 0;
-  gint64 empty = 0, full = 0;
-  if (props) {
-    g_variant_lookup (props, "Percentage", "d", &p);
-    g_variant_lookup (props, "State", "u", &st);
-    g_variant_lookup (props, "TimeToEmpty", "x", &empty);
-    g_variant_lookup (props, "TimeToFull", "x", &full);
-  }
+  VibeosBatteryEstimate e = { 0 };
+  gboolean known = vibeos_battery_estimate_finish (res, &e, NULL);
+  double p = known ? e.percent : 0;
   g_autofree char *big = g_strdup_printf ("%.0f", p);
   gtk_label_set_text (GTK_LABEL (ch->big), big);
   ch->level = p;
   gtk_widget_queue_draw (ch->bar);
-  g_autofree char *left = duration (empty);
-  g_autofree char *tofull = duration (full);
+  g_autofree char *left = known ? vibeos_battery_format_left (e.seconds_left, NULL) : NULL;
+  g_autofree char *tofull = known ? duration (e.time_to_full) : NULL;
   /* TRANSLATORS: %s is a time ("1 h 20 min") */
-  g_autofree char *say = st == 1 ? (tofull ? g_strdup_printf (_("Charging • full in %s"),
-                                                              tofull) : g_strdup (_("Charging")))
-                       : st == 4 ? g_strdup (_("Fully charged"))
-                       : left ? g_strdup_printf (_("About %s left"), left) : g_strdup (_("On battery"));
-  gtk_label_set_text (GTK_LABEL (ch->state), props ? say : _("No battery information"));
+  g_autofree char *say = e.state == VIBEOS_BATTERY_CHARGING
+                         ? (tofull ? g_strdup_printf (_("Charging • full in %s"), tofull) : g_strdup (_("Charging")))
+                         : e.state == VIBEOS_BATTERY_FULL ? g_strdup (_("Fully charged"))
+                         : left ? g_steal_pointer (&left) : g_strdup (_("On battery"));
+  gtk_label_set_text (GTK_LABEL (ch->state), known ? say : _("No battery information"));
   g_object_unref (page);
 }
 
@@ -1552,9 +1489,8 @@ ns_page_battery (GtkWidget *row, gpointer data)
   gtk_widget_set_visible (ch->mah, FALSE);
   gtk_box_append (GTK_BOX (line), ch->mah);
   gtk_box_append (GTK_BOX (head), line);
-  ch->bar = gtk_drawing_area_new ();
+  ch->bar = ns_still_new (charge_bar_draw, ch);
   gtk_widget_add_css_class (ch->bar, "ns-battery-bar");
-  gtk_drawing_area_set_draw_func (GTK_DRAWING_AREA (ch->bar), charge_bar_draw, ch, NULL);
   gtk_box_append (GTK_BOX (head), ch->bar);
   ch->state = gtk_label_new ("");
   gtk_label_set_xalign (GTK_LABEL (ch->state), 0);
@@ -1563,12 +1499,7 @@ ns_page_battery (GtkWidget *row, gpointer data)
   gtk_box_append (GTK_BOX (c), head);
   g_autoptr (GTask) mah = g_task_new (NULL, NULL, charge_mah_got, g_object_ref (page));
   g_task_run_in_thread (mah, charge_mah_read);
-  g_autoptr (GDBusConnection) bus = g_bus_get_sync (G_BUS_TYPE_SYSTEM, NULL, NULL);
-  if (bus)
-    g_dbus_connection_call (bus, "org.freedesktop.UPower", "/org/freedesktop/UPower/devices/DisplayDevice",
-                            "org.freedesktop.DBus.Properties", "GetAll",
-                            g_variant_new ("(s)", "org.freedesktop.UPower.Device"), G_VARIANT_TYPE ("(a{sv})"),
-                            G_DBUS_CALL_FLAGS_NONE, 3000, NULL, charge_got, g_object_ref (page));
+  vibeos_battery_estimate_async (NULL, charge_got, g_object_ref (page));
 
   /* No "Show battery percentage" (org.gnome.desktop.interface show-battery-percentage): the status bar's battery
    * (statusbar.js paintBattery) has no number in it yet. It needs the level drawn into the battery's body when the
@@ -1598,32 +1529,62 @@ static const struct {
   { N_("Pink"), "pink", 0xd56199 }, { N_("Purple"), "purple", 0x9141ac }, { N_("Slate"), "slate", 0x6f8396 },
 };
 
+/* A colour's circle, with a ring around it while its button is on. Drawn with GTK's own nodes, which the GPU draws: a
+ * GtkDrawingArea's cairo is drawn by the CPU and uploaded again in every frame of a scroll. */
+#define NS_TYPE_SWATCH (ns_swatch_get_type ())
+G_DECLARE_FINAL_TYPE (NsSwatch, ns_swatch, NS, SWATCH, GtkWidget)
+
+struct _NsSwatch {
+  GtkWidget parent_instance;
+  guint     accent;             /* in accents */
+};
+
+G_DEFINE_FINAL_TYPE (NsSwatch, ns_swatch, GTK_TYPE_WIDGET)
+
 static void
-swatch_draw (GtkDrawingArea *area, cairo_t *cr, int w, int h, gpointer data)
+disc (GtkSnapshot *snapshot, const GdkRGBA *color, float cx, float cy, float r)
 {
-  guint32 seed = accents[GPOINTER_TO_UINT (data)].seed;
-  GtkWidget *b = gtk_widget_get_parent (GTK_WIDGET (area));
-  gboolean on = gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (b));
-  double r = MIN (w, h) / 2.0;
-  if (on) {
-    GdkRGBA ring = vibeos_color (VIBEOS_ON_SURFACE);
-    gdk_cairo_set_source_rgba (cr, &ring);
-    cairo_arc (cr, w / 2.0, h / 2.0, r, 0, 2 * G_PI);
-    cairo_fill (cr);
-    GdkRGBA gap = vibeos_color (VIBEOS_SURFACE_BRIGHT);
-    gdk_cairo_set_source_rgba (cr, &gap);
-    cairo_arc (cr, w / 2.0, h / 2.0, r * 0.88, 0, 2 * G_PI);
-    cairo_fill (cr);
-    r *= 0.76;
+  graphene_rect_t box = GRAPHENE_RECT_INIT (cx - r, cy - r, 2 * r, 2 * r);
+  GskRoundedRect round;
+
+  gsk_rounded_rect_init_from_rect (&round, &box, r);
+  gtk_snapshot_push_rounded_clip (snapshot, &round);
+  gtk_snapshot_append_color (snapshot, color, &box);
+  gtk_snapshot_pop (snapshot);
+}
+
+static void
+ns_swatch_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
+{
+  float w = gtk_widget_get_width (widget), h = gtk_widget_get_height (widget);
+  float cx = w / 2, cy = h / 2, r = MIN (w, h) / 2;
+
+  if (gtk_toggle_button_get_active (GTK_TOGGLE_BUTTON (gtk_widget_get_parent (widget)))) {
+    GdkRGBA ring = vibeos_color (VIBEOS_ON_SURFACE), gap = vibeos_color (VIBEOS_SURFACE_BRIGHT);
+
+    disc (snapshot, &ring, cx, cy, r);
+    disc (snapshot, &gap, cx, cy, r * 0.88f);
+    r *= 0.76f;
   }
   /* the primary of the seed's scheme, light or dark as the app is now */
   TonalScheme scheme;
   gboolean dark = vibeos_theme_get_dark (vibeos_theme_get_default ());
-  tonal_scheme_init (&scheme, 0xff000000 | seed, TONAL_VARIANT_TONAL_SPOT, dark, 0, TONAL_SPEC_2025);
+  tonal_scheme_init (&scheme, 0xff000000 | accents[NS_SWATCH (widget)->accent].seed, TONAL_VARIANT_TONAL_SPOT, dark, 0,
+                     TONAL_SPEC_2025);
   guint32 c = tonal_scheme_color (&scheme, TONAL_PRIMARY);
-  cairo_set_source_rgb (cr, ((c >> 16) & 0xff) / 255.0, ((c >> 8) & 0xff) / 255.0, (c & 0xff) / 255.0);
-  cairo_arc (cr, w / 2.0, h / 2.0, r, 0, 2 * G_PI);
-  cairo_fill (cr);
+  GdkRGBA primary = { ((c >> 16) & 0xff) / 255.0f, ((c >> 8) & 0xff) / 255.0f, (c & 0xff) / 255.0f, 1 };
+  disc (snapshot, &primary, cx, cy, r);
+}
+
+static void
+ns_swatch_class_init (NsSwatchClass *klass)
+{
+  GTK_WIDGET_CLASS (klass)->snapshot = ns_swatch_snapshot;
+}
+
+static void
+ns_swatch_init (NsSwatch *self)
+{
 }
 
 static void
@@ -1670,10 +1631,10 @@ accent_picker (GSettings *theme)
     GtkWidget *b = gtk_toggle_button_new ();
     gtk_widget_add_css_class (b, "ns-swatch");
     gtk_accessible_update_property (GTK_ACCESSIBLE (b), GTK_ACCESSIBLE_PROPERTY_LABEL, _(accents[i].name), -1);
-    GtkWidget *dot = gtk_drawing_area_new ();
+    GtkWidget *dot = g_object_new (NS_TYPE_SWATCH, NULL);
+    NS_SWATCH (dot)->accent = i;
     gtk_widget_set_hexpand (dot, TRUE);
     gtk_widget_set_vexpand (dot, TRUE);
-    gtk_drawing_area_set_draw_func (GTK_DRAWING_AREA (dot), swatch_draw, GUINT_TO_POINTER (i), NULL);
     gtk_button_set_child (GTK_BUTTON (b), dot);
     gtk_widget_set_halign (b, GTK_ALIGN_CENTER);
     if (first)
@@ -1698,7 +1659,8 @@ accent_picker (GSettings *theme)
  * VibeOS apps follow vibeos.Interface font at once (libvibeos, extension/theme.js); GNOME's own apps follow
  * org.gnome.desktop.interface font-name, set with it. */
 
-/* a label in `family`'s face, NULL for the system's (the apps' VibeOS Roboto), over the stylesheet's family */
+/* a label in `family`'s face, NULL for the system's (the apps' VibeOS Roboto: Roboto Flex), over the stylesheet's
+ * family */
 static GtkWidget *
 font_label (const char *text, const char *family, const char *css_class)
 {
@@ -1755,17 +1717,22 @@ font_changed (GSettings *ui, const char *key, GtkWidget *flow)
 }
 
 static GtkWidget *
-font_picker (GSettings *ui)
+font_flow (GSettings *ui)
 {
   g_autofree char *lang = ns_font_language ();
   g_autoptr (GPtrArray) choices = ns_font_choices (ns_fonts, lang);
+  g_autoptr (GPtrArray) extra = ns_font_choices (ns_fonts_extra, lang);
   GtkWidget *flow = gtk_flow_box_new ();
   GtkWidget *first = NULL;
 
+  /* then vibeos-fonts-extra's, where installed */
+  g_ptr_array_extend (choices, extra, NULL, NULL);
   gtk_widget_add_css_class (flow, "ns-fonts");
   gtk_flow_box_set_selection_mode (GTK_FLOW_BOX (flow), GTK_SELECTION_NONE);
   gtk_flow_box_set_homogeneous (GTK_FLOW_BOX (flow), TRUE);
-  gtk_flow_box_set_min_children_per_line (GTK_FLOW_BOX (flow), 3);
+  /* two a line on a phone, up to five where there is room: three (104 dp each, the card's padding round them) asked
+   * 376 dp of the page, more than a phone's 360, and the page went past the screen's edge */
+  gtk_flow_box_set_min_children_per_line (GTK_FLOW_BOX (flow), 2);
   gtk_flow_box_set_max_children_per_line (GTK_FLOW_BOX (flow), 5);
   /* System first, then the fonts */
   g_ptr_array_insert (choices, 0, NULL);
@@ -1773,14 +1740,14 @@ font_picker (GSettings *ui)
     const char *family = choices->pdata[i];
     GtkWidget *b = gtk_toggle_button_new ();
     GtkWidget *v = gtk_box_new (GTK_ORIENTATION_VERTICAL, 2);
+    g_autofree char *name = family ? ns_font_label (family) : g_strdup (_("System"));
     gtk_widget_add_css_class (b, "ns-font");
     /* TRANSLATORS: a font's preview, shown in each font Settings offers: a capital and a small letter of your
      * alphabet (in an alphabet without capitals, two of its letters) */
     gtk_box_append (GTK_BOX (v), font_label (_("Aa"), family, "ns-font-sample"));
-    gtk_box_append (GTK_BOX (v), font_label (family ? family : _("System"), family, "ns-font-name"));
+    gtk_box_append (GTK_BOX (v), font_label (name, family, "ns-font-name"));
     gtk_button_set_child (GTK_BUTTON (b), v);
-    gtk_accessible_update_property (GTK_ACCESSIBLE (b), GTK_ACCESSIBLE_PROPERTY_LABEL, family ? family : _("System"),
-                                    -1);
+    gtk_accessible_update_property (GTK_ACCESSIBLE (b), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
     if (first)
       gtk_toggle_button_set_group (GTK_TOGGLE_BUTTON (b), GTK_TOGGLE_BUTTON (first));
     else
@@ -1792,6 +1759,28 @@ font_picker (GSettings *ui)
   font_changed (ui, "font", flow);
   g_signal_connect_object (ui, "changed::font", G_CALLBACK (font_changed), flow, 0);
   return flow;
+}
+
+/* the picker built again in its holder: Extra fonts installed or removed one */
+static void
+font_picker_refresh (GtkWidget *holder)
+{
+  GtkWidget *old = gtk_widget_get_first_child (holder);
+
+  if (old)
+    gtk_box_remove (GTK_BOX (holder), old);
+  gtk_box_append (GTK_BOX (holder), font_flow (g_object_get_data (G_OBJECT (holder), "ns-ui")));
+}
+
+static GtkWidget *
+font_picker (GSettings *ui)
+{
+  GtkWidget *holder = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
+
+  g_object_set_data_full (G_OBJECT (holder), "ns-ui", g_object_ref (ui), g_object_unref);
+  font_picker_refresh (holder);
+  ns_fonts_extra_watch (holder, font_picker_refresh);
+  return holder;
 }
 
 static void
@@ -1849,6 +1838,9 @@ ns_page_wallpaper (GtkWidget *row, gpointer data)
   GSettings *ui = ns_page_settings (page, "vibeos.Interface");
   if (ui && ns_has_key (ui, "font"))
     ns_row_widget (g, _("Font"), font_picker (ui));
+  /* vibeos-fonts-extra's, where it is installed */
+  if (ns_fonts_extra_available ())
+    page_row (g, "font-x-generic-symbolic", _("Extra fonts"), _("Decorative fonts from FontSpace"), ns_page_extra_fonts);
   /* the launcher's own options (its grid, its icons) are the Home screen entry's, under the main menu */
   ns_push (page);
 }

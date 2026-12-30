@@ -57,6 +57,19 @@
 // flashes); the backlight read at its bottom is never kept, and is undone when it comes just after a change (a panel
 // coming back up). The backlight is never set to 0: the darkest step is 1, as in Settings.
 //
+// No light sensor: iio-sensor-proxy running without one (HasAmbientLight false: the Galaxy S22, 12-27, until its sensor
+// hub is up, or a boot where the hub did not come up). gsd-power sends no target then, but one it sent while there was
+// a light stays set after the light has gone (it claims the light with auto on, sensor or not). That target made auto
+// claim a light that was not there: iio-sensor-proxy returns such a claim at once, with LightLevel 0 in "vendor" units,
+// which was taken for a sensor in its vendor's units, and the shell's own auto brightness got gsd-power's target: the
+// slider was only a bias around it (the backlight at 98 of 255 for a slider put at 70, tests/brightness-nolight.js).
+// Auto now follows nothing and claims nothing without a light: the slider is the user's alone, with the setting on or
+// off, and the brightness stays where the light left it. A sensor in its vendor's units that goes leaves the shell's
+// own auto brightness on gsd-power's last target, as before: taking it away would move the backlight by itself.
+// iio-sensor-proxy tells every client when the light comes or goes, claimed or not (VibeOS's since 3.9-1+vibeos1). A
+// light that comes back is followed from the first reading that holds, which leaves the level as it is.
+// iio-sensor-proxy gone (a crash, a restart) is not this case: its light is unknown until it is back (above).
+//
 // Each change is logged ("vibeos: brightness: ..."): a start, a dim and its end, auto's eases, a level put back after a
 // monitor change, a backlight set outside the shell, and the slider's own moves once it has stayed a second.
 import Gio from 'gi://Gio';
@@ -413,6 +426,7 @@ export class Brightness {
         this._setting = false;
         this._easeId = 0;
         this._lux = null;            // the sensor reads lux (true) or its vendor's units (false); null: not read yet
+        this._noLightLogged = false; // iio-sensor-proxy was last found running without a light (logged each way)
         this._claimOwner = null;     // the iio-sensor-proxy (its unique name) the light is claimed on, or being claimed
         this._claimSerial = 0;       // a reply to an older claim, or to one let go since, is not this claim's
         this._settled = false;       // a reading of this claim has held LIGHT_SETTLE_MS
@@ -474,19 +488,34 @@ export class Brightness {
         scale?.connectObject('notify::value', () => this._onScale(), this);
     }
 
-    // Auto follows the light with the setting on and gsd-power's target set (the screen on, the session active). A
-    // sensor that has read in its vendor's units is the shell's own auto brightness, on gsd-power's target, as before;
-    // a lux sensor's, or one not read yet (iio-sensor-proxy gone, or just started), is never handed to it.
+    // Auto follows the light with the setting on, gsd-power's target set (the screen on, the session active) and a
+    // light there to follow. A sensor that has read in its vendor's units is the shell's own auto brightness, on
+    // gsd-power's target, as before; a lux sensor's, or one not read yet (iio-sensor-proxy gone, or just started), is
+    // never handed to it. With no light (_noLight) auto follows nothing: the slider is the user's alone.
     _update() {
+        const noLight = this._noLight();
+        if (this._sensor?.g_name_owner && noLight !== this._noLightLogged) {
+            this._noLightLogged = noLight;
+            console.log(`vibeos: brightness: ${noLight ? 'iio-sensor-proxy has no light sensor: auto follows ' +
+                'nothing, the slider is the user\'s alone' : 'a light sensor again: auto follows it, from the first ' +
+                'reading that holds'}`);
+        }
         const auto = this._power.get_boolean('ambient-enabled') && !this._paused;
         this._setShellTarget(auto && this._lux === false ? this._gsdTarget : -1);
-        const active = auto && this._lux !== false && this._gsdTarget >= 0;
+        const active = auto && !noLight && this._lux !== false && this._gsdTarget >= 0;
         if (active !== this._active) {
             this._active = active;
             this._luxGoal = -1;
             this._stopEase();
         }
         this._syncClaim();
+    }
+
+    // iio-sensor-proxy running, and without a light sensor. Gone (or not there yet) is not that: unknown until back
+    _noLight() {
+        if (!this._sensor?.g_name_owner)
+            return false;
+        return this._sensor.get_cached_property('HasAmbientLight')?.unpack() !== true;
     }
 
     // The screen off at the ear in a call (power.js cover): auto follows no light meanwhile, as with the screen off,
@@ -553,20 +582,24 @@ export class Brightness {
     }
 
     // iio-sensor-proxy gone (it crashed: the Xiaomi Pad 5, 12-19) or started again: its claim went with it. The
-    // brightness stays where it is, an ease under way stops, and the light is claimed again from the new one.
+    // brightness stays where it is, an ease under way stops, and the light is claimed again from the new one, if it
+    // has a light (_update).
     _ownerChanged() {
         if (this._claimOwner !== null && this._claimOwner !== this._sensor.g_name_owner) {
             console.log('vibeos: brightness: iio-sensor-proxy gone or started again: the brightness kept, the light ' +
                 'claimed again');
             this._stopEase();
         }
-        this._syncClaim();
+        this._update();
     }
 
     // A reading of the light, sent to the shell's claim. The light appearing (HasAmbientLight, with LightLevel as it
-    // is, 0 in "vendor" units before the sensor's first reading) is no reading.
+    // is, 0 in "vendor" units before the sensor's first reading) is no reading. The light found or gone
+    // (HasAmbientLight alone, sent to every client, claimed or not) turns auto on or off (_update).
     _onProperties(changed) {
         const props = changed.deepUnpack();
+        if ('HasAmbientLight' in props)
+            this._update();
         if (this._claimOwner === null || this._claimOwner !== this._sensor.g_name_owner ||
             'HasAmbientLight' in props || !props.LightLevel)
             return;

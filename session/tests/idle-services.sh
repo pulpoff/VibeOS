@@ -10,7 +10,7 @@ ok() { echo "ok: $*"; }
 bad() { echo "FAIL: $*"; fail=1; }
 t=$(mktemp -d)
 trap 'rm -rf "$t"' EXIT
-for d in $(cd "$src" && ls -d systemd-user/*.service.d | grep -E 'SettingsDaemon\.(Smartcard|UsbProtection|Sharing)|localsearch-3|IBus'); do
+for d in $(cd "$src" && ls -d systemd-user/*.service.d | grep -E 'SettingsDaemon\.(Smartcard|UsbProtection|Sharing|Datetime)|localsearch-3|IBus'); do
 	f=$(ls "$src/$d"/*.conf)
 	unit=${d#systemd-user/}; unit=${unit%.d}
 	dest=/usr/lib/systemd/user/$d; dest=${dest#/usr/lib/systemd/user/systemd-user/}; dest=/usr/lib/systemd/user/$dest

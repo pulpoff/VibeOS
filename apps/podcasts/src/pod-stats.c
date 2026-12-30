@@ -592,7 +592,7 @@ feed_row (PodStatsPage *self, PodFeed *feed, const char *detail, int slice)
   gint64 *id = g_new (gint64, 1);
 
   pod_cover_set_radius (POD_COVER (cover), 6);
-  pod_cover_set (POD_COVER (cover), feed->image, pod_feed_get_title (feed));
+  pod_cover_set_feed (POD_COVER (cover), feed);
   gtk_widget_set_valign (cover, GTK_ALIGN_CENTER);
   gtk_box_append (GTK_BOX (box), cover);
   title = label_new (pod_feed_get_title (feed), "pod-stats-row-title");

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Load's AppStream entry: what the store (vibeos.top) and software centres show for it. "Load" is a name: it stays
+     "Load" in every language -->
+<component type="desktop-application">
+  <id>vibeos.Load</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Load</name>
+  <summary>Resources, processes and file systems</summary>
+  <description>
+    <p>Load shows what your phone or tablet is doing, on three tabs, as GNOME System Monitor does on a computer.</p>
+    <p>Resources: live graphs of the last minute, a point a second. The CPU, each core and all of them, by cluster on a phone with cores of different kinds; memory and swap, zram too; the network's receiving and sending; the disks' reading and writing. A tap on a graph's legend hides a line or shows it again.</p>
+    <p>Processes: every process with its CPU, memory and PID, sorted by any of them and searched by name or user, your own or all. A tap shows a process's details, and ends, force stops, pauses or resumes it or changes its priority. Another user's process asks for the screen lock's PIN or pattern first.</p>
+    <p>File Systems: each mounted file system with its device, its type and a bar of its use, and its used, free, available and total space.</p>
+    <p>Load updates only while you see it: in the background it reads nothing.</p>
+  </description>
+  <developer id="top.vibeos">
+    <name>VibeOS Project</name>
+  </developer>
+  <launchable type="desktop-id">vibeos.Load.desktop</launchable>
+  <url type="homepage">https://github.com/pulpoff/vibeos</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.3.1+1" date="2026-12-30">
+      <description>
+        <p>Load's first release, in Software.</p>
+      </description>
+    </release>
+  </releases>
+</component>

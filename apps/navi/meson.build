@@ -58,8 +58,8 @@ install_data('demo/berlin-tiergarten.geojson', install_dir: get_option('datadir'
 
 # ---- the app ----
 
-# what Navi knows without GTK: paths, Valhalla's routes, the guidance along them, search, the position, the sun, and
-# what Back does.
+# what Navi knows without GTK: paths, Valhalla's routes, the guidance along them, search, the position, the sun, what
+# Back and a touch on the map do, and the settings (navi.ini).
 # A static library the app and the tests share.
 core_deps = [dependency('gio-2.0', version: '>= 2.76'), dependency('gio-unix-2.0'), dependency('json-glib-1.0'),
              dependency('libsoup-3.0'),
@@ -70,7 +70,8 @@ locale_inc = include_directories('../../libvibeos')
 core = static_library('navi-core',
   'src/navi-geo.c', 'src/navi-route.c', 'src/navi-guidance.c', 'src/navi-mvt.c', 'src/navi-search.c',
   'src/navi-search-photon.c', 'src/navi-poi.c', 'src/navi-roadinfo.c', 'src/navi-cameras.c', 'src/navi-position.c', 'src/navi-sun.c',
-  'src/navi-compass.c', 'src/navi-back.c', 'src/navi-awake.c', 'src/navi-inhibit.c',
+  'src/navi-compass.c', 'src/navi-back.c', 'src/navi-awake.c', 'src/navi-inhibit.c', 'src/navi-tap.c',
+  'src/navi-settings.c',
   c_args: get_option('debug_privacy') ? ['-DNAVI_DEBUG'] : [],
   include_directories: locale_inc,
   dependencies: core_deps)
@@ -153,7 +154,7 @@ test('voice-choice', executable('test-voice-choice', 'tests/test-voice-choice.c'
      env: ['G_TEST_SRCDIR=' + meson.current_source_dir() / 'tests', 'G_TEST_BUILDDIR=' + meson.current_build_dir(),
            'GSETTINGS_SCHEMA_DIR=' + meson.current_build_dir()])
 navi = executable('vibeos-navi', 'src/navi-main.c', 'src/navi-window.c', 'src/navi-alerts.c', 'src/navi-panels.c',
-                  'src/navi-draw.c', 'src/navi-settings.c', 'src/navi-voice.c', 'src/navi-plan.c', voice_sources,
+                  'src/navi-draw.c', 'src/navi-voice.c', 'src/navi-plan.c', voice_sources,
                   c_args: app_args,
                   dependencies: [core_dep, navi_map_dep, dependency('vibeos-1'), dependency('spongy-gtk-1'),
                                  dependency('librsvg-2.0')] +

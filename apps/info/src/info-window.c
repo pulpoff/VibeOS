@@ -49,7 +49,8 @@ struct _Win {
   InfoBus      *bus;
   VibeosLayout *layout;
   guint         timer, interval;
-  gboolean      gl_read;
+  gboolean      estimating;             /* the battery's time left asked for, not answered yet */
+  gint64        estimated;              /* when it last was (monotonic, µs), 0: never */
 };
 
 static const VibeosAboutSection about_credits[] = {
@@ -348,32 +349,6 @@ share_report (gpointer data)
                                             G_DBUS_CALL_FLAGS_NONE, -1, fds, NULL, on_composed, win);
 }
 
-/* the GPU's names from OpenGL: asked for once, when they are first to be shown, as making a GL context can take a
- * moment (on a computer without a GPU of its own, seconds) */
-static void
-read_gl (Win *win)
-{
-  if (!win->prefs.gpu || win->gl_read)
-    return;
-  info_env_read_gl (&win->env, gtk_widget_get_display (win->window));
-  win->gl_read = TRUE;
-  win->pages[INFO_TAB_SOC].filled = win->pages[INFO_TAB_SYSTEM].filled = FALSE;
-}
-
-static gboolean
-on_gl_idle (gpointer data)
-{
-  Win *win = g_object_get_data (G_OBJECT (data), "info-win");
-
-  if (win && !win->gl_read && win->prefs.gpu)
-    {
-      read_gl (win);
-      if (win->current == INFO_TAB_SOC || win->current == INFO_TAB_SYSTEM)
-        refresh (win);
-    }
-  return G_SOURCE_REMOVE;
-}
-
 /* ---- Settings ------------------------------------------------------------------------------------------------- */
 
 static void
@@ -384,7 +359,6 @@ prefs_changed (Win *win)
 
   if (!info_prefs_save (&win->prefs, path, &error))
     g_warning ("Could not keep the settings: %s", error->message);
-  read_gl (win);
   for (int i = 0; i < INFO_N_TABS; i++)
     win->pages[i].filled = FALSE;
   refresh (win);
@@ -599,6 +573,39 @@ update_activity (Win *win)
     win->timer = g_timeout_add (interval, on_tick, win);
 }
 
+/* The battery's time left on how the phone is used (vibeos-battery.h: UPower's history, a few ms in a thread),
+ * asked for at the start and then once a minute at most while the Battery tab shows: it moves by the hour. Each
+ * answer holds the window. */
+#define ESTIMATE_EVERY_US (60 * G_USEC_PER_SEC)
+
+static void
+on_estimate (GObject *source, GAsyncResult *result, gpointer data)
+{
+  g_autoptr(GtkWidget) window = data;
+  Win *win = g_object_get_data (G_OBJECT (window), "info-win");
+  VibeosBatteryEstimate estimate;
+  gboolean known = vibeos_battery_estimate_finish (result, &estimate, NULL);
+
+  if (!win)
+    return;
+  win->estimating = FALSE;
+  info_env_set_battery (&win->env, known ? &estimate : NULL);
+  if (win->current == INFO_TAB_BATTERY && visible (win))
+    refresh (win);
+}
+
+static void
+estimate_battery (Win *win)
+{
+  gint64 now = g_get_monotonic_time ();
+
+  if (win->estimating || (win->estimated && now - win->estimated < ESTIMATE_EVERY_US))
+    return;
+  win->estimating = TRUE;
+  win->estimated = now;
+  vibeos_battery_estimate_async (NULL, on_estimate, g_object_ref (win->window));
+}
+
 static void
 refresh (Win *win)
 {
@@ -606,6 +613,8 @@ refresh (Win *win)
 
   if (win->current == INFO_TAB_ABOUT)
     return;
+  if (win->current == INFO_TAB_BATTERY)
+    estimate_battery (win);
   info_state_refresh (win->state, win->current);
   info_bus_read (win->bus, &win->env);
   /* (the screen turns, or the window moves to another) */
@@ -662,8 +671,6 @@ on_tab_selected (GtkWidget *widget, int index, Win *win)
 static void
 on_shown (Win *win)
 {
-  if (!win->gl_read && gtk_widget_get_mapped (win->window))
-    g_idle_add_full (G_PRIORITY_LOW, on_gl_idle, g_object_ref (win->window), g_object_unref);
   update_activity (win);
   if (visible (win))
     refresh (win);
@@ -779,6 +786,8 @@ info_window_new (GtkApplication *app)
   win->state = info_state_new ();
   info_env_read_versions (&win->env);
   win->bus = info_bus_new (G_CALLBACK (on_bus_changed), win);
+  /* (for the report too, which has the Battery tab in it) */
+  estimate_battery (win);
   win->current = -1;
 
   win->bar = vibeos_top_bar_new (_("Info"));
@@ -822,7 +831,7 @@ info_window_new (GtkApplication *app)
   vibeos_window_set_content (GTK_WINDOW (window), content);
   add_back_keys (win);
 
-  /* the first tab now, the GPU's names from OpenGL once the window shows */
+  /* the first tab now */
   g_signal_connect_swapped (win->layout, "changed", G_CALLBACK (update_layout), win);
   g_signal_connect_swapped (window, "notify::suspended", G_CALLBACK (on_shown), win);
   g_signal_connect_swapped (window, "map", G_CALLBACK (on_shown), win);

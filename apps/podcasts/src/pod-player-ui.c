@@ -844,7 +844,7 @@ mini_update_texts (PodMiniPlayer *self)
     return;
   label_set (self->title, e->title ? e->title : "");
   label_set (self->podcast, e->feed_title ? e->feed_title : "");
-  pod_cover_set (POD_COVER (self->cover), pod_episode_get_image (e), e->feed_title);
+  pod_cover_set_episode (POD_COVER (self->cover), e, NULL, NULL);
   described = g_strdup_printf ("%s, %s", e->title ? e->title : "", e->feed_title ? e->feed_title : "");
   gtk_accessible_update_property (GTK_ACCESSIBLE (self->press), GTK_ACCESSIBLE_PROPERTY_LABEL, described,
                                   GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, _("Opens the player"), -1);
@@ -1103,8 +1103,7 @@ update_cover (PodFullPlayer *self)
   /* the chapter's own picture while it plays */
   if (chapters && index >= 0 && index < (int) chapters->len)
     image = ((PodChapter *) chapters->pdata[index])->image;
-  pod_cover_set (POD_COVER (self->cover), image && *image ? image : pod_episode_get_image (self->episode),
-                 self->episode->feed_title);
+  pod_cover_set_episode (POD_COVER (self->cover), self->episode, image, NULL);
 }
 
 static void
@@ -1259,8 +1258,8 @@ chapter_row_new (PodFullPlayer *self, PodChapter *chapter, gint64 end_ms, int in
       gboolean own = chapter->image && *chapter->image;
 
       pod_cover_set_radius (POD_COVER (cover), 6);
-      pod_cover_set (POD_COVER (cover), own ? chapter->image : pod_episode_get_image (self->episode),
-                     own ? chapter->title : self->episode->feed_title);
+      pod_cover_set_episode (POD_COVER (cover), self->episode, own ? chapter->image : NULL,
+                             own ? chapter->title : NULL);
       gtk_widget_set_valign (cover, GTK_ALIGN_CENTER);
       gtk_box_append (GTK_BOX (box), cover);
     }

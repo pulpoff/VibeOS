@@ -826,6 +826,7 @@ ICONS = {
     "installer":  lambda: coin("box-open", 0.56, seed=27),
     "android":    lambda: coin("android", 0.56, seed=28),
     "download":   lambda: coin("download", 0.55, seed=29),
+    "load":       lambda: coin("chart-line", 0.56, seed=36),
     # the apps with a mark of their own, kept: Vibe's head (glyphs/vibe.svg), Navi's turn sign, VibeGram's two
     # bubbles, Racer's flag, Yesman's thumb, MeinBlox's cubes
     "vibe":       lambda: coin("glyphs/vibe", 0.56, seed=30),

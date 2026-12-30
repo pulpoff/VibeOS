@@ -76,10 +76,10 @@ test_restart_child = executable('test-restart-child', 'test-restart-child.c', '.
 test('restart', find_program('python3'), args: [files('test-restart.py'), meson.current_build_dir()],
   depends: test_restart_child, env: test_env, timeout: 120)
 
-# VibeosFitLabel's scale, measured in the font in libvibeos/fonts
+# VibeosFitLabel's scale, measured in the apps' font, Roboto Flex (fonts/robotoflex)
 test_fit = executable('test-fit', 'test-fit.c',
   dependencies: [vibeos_dep, dependency('fontconfig'), dependency('pangocairo'), libm],
-  c_args: ['-DFONT="@0@"'.format(meson.current_source_dir() / '..' / 'fonts' / 'VibeosRoboto.ttf')])
+  c_args: ['-DFONT="@0@"'.format(meson.current_source_dir() / '..' / '..' / 'fonts' / 'robotoflex' / 'RobotoFlex.ttf')])
 test('fit', test_fit, env: test_env)
 
 # an app's icon from the launcher's icon pack (vibeos-app-icon.h), in a data dir and a schema dir of the test's own
@@ -93,3 +93,9 @@ test_location = executable('test-location', 'test-location.c', '../vibeos-locati
   include_directories: include_directories('..'), dependencies: dependency('gio-2.0'))
 test('location', test_location, env: test_env + ['GSETTINGS_SCHEMA_DIR=' + meson.current_build_dir()], timeout: 60)
 test('location-no-schema', test_location, args: ['no-schema'], env: test_env + ['GSETTINGS_SCHEMA_DIR='])
+
+# the battery's time left (vibeos-battery.h): UPower's history read and measured, with the charging and its restarts
+# cut out; each device's drain asleep; the model before there is a day of history, its blend into it, and the owner's
+# 12 to 18 h at 55 %; and the time in words, rounded, as Android's battery page says it (English, 24 hours)
+test_battery = executable('test-battery', 'test-battery.c', test_schemas, dependencies: [vibeos_dep, libm])
+test('battery', test_battery, env: test_env + ['GSETTINGS_SCHEMA_DIR=' + meson.current_build_dir()])

@@ -1,0 +1,5 @@
+VibeOSTestLatin.ttf: test-fonts-extra's stand-in for vibeos-fonts-extra's decorative faces, whose files cannot be in
+the repository. It is Droid Sans Mono (apps/camera/data/fonts/DroidSansMono.ttf, Apache-2.0, by Ascender
+Corporation for Google) cut down with fontTools 4.57 to U+0020-U+007E and U+0410-U+042F, without hinting, and named
+"VibeOS Test Latin" (name IDs 1, 3, 4, 5, 6 and 16): basic Latin and capital Cyrillic, no accented letter, as the
+Fontry's JLS Data Gothic has them. Its copyright and licence notices (name IDs 0, 13, 14) are Droid's, kept.

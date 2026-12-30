@@ -34,7 +34,7 @@ import {extraKeyAt, extraKeys, formFactor, keyAt, measure, moreKeyAt, placeKeys,
     from './geometry.js';
 import {keyboardClaimed} from './claims.js';
 import {KeyboardPalette} from './palette.js';
-import {ExtraKeysCanvas, KeysCanvas, labelWidth, MoreKeysPanel, NavCanvas, PressedKey, StripCanvas}
+import {ExtraKeysCanvas, KeysCanvas, labelWidth, MoreKeysPanel, NavCanvas, PressedKey, setDensity, StripCanvas}
     from './renderer.js';
 import {atSentenceStart, autocorrection, Learnt, Lexicon, neighboursOf, placeInStrip, suggest, wordsBefore} from './suggest.js';
 
@@ -1018,6 +1018,7 @@ class VibeosKeyboard extends KeyboardUI.Keyboard {
         if (!monitor)
             return;
         const scale = monitor.geometry_scale ?? global.display.get_monitor_scale(monitor.index);
+        setDensity(scale);
         const work = Main.layoutManager.getWorkAreaForMonitor(monitor.index);
         const form = formFactor(monitor.width, monitor.height);
         const geometry = layoutData('geometry')[form];

@@ -189,6 +189,59 @@ logged (Proxy *p, const char *log)
   return !strcmp (p->log->str, log) && !p->unanswered;
 }
 
+/* `s`'s words from the `from`th, `n` of them (all the rest with n < 0), sorted and joined by spaces */
+static char *
+sorted_words (const char *s, int from, int n)
+{
+  g_auto(GStrv) all = g_strsplit (s, " ", -1);
+  int len = g_strv_length (all);
+  g_autoptr(GPtrArray) words = g_ptr_array_new ();
+
+  if (n < 0 || from + n > len)
+    n = MAX (len - from, 0);
+  for (int i = from; i < from + n; i++)
+    g_ptr_array_add (words, all[i]);
+  g_ptr_array_sort_values (words, (GCompareFunc) strcmp);
+  g_ptr_array_add (words, NULL);
+  return g_strjoinv (" ", (char **) words->pdata);
+}
+
+/* the log is these claims, then these releases ("": none), each in any order: which of the sensors' proxies hears
+ * first of an iio-sensor-proxy started again is D-Bus's to say (the compass's has an object of its own); its sorted
+ * claims and releases, as got and as wanted */
+static void
+unordered (Proxy *p, const char *claims, const char *releases, char **got_claims, char **want_claims,
+           char **got_releases, char **want_releases)
+{
+  g_auto(GStrv) c = g_strsplit (claims, " ", -1);
+  int n = g_strv_length (c);
+
+  *got_claims = sorted_words (p->log->str, 0, n);
+  *want_claims = sorted_words (claims, 0, -1);
+  *got_releases = sorted_words (p->log->str, n, -1);
+  *want_releases = sorted_words (releases, 0, -1);
+}
+
+static gboolean
+logged_unordered (Proxy *p, const char *claims, const char *releases)
+{
+  g_autofree char *gc = NULL, *wc = NULL, *gr = NULL, *wr = NULL;
+
+  unordered (p, claims, releases, &gc, &wc, &gr, &wr);
+  return !strcmp (gc, wc) && !strcmp (gr, wr) && !p->unanswered;
+}
+
+static void
+assert_unordered (Proxy *p, const char *claims, const char *releases)
+{
+  g_autofree char *gc = NULL, *wc = NULL, *gr = NULL, *wr = NULL;
+
+  unordered (p, claims, releases, &gc, &wc, &gr, &wr);
+  g_test_message ("the new iio-sensor-proxy's log: %s", p->log->str);
+  g_assert_cmpstr (gc, ==, wc);
+  g_assert_cmpstr (gr, ==, wr);
+}
+
 /* the log is claims, then the releases of the same sensors in the same order: of at least `least` sensors and, with
  * `most` > 0, at most that many */
 static void
@@ -300,8 +353,9 @@ test_swipe (void)
   proxy_free (p);
 }
 
-/* iio-sensor-proxy crashes and systemd starts it again, with the tab showing: the new one is claimed again; and the
- * same when the old one crashed while a claim waited for its answer */
+/* iio-sensor-proxy crashes and systemd starts it again, with the tab showing: the new one is claimed again (each sensor
+ * once, in whatever order their proxies hear of it), and the same when the old one crashed while a claim waited for
+ * its answer */
 static void
 test_restart (void)
 {
@@ -319,12 +373,12 @@ test_restart (void)
         UNTIL (logged (p, ALL_CLAIMED), 5000);
       proxy_stop (p);
       again = proxy_start (FALSE);
-      UNTIL (logged (again, ALL_CLAIMED), 5000);
-      g_assert_cmpstr (again->log->str, ==, ALL_CLAIMED);
+      UNTIL (logged_unordered (again, ALL_CLAIMED, ""), 5000);
+      assert_unordered (again, ALL_CLAIMED, "");
       g_assert_cmpint (again->overlaps, ==, 0);
       info_bus_set_claimed (bus, FALSE);
-      UNTIL (logged (again, ALL_CLAIMED " " ALL_RELEASED), 5000);
-      g_assert_cmpstr (again->log->str, ==, ALL_CLAIMED " " ALL_RELEASED);
+      UNTIL (logged_unordered (again, ALL_CLAIMED, ALL_RELEASED), 5000);
+      assert_unordered (again, ALL_CLAIMED, ALL_RELEASED);
       g_assert_cmpint (again->overlaps, ==, 0);
       info_bus_free (bus);
       proxy_free (again);

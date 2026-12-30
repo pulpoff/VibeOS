@@ -33,6 +33,7 @@ import {AppSwitchKey} from './keys.js';
 import {Keyguard} from './keyguard.js';
 import {KeyLaunch} from './keylaunch.js';
 import {LanguageFollow} from './language.js';
+import {buildWhenShown} from './lazycalendar.js';
 import {ChargingSounds} from './chargesound.js';
 import {LockSounds} from './locksound.js';
 import {LocationPrompts} from './locationprompt.js';
@@ -138,6 +139,9 @@ export default class VibeosExtension extends Extension {
             logError(e, 'vibeos: the media players\' guard');
             this._unguardMpris = null;
         }
+        // the date menu's calendar not built anew, unseen, at every lock and unlock (lazycalendar.js)
+        const calendar = Main.panel.statusArea.dateMenu?._calendar;
+        this._unlazyCalendar = calendar ? buildWhenShown(calendar) : null;
         // the keyring's dialog and the other components off while locked, as the mode has it (componentsync.js)
         this._componentSync = new ComponentSync(Main.componentManager, Main.sessionMode);
         // a new language from Settings: the shell's password prompt in it from the next one on (language.js)
@@ -351,6 +355,7 @@ export default class VibeosExtension extends Extension {
         this._powerMenu = new PowerMenu({
             secure: () => this._keyguard._secure,
             lockdown: () => this._keyguard.lockdown(),
+            keyguard: this._keyguard,
         });
         Main.layoutManager.addTopChrome(this._powerMenu.layer);
         overWindows(this._powerMenu.layer);
@@ -550,6 +555,8 @@ export default class VibeosExtension extends Extension {
         this._keptThroughLock = false;
         this._unguardMpris?.();
         this._unguardMpris = null;
+        this._unlazyCalendar?.();
+        this._unlazyCalendar = null;
         this._componentSync?.destroy();
         this._componentSync = null;
         this._languageFollow?.destroy();

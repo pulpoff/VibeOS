@@ -719,6 +719,8 @@ on_load_changed (WebKitWebView *v, WebKitLoadEvent ev, NbTab *t)
 {
   if (ev == WEBKIT_LOAD_STARTED)
     nb_select_reset (t);
+  if (ev == WEBKIT_LOAD_COMMITTED || ev == WEBKIT_LOAD_FINISHED)
+    nb_threads_check ();
   if (ev == WEBKIT_LOAD_STARTED && t->tls_error_page) {
     /* WebKit's error page for the refused certificate: its load keeps the warning sign and the certificate */
     t->tls_error_page = FALSE;
@@ -740,6 +742,7 @@ on_load_changed (WebKitWebView *v, WebKitLoadEvent ev, NbTab *t)
     /* a page that finished behind another tab (or under the switcher): its card had it half loaded, or blank */
     if (!nb_tab_is_shown (t) && !t->closing)
       nb_tab_take_thumb (t);
+    nb_app_check_memory ();
   }
   nb_urlbar_sync (t);
   nb_urlbar_progress (t);

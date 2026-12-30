@@ -65,6 +65,8 @@ static struct {
   Owner       owner;
   float       down_x, down_y;
   float       last_x, last_y;     /* where it was last: wl_touch.up has no position of its own */
+  SpongyFinger finger;            /* its reports: what follows it is moved to where it was at each frame */
+  bool        followed;           /* … and a frame has */
   bool        moved;
   bool        debug_touch;        /* VIBEOS_DEBUG_TOUCH or ~/.config/vibeos-launcher/debug-touch */
   Tile       *down_tile;
@@ -107,7 +109,8 @@ event_ms (guint32 t)
 {
   double now = mono_ns () / 1e6;
   guint32 behind = (guint32) (guint64) now - t;
-  return behind < 10000 ? now - behind : now;
+  /* (whole ms, as the event's: with the clock's fraction the times of two reports are up to 1 ms off) */
+  return behind < 10000 ? floor (now) - behind : now;
 }
 
 static void
@@ -747,6 +750,43 @@ stats_frame (gint64 time, gint64 cpu_start)
   }
 }
 
+/* ---- what follows the finger -------------------------------------------------------------------------------------- *
+ * The pages, the drawer and its list once they are dragged, and the swipe home: moved by the frames, not by the
+ * touchscreen's reports, whose number in a frame changes (SpongyFinger). */
+
+static bool
+finger_follows (void)
+{
+  return A.touch >= 0 && (A.owner == OWNER_HOME ? home_dragging () :
+                          (A.owner == OWNER_DRAWER || A.owner == OWNER_BAR) && drawer_follows ());
+}
+
+static void
+finger_moves (float x, float y, double t)
+{
+  bool vertical;
+  if (A.owner == OWNER_HOME)
+    home_touch_move (x, y, t, &vertical);
+  else if (A.owner == OWNER_BAR)
+    drawer_home_move (x, y, t);
+  else
+    drawer_touch_move (x, y, t);
+}
+
+/* this frame's step; true while the finger's last report is still to be reached */
+static bool
+follow_finger (void)
+{
+  if (!finger_follows ())
+    return false;
+  float x, y;
+  if (spongy_finger_frame (&A.finger, N.now, mono_ns () / 1e6, &x, &y)) {
+    A.followed = true;
+    finger_moves (x, y, A.finger.taken_ms);
+  }
+  return spongy_finger_behind (&A.finger);
+}
+
 /* the workspace and dock, through the page stretch when one shows */
 static void
 draw_home (float scale, float stretch)
@@ -797,8 +837,9 @@ on_frame (gpointer data, gint64 time)
     tiles_relabel ();               /* the columns' widths changed */
     nav_icons_changed ();
   }
+  bool more = follow_finger ();
   bool home_moving = home_frame ();
-  bool more = home_moving;
+  more |= home_moving;
   more |= drawer_frame ();
   more |= popup_frame ();
   more |= drag_frame ();
@@ -1008,7 +1049,8 @@ on_touch (gpointer data, WlTouchType type, int id, double x, double y, guint32 t
     A.touch = id;
     A.down_x = A.last_x = x;
     A.down_y = A.last_y = y;
-    A.moved = false;
+    A.moved = A.followed = false;
+    spongy_finger_down (&A.finger, t, x, y);
     A.down_tile = NULL;
     A.down_widget = NULL;
     g_clear_pointer (&A.down_widget_id, g_free);
@@ -1054,6 +1096,17 @@ on_touch (gpointer data, WlTouchType type, int id, double x, double y, guint32 t
       A.moved = true;
       hold_cancel ();
     }
+    if (finger_follows ()) {
+      /* the next frame moves it, to where the finger was at its time (follow_finger) */
+      spongy_finger_report (&A.finger, t, x, y, false);
+      if (A.owner == OWNER_HOME)
+        home_touch_report (x, y, t);
+      else
+        drawer_touch_report (x, y, t);
+      wl_schedule (N.wl);
+      break;
+    }
+    spongy_finger_report (&A.finger, t, x, y, true);
     if (A.owner == OWNER_BAR) {
       drawer_home_move (x, y, t);
     } else if (A.owner == OWNER_WEDIT) {
@@ -1095,6 +1148,10 @@ on_touch (gpointer data, WlTouchType type, int id, double x, double y, guint32 t
     if (id != A.touch)
       return;
     hold_cancel ();
+    /* a drag over before a frame showed any of it */
+    float fx, fy;
+    if (finger_follows () && !A.followed && spongy_finger_last (&A.finger, &fx, &fy))
+      finger_moves (fx, fy, t);
     if (A.owner == OWNER_BAR) {
       if (drawer_home_up (x, y, t))
         popup_close ();               /* home closes every open view */

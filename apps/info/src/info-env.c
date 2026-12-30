@@ -1,42 +1,10 @@
 /* What Info's window knows (info-env.h) */
 #include "info-env.h"
 
-#include <epoxy/gl.h>
 #include <math.h>
 #include <vibeos.h>
 
-/* ---- OpenGL, the monitor, the versions ------------------------------------------------------------------------ */
-
-static char *
-gl_string (GLenum name)
-{
-  const GLubyte *s = glGetString (name);
-
-  return s && *s ? g_strdup ((const char *) s) : NULL;
-}
-
-void
-info_env_read_gl (InfoEnv *env, GdkDisplay *display)
-{
-  g_autoptr(GdkGLContext) context = NULL;
-  g_autoptr(GError) error = NULL;
-
-  g_clear_pointer (&env->gl_vendor, g_free);
-  g_clear_pointer (&env->gl_renderer, g_free);
-  g_clear_pointer (&env->gl_version, g_free);
-  context = display ? gdk_display_create_gl_context (display, &error) : NULL;
-  if (!context || !gdk_gl_context_realize (context, &error))
-    {
-      g_debug ("No OpenGL: %s", error ? error->message : "no display");
-      return;
-    }
-  gdk_gl_context_make_current (context);
-  env->gl_vendor = gl_string (GL_VENDOR);
-  env->gl_renderer = gl_string (GL_RENDERER);
-  env->gl_version = gl_string (GL_VERSION);
-  env->gl_es = gdk_gl_context_get_use_es (context);
-  gdk_gl_context_clear_current ();
-}
+/* ---- The monitor, the versions --------------------------------------------------------------------------------- */
 
 void
 info_env_read_monitor (InfoEnv *env, GtkWidget *window)
@@ -76,4 +44,14 @@ info_env_read_versions (InfoEnv *env)
                                       gtk_get_micro_version ());
   g_free (env->vibeos_release);
   env->vibeos_release = g_strdup (vibeos_release ());
+}
+
+/* ---- the battery's time left ---------------------------------------------------------------------------------- */
+
+void
+info_env_set_battery (InfoEnv *env, const VibeosBatteryEstimate *estimate)
+{
+  g_clear_pointer (&env->battery_left, g_free);
+  if (estimate && estimate->seconds_left > 0)
+    env->battery_left = vibeos_battery_format_duration (estimate->seconds_left);
 }

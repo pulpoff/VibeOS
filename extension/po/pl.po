@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-shell\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-24 04:17+0100\n"
+"POT-Creation-Date: 2026-12-30 01:28+0100\n"
 "PO-Revision-Date: 2026-11-25 22:34+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: Polish\n"
@@ -407,6 +407,12 @@ msgstr "Zezwolić aplikacji %s na używanie mikrofonu?"
 msgid "%s wants to connect"
 msgstr "Urządzenie %s chce się połączyć"
 
+#. TRANSLATORS: the power menu's question before "Restart to recovery": a restart into the phone's recovery
+#. (TWRP or LineageOS Recovery), the tool that installs and repairs the system, not VibeOS
+#: pairdialog.js
+msgid "Restart to recovery?"
+msgstr "Uruchomić ponownie w trybie Recovery?"
+
 #. TRANSLATORS: a Bluetooth device asks to connect to one of the phone's services; %s is its name
 #: pairdialog.js
 #, javascript-format
@@ -483,7 +489,8 @@ msgstr "Usuń"
 #: pairdialog.js
 #, javascript-format
 msgid "%s needs your location, and Location is off."
-msgstr "Aplikacja %s potrzebuje Twojej lokalizacji, ale lokalizacja jest wyłączona."
+msgstr ""
+"Aplikacja %s potrzebuje Twojej lokalizacji, ale lokalizacja jest wyłączona."
 
 # android: SystemUI hearing_devices_settings_button
 #: pairdialog.js qs.js
@@ -500,6 +507,17 @@ msgstr "Nie teraz"
 #: pairdialog.js
 msgid "Turn on"
 msgstr "Włącz"
+
+#. TRANSLATORS: under "Restart to recovery?"; %s is the recovery's name, TWRP or LineageOS Recovery
+#: pairdialog.js
+#, javascript-format
+msgid "The phone restarts into %s."
+msgstr "Telefon uruchomi się ponownie w %s."
+
+# android: Framework sim_restart_button (several translations, short)
+#: pairdialog.js powermenu.js
+msgid "Restart"
+msgstr "Uruchom ponownie"
 
 #: pairdialog.js
 msgid ""
@@ -553,7 +571,6 @@ msgid "Tap to try again."
 msgstr "Kliknij, aby spróbować ponownie."
 
 # android: Framework power_off (short)
-#. the panel at its tallest: two rows of buttons, their labels one line
 #: powermenu.js
 msgid "Power off"
 msgstr "Wyłącz"
@@ -563,10 +580,22 @@ msgstr "Wyłącz"
 msgid "Lockdown"
 msgstr "Blokada"
 
-# android: Framework sim_restart_button (several translations, short)
+#. TRANSLATORS: the power menu's restart into the phone's recovery (TWRP or LineageOS Recovery), under a
+#. round button: a short label on one line
 #: powermenu.js
-msgid "Restart"
-msgstr "Uruchom ponownie"
+msgid "Restart to recovery"
+msgstr "Tryb Recovery"
+
+# android: SystemUI quick_settings_bluetooth_secondary_label_transient
+#. TRANSLATORS: a quick settings tile's second line while it turns on (Wi-Fi, Bluetooth...)
+#: qs.js
+msgid "Turning on…"
+msgstr "Włączam…"
+
+#. TRANSLATORS: a quick settings tile's second line while it turns off (Wi-Fi, Bluetooth...)
+#: qs.js
+msgid "Turning off…"
+msgstr "Wyłączam…"
 
 # android: SystemUI quick_settings_wifi_label (several translations, short)
 #: qs.js
@@ -685,6 +714,22 @@ msgstr "Menu zasilania"
 #: qs.js tileedit.js
 msgid "Edit tiles"
 msgstr "Edytuj kafelki"
+
+#. TRANSLATORS: a toast, after a quick settings tile went back off: %s is the tile's name (Wi-Fi,
+#. Bluetooth, Mobile data, Airplane mode, Battery Saver, Flashlight). Where the name would have to change
+#. in the sentence, it may be "%s: ..."
+#: qs.js
+#, javascript-format
+msgid "%s couldn't turn on"
+msgstr "%s: nie udało się włączyć"
+
+#. TRANSLATORS: a toast, after a quick settings tile went back on: %s is the tile's name (Wi-Fi, Bluetooth,
+#. Mobile data, Airplane mode, Battery Saver, Flashlight). Where the name would have to change in the
+#. sentence, it may be "%s: ..."
+#: qs.js
+#, javascript-format
+msgid "%s couldn't turn off"
+msgstr "%s: nie udało się wyłączyć"
 
 #. TRANSLATORS: an amount of memory; %s is the number of gigabytes ("1.5")
 #: recents.js

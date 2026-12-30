@@ -1,6 +1,7 @@
 /* pod-feed-page: see pod-feed-page.h */
 #include "pod-feed-page.h"
 #include "pod-actions.h"
+#include "pod-covers.h"
 #include "pod-episode-page.h"
 #include "pod-parse.h"
 #include "pod-refresh.h"
@@ -28,7 +29,7 @@ G_DECLARE_FINAL_TYPE (PodBackdrop, pod_backdrop, POD, BACKDROP, GtkWidget)
 
 struct _PodBackdrop {
   GtkWidget     parent_instance;
-  char         *url, *title;
+  char         *slot, *url, *title;
   GdkTexture   *texture;
   GCancellable *cancellable;
 };
@@ -83,27 +84,48 @@ on_backdrop_texture (GObject *source, GAsyncResult *result, gpointer data)
 }
 
 static void
-pod_backdrop_set (PodBackdrop *self, const char *url, const char *title)
+backdrop_load (PodBackdrop *self)
 {
+  g_cancellable_cancel (self->cancellable);
+  g_clear_object (&self->cancellable);
+  if (self->url && *self->url)
+    {
+      self->cancellable = g_cancellable_new ();
+      /* small: it is blurred */
+      pod_texture_load (self->slot, self->url, 96, self->cancellable, on_backdrop_texture, g_object_ref (self));
+    }
+}
+
+/* the podcast's cover is another now: the old one stays behind until the new one is there */
+static void
+on_backdrop_changed (PodCovers *covers, const char *slot, PodBackdrop *self)
+{
+  if (!g_strcmp0 (slot, self->slot))
+    backdrop_load (self);
+}
+
+static void
+pod_backdrop_set (PodBackdrop *self, PodFeed *feed)
+{
+  const char *title = pod_feed_get_title (feed);
+  g_autofree char *slot = pod_covers_feed_slot (feed->url);
+
   if (g_strcmp0 (title, self->title))
     {
       g_free (self->title);
       self->title = g_strdup (title);
       gtk_widget_queue_draw (GTK_WIDGET (self));
     }
-  if (!g_strcmp0 (url, self->url))
+  if (!g_strcmp0 (feed->image, self->url) && !g_strcmp0 (slot, self->slot))
     return;
+  if (!self->slot)
+    g_signal_connect_object (pod_covers_get_default (), "changed", G_CALLBACK (on_backdrop_changed), self, 0);
   g_free (self->url);
-  self->url = g_strdup (url);
+  self->url = g_strdup (feed->image);
+  g_free (self->slot);
+  self->slot = g_steal_pointer (&slot);
   g_clear_object (&self->texture);
-  g_cancellable_cancel (self->cancellable);
-  g_clear_object (&self->cancellable);
-  if (url && *url)
-    {
-      self->cancellable = g_cancellable_new ();
-      /* small: it is blurred */
-      pod_texture_load (url, 96, self->cancellable, on_backdrop_texture, g_object_ref (self));
-    }
+  backdrop_load (self);
   gtk_widget_queue_draw (GTK_WIDGET (self));
 }
 
@@ -126,6 +148,7 @@ pod_backdrop_finalize (GObject *object)
 {
   PodBackdrop *self = POD_BACKDROP (object);
 
+  g_free (self->slot);
   g_free (self->url);
   g_free (self->title);
   G_OBJECT_CLASS (pod_backdrop_parent_class)->finalize (object);
@@ -310,8 +333,8 @@ update_header (PodFeedPage *self)
 
   if (!feed)
     return;
-  pod_backdrop_set (POD_BACKDROP (self->backdrop), feed->image, pod_feed_get_title (feed));
-  pod_cover_set (POD_COVER (self->cover), feed->image, pod_feed_get_title (feed));
+  pod_backdrop_set (POD_BACKDROP (self->backdrop), feed);
+  pod_cover_set_feed (POD_COVER (self->cover), feed);
   gtk_label_set_text (GTK_LABEL (self->title), pod_feed_get_title (feed));
   gtk_label_set_text (GTK_LABEL (self->author), feed->author ? feed->author : "");
   gtk_widget_set_visible (self->author, feed->author && *feed->author);
@@ -1493,7 +1516,7 @@ fill_info (Info *info)
   gtk_widget_add_css_class (head, "pod-info-head");
   cover = pod_cover_new (96);
   pod_cover_set_radius (POD_COVER (cover), 12);
-  pod_cover_set (POD_COVER (cover), feed->image, pod_feed_get_title (feed));
+  pod_cover_set_feed (POD_COVER (cover), feed);
   gtk_widget_set_valign (cover, GTK_ALIGN_START);
   gtk_box_append (GTK_BOX (head), cover);
   text = gtk_box_new (GTK_ORIENTATION_VERTICAL, 4);

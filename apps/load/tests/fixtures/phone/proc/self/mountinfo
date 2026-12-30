@@ -1,0 +1,10 @@
+22 1 8:2 / / rw,relatime shared:1 - ext4 /dev/sda2 rw
+23 22 0:5 / /proc rw,nosuid shared:2 - proc proc rw
+24 22 0:21 / /sys rw,nosuid shared:3 - sysfs sysfs rw
+25 22 0:6 / /dev rw,nosuid shared:4 - devtmpfs udev rw
+26 22 0:24 / /run rw,nosuid shared:5 - tmpfs tmpfs rw
+27 22 8:1 / /boot rw,relatime shared:6 - vfat /dev/sda1 rw
+28 22 179:33 / /media/user/My\040Card rw,nosuid shared:7 - exfat /dev/mmcblk1p1 rw
+29 22 0:40 / /mnt/nas rw shared:8 - nfs4 nas:/export rw
+30 24 0:26 / /sys/fs/cgroup rw shared:9 - cgroup2 cgroup2 rw
+31 22 0:50 / /tmp rw shared:10 - tmpfs tmpfs rw

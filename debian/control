@@ -95,6 +95,7 @@ Depends: gnome-shell-extension-vibeos (= ${source:Version}),
          vibeos-documents (>= ${source:Version}),
          vibeos-notes (>= ${source:Version}),
          vibeos-info (>= ${source:Version}),
+         vibeos-load (>= ${source:Version}),
          ${misc:Depends},
 Recommends: vibeos-session (= ${source:Version}),
             sim-apn (= ${source:Version}),
@@ -124,6 +125,13 @@ Recommends: vibeos-session (= ${source:Version}),
             vibeos-iconpack-dark-glass (>= ${source:Version}),
             vibeos-parallax-solar-system (>= ${source:Version}),
             fonts-vibeos-sansflex (>= ${source:Version}),
+            fonts-vibeos-robotoflex (>= ${source:Version}),
+            fonts-vibeos-selawik (>= ${source:Version}),
+            fonts-vibeos-display (>= ${source:Version}),
+            fonts-vibeos-noto-hebrew (>= ${source:Version}),
+            fonts-vibeos-heebo (>= ${source:Version}),
+            fonts-inter-variable,
+            fonts-pretendard,
             fonts-adwaita-sans,
             fonts-dejavu-core,
             fonts-urw-base35,
@@ -141,8 +149,8 @@ Description: GNOME-based system for touch devices (metapackage)
  set of apps.
  .
  This metapackage installs the shell extension, the launcher, the system
- helpers and four apps every device has (the Gallery, Documents, Notes and
- Info), and recommends the session and the other apps.
+ helpers and five apps every device has (the Gallery, Documents, Notes, Info
+ and Load), and recommends the session and the other apps.
 
 Package: gnome-shell-extension-vibeos
 Architecture: all
@@ -231,6 +239,8 @@ Depends: adduser,
          iproute2,
          iw,
          libglib2.0-bin,
+         gsettings-desktop-schemas,
+         tzdata,
          ${shlibs:Depends},
          ${misc:Depends},
 Description: VibeOS system helpers
@@ -248,6 +258,11 @@ Description: VibeOS system helpers
     kernel's cgroup BPF counters, per day, for Settings' Data usage (over
     D-Bus, vibeos.DataUsage), and says when a data warning is reached. The
     figures stay on the device, in /var/lib/vibeos-datausage;
+  * vibeos-timezone sets the time zone from the mobile network, as Android
+    does, while Automatic time zone is on: the country from the network's
+    mobile country code, and where the country has several offsets, the zone
+    of the offset the network sends (NITZ). A notification says when it
+    changes; mobile data and Location are not needed;
   * input-boost raises the GPU's and the CPUs' clock floors while the screen
     is touched (with a finger or a pen) and while a camera or a recording
     runs. It is not enabled by default: the device's package enables it, with
@@ -460,16 +475,22 @@ Package: fonts-vibeos-roboto
 Architecture: all
 Multi-Arch: foreign
 Section: fonts
-Depends: ${misc:Depends},
-Description: Roboto variable font as Android ships it, for the VibeOS apps
- Roboto 3 as a variable font (weight 100-900, width 75-100), as Android
- ships it, under the family name "VibeOS Roboto" so that a static Roboto
- installed on the system never stands in for it. libvibeos draws the VibeOS
- apps' text with it.
+Depends: fonts-vibeos-robotoflex (= ${source:Version}),
+         ${misc:Depends},
+Description: VibeOS Roboto, the VibeOS apps' font family: Roboto Flex and Roboto 3
+ "VibeOS Roboto" is the family libvibeos and the launcher draw the VibeOS
+ apps' text in, a name of VibeOS's own so that a static Roboto installed
+ on the system never stands in for it. Its fontconfig rules make it Roboto
+ Flex (fonts-vibeos-robotoflex), then Roboto 3 as Android ships it, a
+ variable font (weight 100-900, width 75-100) under that family name, for
+ the letters and signs Roboto Flex lacks: African Latin, polytonic Greek,
+ phonetic letters, fractions, super- and subscripts, mathematical signs.
  .
- It also comes before DejaVu Sans wherever text falls back to sans-serif,
- so that Cyrillic and Greek, which the user's font may lack, look the same
- in the shell, every app and web pages as in the launcher.
+ They also put VibeOS Roboto before DejaVu Sans wherever text falls back
+ to sans-serif, so that Cyrillic and Greek, which the user's font may
+ lack, look the same in the shell, every app and web pages as in the
+ launcher; Noto Sans Hebrew (fonts-vibeos-noto-hebrew) comes next, for
+ Hebrew.
 
 Package: fonts-vibeos-sansflex
 Architecture: all
@@ -486,6 +507,75 @@ Description: Google Sans Flex variable font, as Google releases it
  .
  "Google", "Google Sans" and "Google Sans Flex" are trademarks of Google LLC;
  this package is not affiliated with or endorsed by Google.
+
+Package: fonts-vibeos-robotoflex
+Architecture: all
+Multi-Arch: foreign
+Section: fonts
+Depends: ${misc:Depends},
+Description: Roboto Flex variable font, as Google releases it
+ Roboto Flex 3.200, Google's variable Roboto (weight 100-1000, width
+ 25-151, optical size 8-144, grade, slant and the parametric axes),
+ unmodified from its upstream release, for Latin, Greek, Cyrillic and
+ Vietnamese text: the VibeOS apps' font, as "VibeOS Roboto"
+ (fonts-vibeos-roboto). Settings also offers it as a font in the
+ languages it covers, which sets the shell's text in it too.
+ .
+ "Roboto" is a trademark of Google LLC; this package is not affiliated
+ with or endorsed by Google.
+
+Package: fonts-vibeos-selawik
+Architecture: all
+Multi-Arch: foreign
+Section: fonts
+Depends: ${misc:Depends},
+Description: Selawik, Microsoft's open sans-serif, as Microsoft releases it
+ Selawik 1.01 in its five weights (Light, Semilight, Regular, Semibold and
+ Bold), unmodified from its upstream release, for Latin text. It is
+ metric-compatible with Segoe UI: its letters take the room Segoe UI's
+ do, so text laid out for Segoe UI keeps its length. With it installed,
+ Settings offers it as a font in the languages it covers.
+ .
+ "Selawik" is a trademark of Microsoft Corporation and a Reserved Font Name
+ of its licence; this package is not affiliated with or endorsed by
+ Microsoft.
+
+Package: fonts-vibeos-display
+Architecture: all
+Multi-Arch: foreign
+Section: fonts
+Depends: ${misc:Depends},
+Description: Exo 2, Orbitron and Audiowide display fonts, as Google Fonts ships them
+ Three display faces for headings and short text, unmodified from Google
+ Fonts: Exo 2 2.010 (variable, weight 100-900, with its italic; Latin,
+ Cyrillic and Vietnamese), Orbitron 2.001 (variable, weight 400-900;
+ Latin) and Audiowide 1.003 (one style; Latin). With them installed,
+ Settings offers each as a font in the languages it covers.
+
+Package: fonts-vibeos-noto-hebrew
+Architecture: all
+Multi-Arch: foreign
+Section: fonts
+Depends: ${misc:Depends},
+Description: Noto Sans Hebrew variable font, as the Noto project releases it
+ Noto Sans Hebrew 3.001 as a variable font (weight 100-900, width
+ 62.5-100), unmodified from its upstream release, for Hebrew text and the
+ Latin beside it. VibeOS draws Hebrew in it, as Android does beside
+ Roboto, wherever the font in use lacks Hebrew's letters: in the shell,
+ every app and web pages, whatever font is picked. Settings also offers it
+ as a font in the languages it covers.
+
+Package: fonts-vibeos-heebo
+Architecture: all
+Multi-Arch: foreign
+Section: fonts
+Depends: ${misc:Depends},
+Description: Heebo variable font, as Google Fonts ships it
+ Heebo 3.100, a sans-serif for Hebrew and Latin text with a Latin drawn
+ from Roboto's, as a variable font (weight 100-900), unmodified from
+ Google Fonts. With it installed, Settings offers it as a font in the
+ languages it covers; Noto Sans Hebrew stays the system's Hebrew beside
+ the other fonts.
 
 Package: vibeos-calculator
 Architecture: any
@@ -674,6 +764,26 @@ Description: arcade rally across a paper map for VibeOS
  libmanette), and draws with OpenGL ES 3.0. The maps and the sounds are made
  by the game itself. It is installed from Software: the vibeos metapackage
  does not bring it.
+
+Package: vibeos-load
+Architecture: any
+Depends: pkexec,
+         ${shlibs:Depends},
+         ${misc:Depends},
+Description: resources, processes and file systems for VibeOS
+ Load is VibeOS's system monitor, modelled on GNOME System Monitor and made
+ for a phone's screen. Its Resources tab draws a minute of the CPU (each core,
+ and the clusters of a phone's big.LITTLE processor), memory and swap (zram
+ too), the network and the disks, a point a second. Its Processes tab lists
+ the processes, to sort and search, with each one's details and End, Force
+ stop, Pause, Resume and its priority. Its File Systems tab shows each mounted
+ file system's space.
+ .
+ It reads all this from /proc and /sys itself, only while it shows, and
+ nothing it reads leaves the device. Another user's process is ended or given
+ a priority through a small helper run by pkexec, after polkit asks for the
+ PIN or pattern. It is one of VibeOS's own apps: the vibeos metapackage
+ brings it.
 
 Package: vibeos-camera
 Architecture: any

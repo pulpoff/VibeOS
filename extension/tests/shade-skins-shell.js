@@ -13,6 +13,11 @@
 //             its state changes and its look follows it on a spring, there and back, nothing baked; a wide tile's coin
 //             slides along its track, to its start on and its end off
 //   reduce    with Reduce animations a tap shows its state at once
+//   switches  Wi-Fi and Bluetooth with NetworkManager's and BlueZ's answers stood in, 2.5 s late (state.js switches): a
+//             tap shows its state in the frame after it, says it is on its way ("Turning off…") and breathes, then
+//             shows the system's once it is there; of two quick taps the last is what is asked for, once the first
+//             has got there; a refusal shows the system's state again and a toast says so; nothing baked for Wi-Fi's
+//             (its pictures there for both states) nor for any cue
 //   notifications  two notifications come: the panel and every card the look's (one picture for the cards, cut to each
 //             one's height), its texts in the look's colours, nothing baked as they come, show, expand and are cleared;
 //             "No notifications" in the look's colour after
@@ -39,6 +44,8 @@ const SPRING_WAIT = 120 * 1000;
 // a frame at most, emulated (seconds; on a phone it is the next)
 const FRAME_WAIT = 8 * 1000;
 const TOGGLED = new Set(['rotation', 'dark', 'nightlight', 'location', 'dnd']);
+// how late the stand-ins of NetworkManager and BlueZ answer (the owner's Galaxy S10e: "it changes 2-3 sec later")
+const BACKEND_MS = 2500;
 let failures = 0;
 // (on stderr: unbuffered, so a run that hangs shows how far it got)
 const say = (...a) => printerr(['TEST', ...a].join(' '));
@@ -208,6 +215,122 @@ export async function run() {
         return [x + w / 2, y + h / 2];
     };
     const tileOf = id => qs._tiles.find(t => t.spec.id === id);
+
+    // --- switches (in each look): the shade open on the whole quick settings
+    const switches = async look => {
+        const wifi = tileOf('wifi'), bt = tileOf('bluetooth');
+        if (!wifi?.wide || !bt) {
+            say('INFO', `${look} switches: no large Wi-Fi and Bluetooth tiles here`);
+            return;
+        }
+        await at(1, 1);
+        const asked = {wifi: [], bluetooth: []};
+        let refuse = false;
+        const late = fn => GLib.timeout_add(GLib.PRIORITY_DEFAULT, BACKEND_MS, () => {
+            fn();
+            return GLib.SOURCE_REMOVE;
+        });
+        // as state.js's NetworkManager and BlueZ notifies come: the field, the switch's sync, a 'changed'
+        state._setWifiEnabled = on => {
+            asked.wifi.push(on);
+            return new Promise((resolve, reject) => late(() => {
+                if (refuse) {
+                    reject(new Error('refused (the test\'s stand-in)'));
+                    return;
+                }
+                state.wifi = {...state.wifi, enabled: on};
+                state.switches.wifi.sync();
+                state._changed();
+                resolve();
+            }));
+        };
+        state._setBluetooth = on => {
+            asked.bluetooth.push(on);
+            late(() => {
+                state.bluetooth = {...state.bluetooth, powered: on};
+                state.switches.bluetooth.sync();
+                state._changed();
+            });
+            return Promise.resolve();
+        };
+        // no NetworkManager on the test's system bus: a client for the switch to be there
+        const standInClient = !state._client;
+        if (standInClient)
+            state._client = {};
+        const shows = t => `${t._mode}, pending ${t._pending}, "${t._secondary.text}"`;
+        const before = bakes;
+        baked = [];
+
+        // Wi-Fi off: shown in the next frame, on its way, breathing
+        let painted = null;
+        const paintId = global.stage.connect('after-paint', () => {
+            painted ??= wifi._mode;
+        });
+        wifi._onTarget = true;
+        wifi.emit('clicked', 1);
+        const atTap = shows(wifi);
+        await until(() => painted !== null, FRAME_WAIT);
+        global.stage.disconnect(paintId);
+        check(`${look} switches: Wi-Fi off at the tap, in the next frame, on its way`,
+            atTap === 'inactive, pending false, "Turning off…"' && painted === 'inactive', `${atTap}; painted ${painted}`);
+        check(`${look} switches: ... NetworkManager asked once`, JSON.stringify(asked.wifi) === '[false]',
+            JSON.stringify(asked.wifi));
+        // (none on a tile not shown: a shade a section before left shut)
+        check(`${look} switches: ... its icon breathing`, !!wifi._pulse?.running,
+            `shown ${wifi.mapped}, animations ${St.Settings.get().enable_animations}`);
+        await shot(`${look}-wifi-turning-off`);
+        const settled = await until(() => wifi._pending === null, BACKEND_MS + SPRING_WAIT);
+        check(`${look} switches: Wi-Fi off once NetworkManager is there, no cue`, settled && !wifi._pulse &&
+            shows(wifi) === 'inactive, pending null, ""', shows(wifi));
+        // ... and on again: its network's name once it is there
+        wifi.emit('clicked', 1);
+        check(`${look} switches: Wi-Fi on at the tap, "Turning on…"`, shows(wifi) === 'active, pending true, "Turning on…"',
+            shows(wifi));
+        await until(() => wifi._pending === null, BACKEND_MS + SPRING_WAIT);
+        check(`${look} switches: Wi-Fi on, its network's name`, shows(wifi) === 'active, pending null, "Home"',
+            shows(wifi));
+        check(`${look} switches: nothing baked for Wi-Fi off and on, nor their cues`, bakes === before,
+            `${bakes - before} bakes ${baked.join('; ')}`);
+
+        // Bluetooth: two taps, the second while the first is on its way. On with nothing connected is a coin of its own
+        // in a sculpted look (qs_bluetooth_icon_disconnected, not the off icon's twin), baked once as it would be
+        // without a pending cue
+        const btBefore = bakes;
+        bt._onTarget = true;
+        bt.emit('clicked', 1);
+        await sleep(300);
+        bt.emit('clicked', 1);
+        check(`${look} switches: Bluetooth's second tap shows off at once`,
+            shows(bt) === 'inactive, pending false, "Turning off…"', shows(bt));
+        await until(() => asked.bluetooth.length === 2, BACKEND_MS + SPRING_WAIT);
+        check(`${look} switches: ... on got there, then off asked, once`, JSON.stringify(asked.bluetooth) ===
+            '[true,false]' && bt._mode === 'inactive', `${JSON.stringify(asked.bluetooth)}, ${shows(bt)}`);
+        await until(() => bt._pending === null, BACKEND_MS + SPRING_WAIT);
+        await sleep(500);
+        check(`${look} switches: ... settled off, BlueZ asked twice in all`, shows(bt) === 'inactive, pending null, ""' &&
+            !state.bluetooth.powered && asked.bluetooth.length === 2, `${shows(bt)}, ${JSON.stringify(asked.bluetooth)}`);
+
+        if (bakes !== btBefore)
+            say('INFO', `${look} switches: Bluetooth on's coin baked: ${baked.slice(btBefore - bakes).join('; ')}`);
+        // a refusal: back on, a toast
+        const refusedBefore = bakes;
+        refuse = true;
+        wifi.emit('clicked', 1);
+        await until(() => wifi._pending === null, BACKEND_MS + SPRING_WAIT);
+        const toast = qs._toast;
+        check(`${look} switches: refused, Wi-Fi back on`, shows(wifi) === 'active, pending null, "Home"', shows(wifi));
+        check(`${look} switches: ... "Wi-Fi couldn't turn off" in a toast`, toast?.text === 'Wi-Fi couldn\'t turn off' &&
+            toast.actor.visible, `${toast?.text}`);
+        await shot(`${look}-wifi-refused`);
+        check(`${look} switches: nothing baked for the refusal`, bakes === refusedBefore,
+            `${bakes - refusedBefore} bakes ${baked.join('; ')}`);
+        refuse = false;
+        delete state._setWifiEnabled;
+        delete state._setBluetooth;
+        if (standInClient)
+            state._client = null;
+        await shut();
+    };
 
     for (const look of ['vibeos-business', 'vibeos-space']) {
         const skin = S.skinOf(look);
@@ -419,6 +542,8 @@ export async function run() {
         state.dnd = wasOn;
         await shut();
 
+        await switches(look);
+
         // --- notifications
         before = bakes;
         baked = [];
@@ -493,6 +618,7 @@ export async function run() {
     await at(1, 1);
     await shot('vibeos-open');
     await shut();
+    await switches('vibeos');
 
     touch.run_dispose?.();
     proto._bake = bake;

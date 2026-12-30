@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-shell\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-24 04:17+0100\n"
+"POT-Creation-Date: 2026-12-30 01:28+0100\n"
 "PO-Revision-Date: 2026-11-25 22:34+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: Hebrew\n"
@@ -402,6 +402,12 @@ msgstr "לאשר לאפליקציה %s להשתמש במיקרופון?"
 msgid "%s wants to connect"
 msgstr "המכשיר %s מבקש להתחבר"
 
+#. TRANSLATORS: the power menu's question before "Restart to recovery": a restart into the phone's recovery
+#. (TWRP or LineageOS Recovery), the tool that installs and repairs the system, not VibeOS
+#: pairdialog.js
+msgid "Restart to recovery?"
+msgstr "להפעיל מחדש לשחזור?"
+
 #. TRANSLATORS: a Bluetooth device asks to connect to one of the phone's services; %s is its name
 #: pairdialog.js
 #, javascript-format
@@ -489,6 +495,17 @@ msgstr "לא עכשיו"
 msgid "Turn on"
 msgstr "הפעלה"
 
+#. TRANSLATORS: under "Restart to recovery?"; %s is the recovery's name, TWRP or LineageOS Recovery
+#: pairdialog.js
+#, javascript-format
+msgid "The phone restarts into %s."
+msgstr "הטלפון יופעל מחדש ב-%s."
+
+# android: Framework global_action_restart (short)
+#: pairdialog.js powermenu.js
+msgid "Restart"
+msgstr "הפעלה מחדש"
+
 #: pairdialog.js
 msgid ""
 "It needs the password of another account, which the tablet cannot ask for "
@@ -540,7 +557,6 @@ msgid "Tap to try again."
 msgstr "יש להקיש כדי לנסות שוב."
 
 # android: Framework power_off (short)
-#. the panel at its tallest: two rows of buttons, their labels one line
 #: powermenu.js
 msgid "Power off"
 msgstr "כיבוי"
@@ -550,10 +566,22 @@ msgstr "כיבוי"
 msgid "Lockdown"
 msgstr "נעילה"
 
-# android: Framework global_action_restart (short)
+#. TRANSLATORS: the power menu's restart into the phone's recovery (TWRP or LineageOS Recovery), under a
+#. round button: a short label on one line
 #: powermenu.js
-msgid "Restart"
-msgstr "הפעלה מחדש"
+msgid "Restart to recovery"
+msgstr "הפעלה מחדש לשחזור"
+
+# android: SystemUI quick_settings_bluetooth_secondary_label_transient (several translations, short)
+#. TRANSLATORS: a quick settings tile's second line while it turns on (Wi-Fi, Bluetooth...)
+#: qs.js
+msgid "Turning on…"
+msgstr "ההפעלה מתבצעת…"
+
+#. TRANSLATORS: a quick settings tile's second line while it turns off (Wi-Fi, Bluetooth...)
+#: qs.js
+msgid "Turning off…"
+msgstr "הכיבוי מתבצע…"
 
 # android: SystemUI quick_settings_wifi_label
 #: qs.js
@@ -672,6 +700,22 @@ msgstr "תפריט הפעלה"
 #: qs.js tileedit.js
 msgid "Edit tiles"
 msgstr "עריכת אריחים"
+
+#. TRANSLATORS: a toast, after a quick settings tile went back off: %s is the tile's name (Wi-Fi,
+#. Bluetooth, Mobile data, Airplane mode, Battery Saver, Flashlight). Where the name would have to change
+#. in the sentence, it may be "%s: ..."
+#: qs.js
+#, javascript-format
+msgid "%s couldn't turn on"
+msgstr "%s: ההפעלה נכשלה"
+
+#. TRANSLATORS: a toast, after a quick settings tile went back on: %s is the tile's name (Wi-Fi, Bluetooth,
+#. Mobile data, Airplane mode, Battery Saver, Flashlight). Where the name would have to change in the
+#. sentence, it may be "%s: ..."
+#: qs.js
+#, javascript-format
+msgid "%s couldn't turn off"
+msgstr "%s: הכיבוי נכשל"
 
 #. TRANSLATORS: an amount of memory; %s is the number of gigabytes ("1.5")
 #: recents.js

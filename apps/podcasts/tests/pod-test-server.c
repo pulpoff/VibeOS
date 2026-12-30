@@ -10,7 +10,8 @@
 struct _PodTestServer {
   SoupServer *soup;
   char       *base;
-  GHashTable *hits, *range_hits;
+  GHashTable *hits, *range_hits, *not_modified;
+  GHashTable *art;              /* NAME → its version */
   int         version;
   guint       tag, breaks, seconds;
   GHashTable *broken;           /* path → times it broke */
@@ -51,6 +52,119 @@ pod_test_tone_wav (guint seconds, guint hz)
 #undef PUT32
 #undef PUT16
   return g_byte_array_free_to_bytes (wav);
+}
+
+/* ---- pictures: a PNG of one colour, stored (not compressed) ---------------------------------------------------- */
+
+static guint32
+crc32_of (const guint8 *data, gsize length, guint32 crc)
+{
+  static guint32 table[256];
+
+  if (!table[1])
+    for (guint32 n = 0; n < 256; n++)
+      {
+        guint32 c = n;
+
+        for (int k = 0; k < 8; k++)
+          c = c & 1 ? 0xedb88320u ^ (c >> 1) : c >> 1;
+        table[n] = c;
+      }
+  crc ^= 0xffffffffu;
+  for (gsize i = 0; i < length; i++)
+    crc = table[(crc ^ data[i]) & 0xff] ^ (crc >> 8);
+  return crc ^ 0xffffffffu;
+}
+
+static void
+put_be32 (GByteArray *a, guint32 v)
+{
+  guint8 b[4] = { v >> 24, v >> 16, v >> 8, v };
+
+  g_byte_array_append (a, b, 4);
+}
+
+static void
+png_chunk (GByteArray *png, const char *type, const guint8 *data, gsize length)
+{
+  guint32 crc = crc32_of ((const guint8 *) type, 4, 0);
+
+  put_be32 (png, (guint32) length);
+  g_byte_array_append (png, (const guint8 *) type, 4);
+  if (length)
+    g_byte_array_append (png, data, (guint) length);
+  put_be32 (png, crc32_of (data, length, crc));
+}
+
+GBytes *
+pod_test_png (guint size, guint32 rgb)
+{
+  static const guint8 signature[] = { 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n' };
+  g_autoptr (GByteArray) raw = g_byte_array_new ();
+  g_autoptr (GByteArray) zlib = g_byte_array_new ();
+  GByteArray *png = g_byte_array_new ();
+  guint8 header[13] = { 0 };
+  guint32 a = 1, b = 0;
+
+  for (guint y = 0; y < size; y++)
+    {
+      guint8 none = 0;
+
+      g_byte_array_append (raw, &none, 1);
+      for (guint x = 0; x < size; x++)
+        {
+          guint8 px[3] = { rgb >> 16, rgb >> 8, rgb };
+
+          g_byte_array_append (raw, px, 3);
+        }
+    }
+  for (guint i = 0; i < raw->len; i++)
+    {
+      a = (a + raw->data[i]) % 65521;
+      b = (b + a) % 65521;
+    }
+  g_byte_array_append (zlib, (const guint8 *) "\x78\x01", 2);
+  for (guint at = 0; at < raw->len || at == 0;)
+    {
+      guint n = MIN (raw->len - at, 65535u);
+      guint8 block[5] = { at + n >= raw->len, n & 0xff, n >> 8, ~n & 0xff, (~n >> 8) & 0xff };
+
+      g_byte_array_append (zlib, block, 5);
+      g_byte_array_append (zlib, raw->data + at, n);
+      at += n;
+      if (!n)
+        break;
+    }
+  put_be32 (zlib, (b << 16) | a);
+  header[0] = size >> 24, header[1] = size >> 16, header[2] = size >> 8, header[3] = size;
+  memcpy (header + 4, header, 4);
+  header[8] = 8;                /* bits */
+  header[9] = 2;                /* RGB */
+  g_byte_array_append (png, signature, sizeof signature);
+  png_chunk (png, "IHDR", header, sizeof header);
+  png_chunk (png, "IDAT", zlib->data, zlib->len);
+  png_chunk (png, "IEND", NULL, 0);
+  return g_byte_array_free_to_bytes (png);
+}
+
+guint32
+pod_test_art_colour (const char *name, int version)
+{
+  g_autofree char *seed = g_strdup_printf ("%s %d", name, version);
+
+  return g_str_hash (seed) & 0xffffff;
+}
+
+void
+pod_test_server_set_art (PodTestServer *server, const char *name, int version)
+{
+  g_hash_table_insert (server->art, g_strdup (name), GINT_TO_POINTER (version));
+}
+
+guint
+pod_test_server_not_modified (PodTestServer *server, const char *path)
+{
+  return GPOINTER_TO_UINT (g_hash_table_lookup (server->not_modified, path));
 }
 
 char *
@@ -490,6 +604,37 @@ handle (SoupServer *soup, SoupServerMessage *msg, const char *path, GHashTable *
 
       respond (msg, SOUP_STATUS_OK, "image/png", png, sizeof png - 1);
     }
+  else if (g_str_has_prefix (path, "/art/") && g_str_has_suffix (path, ".png"))
+    {
+      g_autofree char *name = g_strndup (path + strlen ("/art/"), strlen (path) - strlen ("/art/.png"));
+      int version = MAX (GPOINTER_TO_INT (g_hash_table_lookup (server->art, name)), 1);
+      g_autofree char *etag = g_strdup_printf ("\"art-%s-v%d\"", name, version);
+      g_autoptr (GDateTime) changed = g_date_time_new_utc (2026, 12, version, 10, 0, 0);
+      g_autofree char *modified = soup_date_time_to_string (changed, SOUP_DATE_HTTP);
+      const char *if_none = soup_message_headers_get_one (req, "If-None-Match");
+      const char *if_since = soup_message_headers_get_one (req, "If-Modified-Since");
+      g_autoptr (GDateTime) since = if_since ? soup_date_time_new_from_http_string (if_since) : NULL;
+
+      soup_message_headers_replace (res, "ETag", etag);
+      soup_message_headers_replace (res, "Last-Modified", modified);
+      if ((if_none && !strcmp (if_none, etag)) || (!if_none && since && g_date_time_compare (since, changed) >= 0))
+        {
+          count (server->not_modified, path);
+          soup_server_message_set_status (msg, SOUP_STATUS_NOT_MODIFIED, NULL);
+        }
+      else
+        {
+          g_autoptr (GBytes) png = pod_test_png (64, pod_test_art_colour (name, version));
+
+          respond (msg, SOUP_STATUS_OK, "image/png", g_bytes_get_data (png, NULL), g_bytes_get_size (png));
+        }
+    }
+  else if (g_str_has_prefix (path, "/art-page/"))
+    {
+      static const char page[] = "<!DOCTYPE html><html><body>Sign in to the Wi-Fi</body></html>";
+
+      respond (msg, SOUP_STATUS_OK, "text/html", page, strlen (page));
+    }
   else if (!strcmp (path, "/permanent"))
     redirect (msg, SOUP_STATUS_MOVED_PERMANENTLY, "/feed.xml");
   else if (!strcmp (path, "/permanent2"))
@@ -632,6 +777,8 @@ pod_test_server_new (void)
   server->soup = soup_server_new ("server-header", "pod-test", NULL);
   server->hits = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
   server->range_hits = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  server->not_modified = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
+  server->art = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
   server->broken = g_hash_table_new_full (g_str_hash, g_str_equal, g_free, NULL);
   server->version = 1;
   server->seconds = 3;
@@ -669,6 +816,8 @@ pod_test_server_free (PodTestServer *server)
   g_object_unref (server->soup);
   g_hash_table_unref (server->hits);
   g_hash_table_unref (server->range_hits);
+  g_hash_table_unref (server->not_modified);
+  g_hash_table_unref (server->art);
   g_hash_table_unref (server->broken);
   g_free (server->base);
   g_free (server);

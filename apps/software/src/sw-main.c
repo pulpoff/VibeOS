@@ -19,6 +19,9 @@
  * Closing the window while a job runs hides it: Software stays until App Installer reports the job's end, so that
  * the result is still told (and recorded) and the account's device list stays right.
  *
+ * A new language from Settings reaches the window while Software runs (sw_window_follow_language): its content is
+ * made again in it, on the tab and the app pages it showed.
+ *
  * `vibeos-software --check-updates` opens no window: it asks the store for updates once and suggests the new ones in
  * a notification (sw-check.h), for the user timer vibeos-software-updates.timer. The notification's action, the app
  * action "show-updates", opens Software on Mine. The app action "show-system-update" (Settings > System > System
@@ -112,6 +115,8 @@ on_startup (GApplication *app, gpointer data)
   sw_updates_get_default ();
   sw_account_load (sw_account_get_default ());
   g_signal_connect_object (sw_installer_get_default (), "changed", G_CALLBACK (on_jobs_changed), app, 0);
+  /* a new language from Settings: the window in it while Software runs, not only once it starts again */
+  sw_window_follow_language (GTK_APPLICATION (app));
 }
 
 static void

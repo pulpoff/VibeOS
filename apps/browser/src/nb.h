@@ -14,6 +14,7 @@
  *   nb-refresh.c    pull to refresh
  *   nb-select.c     touch selection in a page: its handles and the Copy / Paste bar (select.js, in the page)
  *   nb-video.c      web video in software: the V4L2 decoders left out, listed by a child process
+ *   nb-threads.c    the thread that draws a page, kept off the small processor cores
  *   store.c         history, favourites, prefs (JSON, the old browser's files) */
 #pragma once
 
@@ -127,6 +128,9 @@ gboolean    nb_video_ready        (void);
 /* `vibeos-browser --probe-decoders`: prints the decoders, one per line */
 int         nb_video_probe_main   (void);
 
+/* nb-threads.c: a page came, its drawing thread is kept off the small processor cores */
+void        nb_threads_check      (void);
+
 /* nb-select.c: touch selection in a page (select.js is its page's side) */
 void        nb_select_setup       (void);
 /* a selection was there a moment ago (the long press that made it must not also bring WebKit's menu) */
@@ -139,6 +143,8 @@ void        nb_app_startup        (GtkApplication *app);
 /* the video decoder list has come (nb-video.c): the tab shown gets its web view */
 void        nb_app_video_ready    (void);
 void        nb_app_shutdown       (void);
+void        nb_app_release_pages  (void);
+void        nb_app_check_memory   (void);
 /* restores the session (or opens the home page) when there is no window, else raises the most recent one */
 void        nb_app_activate       (void);
 /* the command line's tabs: one new tab per URL, or one with the home page when there is none */

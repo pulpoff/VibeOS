@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: libvibeos-1\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-20 01:05+0100\n"
+"POT-Creation-Date: 2026-12-26 23:36+0100\n"
 "PO-Revision-Date: 2026-11-25 22:34+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: Hebrew\n"
@@ -79,6 +79,71 @@ msgstr "דיווח על בעיה"
 #, c-format
 msgid "About %s"
 msgstr "מידע על %s"
+
+#. TRANSLATORS: a battery's time left, under a quarter of an hour
+#: vibeos-battery.c
+msgid "Less than 15 min"
+msgstr "פחות מ-15 דק‘"
+
+#. TRANSLATORS: a battery's time left, in minutes
+#: vibeos-battery.c
+#, c-format
+msgid "%d min"
+msgstr "%d דק‘"
+
+#. TRANSLATORS: a battery's time left, in hours and minutes; then in hours
+#: vibeos-battery.c
+#, c-format
+msgid "%d h %d min"
+msgstr "%d שע‘ %d דק‘"
+
+#: vibeos-battery.c
+#, c-format
+msgid "%d h"
+msgstr "%d שע‘"
+
+#. TRANSLATORS: a battery's time left, one day and some hours; then one day
+#: vibeos-battery.c
+#, c-format
+msgid "1 day %d h"
+msgstr "יום ו-%d שע‘"
+
+#: vibeos-battery.c
+msgid "1 day"
+msgstr "יום אחד"
+
+#. TRANSLATORS: a battery's time left, two days or more
+#: vibeos-battery.c
+msgid "More than 2 days"
+msgstr "יותר מיומיים"
+
+#. TRANSLATORS: what the battery page says when it may be empty within a quarter of an hour
+#: vibeos-battery.c
+msgid "Less than 15 min left"
+msgstr "נותרו פחות מ-15 דק‘"
+
+#. TRANSLATORS: when the battery will run out: %s is a time of day ("14:30", "2:30 PM"), today; then
+#. * tomorrow
+#: vibeos-battery.c
+#, c-format
+msgid "Until about %s tomorrow"
+msgstr "עד מחר ב-%s בערך"
+
+#: vibeos-battery.c
+#, c-format
+msgid "Until about %s"
+msgstr "עד %s בערך"
+
+#. TRANSLATORS: %s is a battery's time left of a day or more ("1 day 4 h")
+#: vibeos-battery.c
+#, c-format
+msgid "About %s left"
+msgstr "הזמן הנותר: בערך %s"
+
+#. TRANSLATORS: what the battery page says when it lasts two days or more
+#: vibeos-battery.c
+msgid "More than 2 days left"
+msgstr "נותרו יותר מיומיים"
 
 #: vibeos-menu.c
 msgid "About"

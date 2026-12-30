@@ -5133,13 +5133,14 @@ msgstr "מהרשת"
 msgid "Automatic time zone"
 msgstr "אזור זמן אוטומטי"
 
+#. Translators: where the time zone came from, after its name ("Asia/Jerusalem · From the mobile network")
 #: src/ns-system.c
-msgid "From the phone's location"
-msgstr "לפי מיקום הטלפון"
+msgid "From the mobile network"
+msgstr "מהרשת הסלולרית"
 
 #: src/ns-system.c
-msgid "From the tablet's location"
-msgstr "לפי מיקום הטאבלט"
+msgid "Set by hand"
+msgstr "הוגדר ידנית"
 
 #. clock-format is read by the status bar and the lock screen (statusbar.js, keyguard.js) and by the apps.
 #. * No weekday, date or seconds switches (clock-show-*): the status bar shows the time alone.
@@ -5419,3 +5420,79 @@ msgstr "%s: הקטנה"
 #, c-format
 msgid "%s larger"
 msgstr "%s: הגדלה"
+
+#. TRANSLATORS: %s is a font's name; Font is the choice of the font on Wallpaper and style
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s is installed. Pick it under Font."
+msgstr "הגופן %s הותקן. אפשר לבחור בו תחת גופן."
+
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s is already installed."
+msgstr "הגופן %s כבר מותקן."
+
+#. TRANSLATORS: a font's name, then why it could not be written (the system's message)
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s could not be installed: %s"
+msgstr "לא ניתן להתקין את הגופן %s: %s"
+
+#. TRANSLATORS: a font's name, then the downloaded file's name: a zip that is not the font VibeOS checked
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s was not installed: %s is not the zip VibeOS checked."
+msgstr "הגופן %s לא הותקן: %s אינו קובץ ה-zip ש-VibeOS בדק."
+
+#: src/ns-fonts-extra-page.c
+msgid "No zip of these fonts is in Downloads yet. Get one from FontSpace first."
+msgstr "עדיין אין בהורדות קובץ zip של הגופנים האלה. קודם צריך להוריד אחד מ-FontSpace."
+
+#. TRANSLATORS: %s is a font's name
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s is removed."
+msgstr "הגופן %s הוסר."
+
+#: src/ns-fonts-extra-page.c
+msgid "Get from FontSpace"
+msgstr "הורדה מ-FontSpace"
+
+#. TRANSLATORS: %s is a font's designer (a person or a foundry, as they name themselves)
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "By %s"
+msgstr "מאת %s"
+
+#: src/ns-fonts-extra-page.c
+msgid "Free for personal, non-commercial use only"
+msgstr "חינמי לשימוש אישי ולא מסחרי בלבד"
+
+#: src/ns-fonts-extra-page.c
+msgid "Installed"
+msgstr "מותקן"
+
+#: src/ns-fonts-extra-page.c
+msgid "Not installed"
+msgstr "לא מותקן"
+
+#: src/ns-fonts-extra-page.c src/ns-pages.c
+msgid "Extra fonts"
+msgstr "גופנים נוספים"
+
+#: src/ns-fonts-extra-page.c
+msgid "These fonts are free for personal, non-commercial use only: commercial use needs a licence from their designers. VibeOS may not pass them on, so get each one from its page on FontSpace in the Browser. Once its zip is in Downloads, Settings checks it and installs it."
+msgstr "הגופנים האלה חינמיים לשימוש אישי ולא מסחרי בלבד: לשימוש מסחרי צריך רישיון מהמעצבים שלהם. ל-VibeOS אסור להפיץ אותם, לכן צריך להוריד כל אחד מהדף שלו ב-FontSpace בדפדפן. כשקובץ ה-zip שלו נמצא בהורדות, ההגדרות בודקות אותו ומתקינות אותו."
+
+#: src/ns-fonts-extra-page.c
+msgid "Install downloaded font"
+msgstr "התקנת גופן שהורד"
+
+#. TRANSLATORS: before a link to alefalefalef.co.il, a site whose free Hebrew fonts each user downloads there
+#: src/ns-fonts-extra-page.c
+msgid "More Hebrew fonts:"
+msgstr "עוד גופנים בעברית:"
+
+#: src/ns-pages.c
+msgid "Decorative fonts from FontSpace"
+msgstr "גופנים דקורטיביים מ-FontSpace"

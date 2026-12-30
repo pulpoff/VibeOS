@@ -4,7 +4,7 @@
  * The agents are devd's. A tap on one that is still to be installed or signed in to puts the same cards on the
  * conversation as asking Vibe would (dictate-tools.h); a tap on any makes it the one Vibe uses when none is named.
  *
- * (Whose model Vibe chats with is not chosen here, or anywhere in the settings: dictate-provider.h.) */
+ * (Whose model Vibe chats with is chosen on a page of its own: dictate-chat-page.h.) */
 #pragma once
 
 #include "dictate-tools.h"

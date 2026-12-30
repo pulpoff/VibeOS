@@ -1,0 +1,616 @@
+# Hebrew translations of vibeos-load.
+# Translations marked "android:" come from the Android Open Source Project and LineageOS,
+# under the Apache License 2.0 (see tools/i18n/NOTICE).
+# The translations of the words Load shares with GNOME System Monitor (its columns, states,
+# priorities, graphs, confirmations and polkit messages) are GNOME System Monitor 51.1's
+# (po/he.po), by the translators its file names, under the GPL-2.0-or-later.
+msgid ""
+msgstr ""
+"Project-Id-Version: vibeos-load\n"
+"Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
+"POT-Creation-Date: 2026-12-30 02:09+0100\n"
+"PO-Revision-Date: 2026-12-30 01:33+0100\n"
+"Last-Translator: VibeOS translators\n"
+"Language-Team: Hebrew\n"
+"Language: he\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n==1 ? 0 : n==2 ? 1 : 2);\n"
+
+#: data/vibeos.Load.desktop.in
+msgid "Load"
+msgstr "Load"
+
+#: data/vibeos.Load.desktop.in
+msgid "Resources, processes and file systems"
+msgstr "משאבים, תהליכים ומערכות קבצים"
+
+#: data/vibeos.Load.desktop.in
+msgid "System;Monitor;Task;Manager;Process;CPU;Memory;Swap;Network;Disk;Storage;Kill;"
+msgstr "מערכת;צג;משימות;מנהל;תהליך;מעבד;זיכרון;תחלופה;רשת;כונן;אחסון;הריגה;"
+
+#: src/load-act.c
+msgid "Kill process"
+msgstr "חיסול התהליך"
+
+#: src/load-act.c
+msgid "Privileges are required to control other users’ processes"
+msgstr "נדרשות הרשאות כדי לשלוט בתהליכים של משתמשים אחרים"
+
+#: src/load-act.c
+msgid "Renice process"
+msgstr "ביצוע Renice לתהליך"
+
+#: src/load-act.c
+msgid "Privileges are required to change the priority of processes"
+msgstr "נדרשות הרשאות כדי לשנות את עדיפות התהליכים"
+
+#: src/load-act.c
+msgid "Unknown error"
+msgstr "שגיאה לא ידועה"
+
+#. TRANSLATORS: a rate: %s is a size ("12.3 kB"), per second
+#: src/load-format.c
+#, c-format
+msgid "%s/s"
+msgstr "‫%s לשנייה"
+
+#. TRANSLATORS: a percentage, as the graphs' legends show it ("12.3%")
+#: src/load-format.c
+#, c-format
+msgid "%.1f%%"
+msgstr "%.1f%%"
+
+#. xgettext: weeks, days
+#: src/load-format.c
+#, c-format
+msgid "%uw%ud"
+msgstr "%uw%ud"
+
+#. xgettext: days, hours (0 -> 23)
+#: src/load-format.c
+#, c-format
+msgid "%ud%02uh"
+msgstr "%ud%02uh"
+
+#. xgettext: hours (0 -> 23), minutes, seconds
+#: src/load-format.c
+#, c-format
+msgid "%u:%02u:%02u"
+msgstr "%u:%02u:%02u"
+
+#. xgettext: minutes, seconds, centiseconds
+#: src/load-format.c
+#, c-format
+msgid "%u:%02u.%02u"
+msgstr "%u:%02u.%02u"
+
+#. TRANSLATORS: a core's clock in gigahertz
+#: src/load-format.c
+#, c-format
+msgid "%.2f GHz"
+msgstr "%.2f GHz"
+
+#. TRANSLATORS: a core's clock in megahertz
+#: src/load-format.c
+#, c-format
+msgid "%.0f MHz"
+msgstr "%.0f MHz"
+
+#: src/load-format.c
+msgid "Running"
+msgstr "מופעל"
+
+#: src/load-format.c
+msgid "Stopped"
+msgstr "מופסק"
+
+#: src/load-format.c
+msgid "Zombie"
+msgstr "זומבי"
+
+#: src/load-format.c
+msgid "Uninterruptible"
+msgstr "לא ניתן להפרעה"
+
+#: src/load-format.c
+msgid "Sleeping"
+msgstr "ישן"
+
+#: src/load-format.c
+msgid "Very high"
+msgstr "גבוהה מאוד"
+
+#: src/load-format.c
+msgid "High"
+msgstr "גבוהה"
+
+#: src/load-format.c
+msgid "Normal"
+msgstr "רגילה"
+
+#: src/load-format.c
+msgid "Low"
+msgstr "נמוכה"
+
+#: src/load-format.c
+msgid "Very low"
+msgstr "נמוכה מאוד"
+
+#: src/load-fs-page.c
+msgid "Could not open the folder"
+msgstr "לא ניתן לפתוח את התיקייה"
+
+#: src/load-fs-page.c
+msgid "Used"
+msgstr "מנוצל"
+
+#: src/load-fs-page.c
+msgid "Free"
+msgstr "פנוי"
+
+#: src/load-fs-page.c
+msgid "Available"
+msgstr "זמין"
+
+#: src/load-fs-page.c src/load-resources.c
+msgid "Total"
+msgstr "סה״כ"
+
+#. TRANSLATORS: a file system's device and type, "/dev/sda2 · ext4"
+#: src/load-fs-page.c
+#, c-format
+msgid "%s · %s"
+msgstr "%s · %s"
+
+#. TRANSLATORS: a file system's card for a screen reader: its directory, the space used and the whole
+#: src/load-fs-page.c
+#, c-format
+msgid "%s, %d%% used of %s"
+msgstr "%s, %d%% בשימוש מתוך %s"
+
+#: src/load-fs-page.c
+msgid "No file systems"
+msgstr "אין מערכות קבצים"
+
+#. TRANSLATORS: the percentage graphs' scale, "100 %"
+#: src/load-graph.c
+#, c-format
+msgid "%.0f %%"
+msgstr "%.0f %%"
+
+#. TRANSLATORS: the graphs' time axis, at its left end: the graph shows the last 60 seconds
+#: src/load-graph.c
+#, c-format
+msgid "%u sec"
+msgid_plural "%u secs"
+msgstr[0] "שנייה"
+msgstr[1] "‫%u שנ׳"
+msgstr[2] "‫%u שנ׳"
+
+#. TRANSLATORS: a process's priority and its nice value, "Normal (0)"
+#. TRANSLATORS: the parent process: its name and PID, "systemd (1)"
+#. TRANSLATORS: a priority in the picker, with the nice value it sets: "High (-5)"
+#: src/load-proc-page.c src/load-proc-sheet.c
+#, c-format
+msgid "%s (%d)"
+msgstr "%s (%d)"
+
+#. TRANSLATORS: a process in the list, for a screen reader: its name, PID, CPU and memory
+#: src/load-proc-page.c
+#, c-format
+msgid "%s, PID %d, CPU %s%%, memory %s"
+msgstr "%s, מזהה תהליך %d, מעבד %s%%, זיכרון %s"
+
+#. TRANSLATORS: the process list's columns' headings, short: on a phone the name has some 110 dp
+#: src/load-proc-page.c
+msgid "Name"
+msgstr "שם"
+
+#: src/load-proc-page.c
+#, no-c-format
+msgid "% CPU"
+msgstr "% מעבד"
+
+#: src/load-proc-page.c src/load-proc-sheet.c src/load-resources.c
+msgid "Memory"
+msgstr "זיכרון"
+
+#. TRANSLATORS: the process's ID
+#: src/load-proc-page.c
+msgid "PID"
+msgstr "מזהה"
+
+#: src/load-proc-page.c src/load-proc-sheet.c src/load-window.c
+msgid "User"
+msgstr "משתמש"
+
+#: src/load-proc-page.c src/load-proc-sheet.c src/load-window.c
+msgid "Status"
+msgstr "מצב"
+
+#: src/load-proc-page.c src/load-proc-sheet.c src/load-window.c
+msgid "CPU Time"
+msgstr "זמן מעבד"
+
+#. (the page it opens is "Change priority")
+#: src/load-proc-page.c src/load-proc-sheet.c src/load-window.c
+msgid "Priority"
+msgstr "עדיפות"
+
+#. TRANSLATORS: a column's heading for a screen reader: tapping it sorts the list by that column
+#: src/load-proc-page.c
+#, c-format
+msgid "Sort by %s"
+msgstr "מיון לפי %s"
+
+#. (GNOME's words)
+#: src/load-proc-page.c
+msgid "Search processes and users"
+msgstr "חיפוש תהליכים ומשתמשים"
+
+#: src/load-proc-page.c
+msgid "Clear query"
+msgstr "ניקוי החיפוש"
+
+#. whose: GNOME's "My Processes" and "All Processes"
+#: src/load-proc-page.c
+msgid "My processes"
+msgstr "התהליכים שלי"
+
+#: src/load-proc-page.c
+msgid "All processes"
+msgstr "כל התהליכים"
+
+#: src/load-proc-page.c src/load-window.c
+msgid "Processes"
+msgstr "תהליכים"
+
+#: src/load-proc-page.c
+msgid "No processes found"
+msgstr "לא נמצאו תהליכים"
+
+#. TRANSLATORS: under the process's name in its details: its PID and its user, "PID 1234 · pulp"
+#: src/load-proc-sheet.c
+#, c-format
+msgid "PID %d · %s"
+msgstr "PID %d · %s"
+
+#: src/load-proc-sheet.c
+msgid "Resume"
+msgstr "המשך"
+
+#: src/load-proc-sheet.c
+msgid "Pause"
+msgstr "השהיה"
+
+#: src/load-proc-sheet.c
+msgid "Ended"
+msgstr "הסתיים"
+
+#. TRANSLATORS: an action on a process failed: its name and the reason
+#: src/load-proc-sheet.c
+#, c-format
+msgid "Could not signal %s: %s"
+msgstr "לא ניתן לשלוח אות אל %s: %s"
+
+#: src/load-proc-sheet.c
+#, c-format
+msgid "Could not change the priority of %s: %s"
+msgstr "לא ניתן לשנות את העדיפות של %s: %s"
+
+#. TRANSLATORS: %s is a process's name
+#: src/load-proc-sheet.c
+#, c-format
+msgid "Force stop %s?"
+msgstr "לכפות את עצירת %s?"
+
+#: src/load-proc-sheet.c
+msgid ""
+"Force stopping processes can result in data loss, crashes, and system "
+"failures"
+msgstr "כפיית עצירת תהליכים עשויה לגרום לאבדן מידע, לקריסות ולכשלים במערכת"
+
+#: src/load-proc-sheet.c
+msgid "Force stop"
+msgstr "לכפות עצירה"
+
+#: src/load-proc-sheet.c
+#, c-format
+msgid "Temporarily stop %s?"
+msgstr "לעצור את %s זמנית?"
+
+#: src/load-proc-sheet.c
+msgid ""
+"Stopping (pausing) processes can result in data loss, crashes, and system "
+"failures"
+msgstr "עצירת (השהיית) תהליכים עשויה לגרום לאבדן מידע, לקריסות ולכשלים במערכת"
+
+#: src/load-proc-sheet.c
+#, c-format
+msgid "End %s?"
+msgstr "לסיים את %s?"
+
+#: src/load-proc-sheet.c
+msgid "Ending processes can result in data loss, crashes, and system failures"
+msgstr "סיום תהליכים עשוי לגרום לאבדן מידע, לקריסות ולכשלים במערכת"
+
+#: src/load-proc-sheet.c
+msgid "End"
+msgstr "סיום"
+
+#: src/load-proc-sheet.c
+msgid "Cancel"
+msgstr "ביטול"
+
+#: src/load-proc-sheet.c
+msgid ""
+"A higher priority gets the processor sooner. Raising a priority, or changing "
+"another user's process, asks for your PIN or pattern."
+msgstr ""
+"עדיפות גבוהה יותר מקבלת את המעבד מוקדם יותר. העלאת עדיפות, או שינוי תהליך של "
+"משתמש אחר, ידרשו את קוד ה־PIN או את התבנית."
+
+#: src/load-proc-sheet.c
+msgid "Change priority"
+msgstr "שינוי העדיפות"
+
+#: src/load-proc-sheet.c
+msgid "This process has ended"
+msgstr "תהליך זה הסתיים"
+
+#: src/load-proc-sheet.c src/load-resources.c
+msgid "CPU"
+msgstr "מעבד"
+
+#: src/load-proc-sheet.c
+msgid "Started"
+msgstr "הופעל"
+
+#: src/load-proc-sheet.c
+msgid "Threads"
+msgstr "תהליכונים"
+
+#: src/load-proc-sheet.c
+msgid "Parent process"
+msgstr "תהליך אב"
+
+#: src/load-proc-sheet.c
+msgid "Virtual Memory"
+msgstr "זיכרון וירטואלי"
+
+#: src/load-proc-sheet.c
+msgid "Resident Memory"
+msgstr "זיכרון מקומי"
+
+#: src/load-proc-sheet.c
+msgid "Shared Memory"
+msgstr "זיכרון משותף"
+
+#: src/load-proc-sheet.c
+msgid "Program"
+msgstr "תוכנית"
+
+#: src/load-proc-sheet.c
+msgid "Command Line"
+msgstr "פקודה"
+
+#: src/load-proc-sheet.c
+msgid "Control Group"
+msgstr "קבוצת הבקרה"
+
+#: src/load-proc-sheet.c
+msgid "Waiting Channel"
+msgstr "ערוץ המתנה"
+
+#: src/load-resources.c
+msgid "Tap to show or hide it in the graph"
+msgstr "יש לגעת כדי להציג או להסתיר בתרשים"
+
+#. TRANSLATORS: a graph's name for a screen reader; %s is its card's title, "CPU"
+#: src/load-resources.c
+#, c-format
+msgid "%s over the last minute"
+msgstr "%s בדקה האחרונה"
+
+#. TRANSLATORS: a phone's slower cores (big.LITTLE's LITTLE ones)
+#: src/load-resources.c
+msgid "Efficiency cores"
+msgstr "ליבות יעילות"
+
+#. TRANSLATORS: a phone's faster cores (big.LITTLE's big ones)
+#: src/load-resources.c
+msgid "Performance cores"
+msgstr "ליבות ביצועים"
+
+#. TRANSLATORS: a phone's fastest cores, one or two
+#: src/load-resources.c
+msgid "Prime cores"
+msgstr "ליבות ראשיות"
+
+#. TRANSLATORS: a core in the CPU graph's legend; %d is its number, from 1
+#: src/load-resources.c
+#, c-format
+msgid "CPU%d"
+msgstr "מעבד־%d"
+
+#: src/load-resources.c
+msgid "Memory and Swap"
+msgstr "זיכרון ותחלופה"
+
+#: src/load-resources.c
+msgid "Swap"
+msgstr "תחלופה"
+
+#: src/load-resources.c
+msgid "Network"
+msgstr "רשת"
+
+#: src/load-resources.c
+msgid "Receiving"
+msgstr "מתקבל"
+
+#: src/load-resources.c
+msgid "Sending"
+msgstr "נשלח"
+
+#: src/load-resources.c
+msgid "Disk"
+msgstr "כונן"
+
+#: src/load-resources.c
+msgid "Reading"
+msgstr "נקרא"
+
+#: src/load-resources.c
+msgid "Writing"
+msgstr "נכתב"
+
+#. TRANSLATORS: memory or swap in use: the amount, its percentage of the whole, and the whole
+#: src/load-resources.c
+#, c-format
+msgid "%s (%.1f%%) of %s"
+msgstr "‏%s (‏‎%.1f%%) מתוך %s"
+
+#. TRANSLATORS: the page cache's size, under the memory in use
+#: src/load-resources.c
+#, c-format
+msgid "Cache %s"
+msgstr "‏%s מטמון"
+
+#: src/load-resources.c
+msgid "not available"
+msgstr "לא זמין"
+
+#. TRANSLATORS: swap kept in memory, compressed (zram): what it holds, and the memory that takes
+#: src/load-resources.c
+#, c-format
+msgid "zram: %s compressed into %s"
+msgstr "zram: %s דחוסים לתוך %s"
+
+#. TRANSLATORS: swap kept in memory, compressed (zram), with nothing in it yet
+#: src/load-resources.c
+msgid "zram: empty"
+msgstr "zram: ריק"
+
+#: src/load-resources.c
+msgid "Total received"
+msgstr "סה״כ שהתקבלו"
+
+#: src/load-resources.c
+msgid "Total sent"
+msgstr "סה״כ שנשלח"
+
+#: src/load-resources.c
+msgid "Total read"
+msgstr "סה״כ שנקרא"
+
+#: src/load-resources.c
+msgid "Total written"
+msgstr "סה״כ שנכתב"
+
+#. TRANSLATORS: the app it is modelled on
+#: src/load-window.c
+msgid "GNOME System Monitor"
+msgstr "צג המערכת מבית GNOME"
+
+#: src/load-window.c
+msgid ""
+"Load is modelled on <a href=\"https://apps.gnome.org/SystemMonitor/\">GNOME "
+"System Monitor</a>: its tabs, its graphs, its columns and its words."
+msgstr ""
+"Load מבוסס על <a href=\"https://apps.gnome.org/SystemMonitor/\">צג המערכת של "
+"GNOME</a>: הלשוניות, התרשימים, העמודות והמילים שלו."
+
+#. TRANSLATORS: keep the links' markup as it is
+#: src/load-window.c
+msgid ""
+"The icons are <a href=\"https://fontawesome.com\">Font Awesome</a> Free's, "
+"under the Creative Commons Attribution 4.0 License."
+msgstr ""
+"הסמלים הם של <a href=\"https://fontawesome.com\">Font Awesome</a> Free, "
+"במסגרת הרישיון Creative Commons Attribution 4.0."
+
+#: src/load-window.c
+msgid ""
+"GNOME System Monitor is under the GNU General Public License, version 2 or "
+"later; Load uses its translations of the words they share."
+msgstr ""
+"צג המערכת של GNOME מופץ תחת הרישיון הציבורי הכללי של GNU, גרסה 2 ומעלה; Load "
+"משתמש בתרגומים שלו למילים המשותפות."
+
+#. TRANSLATORS: keep the links' markup as it is
+#: src/load-window.c
+msgid ""
+"Font Awesome Free 7.0.0 by Fonticons, Inc., icons under <a href=\"https://"
+"creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a>."
+msgstr ""
+"Font Awesome Free 7.0.0 של Fonticons, Inc., הסמלים במסגרת <a href=\"https://"
+"creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a>."
+
+#: src/load-window.c
+msgid "Resources"
+msgstr "משאבים"
+
+#: src/load-window.c
+msgid "File Systems"
+msgstr "מערכות קבצים"
+
+#: src/load-window.c
+msgid "Every second"
+msgstr "כל שנייה"
+
+#. TRANSLATORS: how often the process list is read again, every 2, 3 or 5 seconds
+#: src/load-window.c
+#, c-format
+msgid "Every %d second"
+msgid_plural "Every %d seconds"
+msgstr[0] "כל שנייה"
+msgstr[1] "כל שתי שניות"
+msgstr[2] "כל %d שניות"
+
+#. (GNOME's "Update interval in seconds")
+#: src/load-window.c
+msgid "Update interval"
+msgstr "תדירות עדכון"
+
+#: src/load-window.c
+msgid "Settings"
+msgstr "הגדרות"
+
+#. (GNOME's "Divide CPU usage by CPU count", its Solaris mode)
+#: src/load-window.c
+msgid "Divide CPU usage by CPU count"
+msgstr "פיצול השימוש במעבד לפי מספר המעבדים"
+
+#: src/load-window.c
+msgid "A process busy on one core of eight shows 12.5%, not 100%"
+msgstr "תהליך שמעסיק ליבה אחת מתוך שמונה מוצג כ־12.5%, לא 100%"
+
+#. TRANSLATORS: the process list's columns beyond name, CPU, memory and PID; on a phone, a line under the name
+#: src/load-window.c
+msgid "Columns"
+msgstr "עמודות"
+
+#. (GNOME's "Show _all file systems")
+#: src/load-window.c
+msgid "Show all file systems"
+msgstr "הצגת כל מערכות הקבצים"
+
+#: src/load-window.c
+msgid "The system's own too, such as those in memory"
+msgstr "גם של המערכת עצמה, כמו אלו שבזיכרון"
+
+#: src/load-window.c
+msgid ""
+"Load reads what it shows from the system itself; nothing leaves the device."
+msgstr "Load קורא את מה שהוא מציג מהמערכת עצמה; שום דבר לא יוצא מהמכשיר."
+
+#: src/load-window.c
+msgid "Search"
+msgstr "חיפוש"
+
+#: src/load-window.c
+msgid "More options"
+msgstr "אפשרויות נוספות"

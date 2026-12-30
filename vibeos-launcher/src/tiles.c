@@ -187,10 +187,11 @@ queue_icon (GPtrArray *jobs, GHashTable *queued, const char *id)
  * and drawer.c say how much once they have laid themselves out; until then the labels wait) */
 static LabelRoom room, droom;
 
+/* the labels' face: bold, rounded where the font can be, at Roboto Flex's optical size for headlines (LABEL_OPSZ) */
 static TextFont *
 label_font_at (float px)
 {
-  return text_font_axes ("VibeOS Roboto", 700, px, "opsz=72,ROND=100");
+  return text_font_axes ("VibeOS Roboto", 700, px, "opsz=" G_STRINGIFY (LABEL_OPSZ) ",ROND=100");
 }
 
 /* a label as it was before the Font size reached it: one line, "…" where it is too long (a TV's: its room is the

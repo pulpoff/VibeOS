@@ -826,7 +826,7 @@ pod_add_backdrop_set (PodAddBackdrop *self, const char *url, const char *title)
   g_clear_object (&self->cancellable);
   self->cancellable = g_cancellable_new ();
   /* small: it is blurred anyway */
-  pod_texture_load (url, 96, self->cancellable, on_backdrop_texture, weak_new (self, 0));
+  pod_texture_load (NULL, url, 96, self->cancellable, on_backdrop_texture, weak_new (self, 0));
 }
 
 /* ---- the preview -------------------------------------------------------------------------------------------- */
@@ -1159,9 +1159,11 @@ preview_episode_row (PodPreviewPage *self, PodItem *item, guint index)
   GtkWidget *label;
 
   gtk_widget_add_css_class (row, "pod-preview-episode");
-  pod_cover_set (POD_COVER (cover), item->image ? item->image : (self->parsed->image ? self->parsed->image
-                                                                                     : self->hint_image),
-                 self->parsed->title ? self->parsed->title : self->hint_title);
+  /* an episode's own picture, the podcast's standing in until it is there */
+  pod_cover_set_picture (POD_COVER (cover), NULL,
+                         item->image ? item->image : (self->parsed->image ? self->parsed->image : self->hint_image),
+                         NULL, self->parsed->image ? self->parsed->image : self->hint_image,
+                         self->parsed->title ? self->parsed->title : self->hint_title);
   pod_cover_set_radius (POD_COVER (cover), 6);
   gtk_widget_set_valign (cover, GTK_ALIGN_CENTER);
   gtk_box_append (GTK_BOX (row), cover);

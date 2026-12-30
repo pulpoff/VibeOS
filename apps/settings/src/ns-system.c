@@ -533,19 +533,79 @@ ns_page_language (GtkWidget *row, gpointer data)
   ns_push (page);
 }
 
-/* ---- Date and time ---- */
+/* ---- Date and time ----
+ * Automatic time zone is GNOME's key, which vibeos-timezone follows (timezone/): the zone from the mobile network, as
+ * Android's "Use network-provided time zone", shown only while the device has a modem. The Time zone row says where
+ * the zone came from: the mobile network while the switch is on and the zone is the one vibeos-timezone found
+ * (vibeos.Timezone network-zone), and then it cannot be picked, as on Android; else it was set by hand. */
 
 typedef struct {
   GtkWidget *ntp, *zone;
   GPtrArray *zones;
+  char *current;                /* timedated's zone */
+  GSettings *dt, *tz;           /* the page's: automatic-timezone; vibeos-timezone's network-zone, NULL without it */
+  GDBusConnection *sys;
+  guint changed;                /* timedated's PropertiesChanged */
 } Time;
 
 static void
 time_free (Time *t)
 {
+  if (t->changed)
+    g_dbus_connection_signal_unsubscribe (t->sys, t->changed);
+  g_clear_object (&t->sys);
   if (t->zones)
     g_ptr_array_unref (t->zones);
+  g_free (t->current);
   g_free (t);
+}
+
+/* the zone, and where it came from */
+static void
+zone_show (Time *t)
+{
+  gboolean automatic = ns_has_key (t->dt, "automatic-timezone") && g_settings_get_boolean (t->dt, "automatic-timezone");
+  g_autofree char *net = t->tz ? g_settings_get_string (t->tz, "network-zone") : NULL;
+  gboolean network = automatic && t->current && !g_strcmp0 (net, t->current);
+  gtk_widget_set_sensitive (t->zone, !network);
+  if (!t->current) {
+    ns_row_set_subtitle (t->zone, NULL);
+    return;
+  }
+  g_autofree char *nice = g_strdelimit (g_strdup (t->current), "_", ' ');
+  /* Translators: where the time zone came from, after its name ("Asia/Jerusalem · From the mobile network") */
+  const char *from = network ? _("From the mobile network") : _("Set by hand");
+  g_autofree char *sub = g_strdup_printf ("%s · %s", nice, from);
+  ns_row_set_subtitle (t->zone, sub);
+}
+
+static void
+zone_now (Time *t, const char *zone)
+{
+  if (!zone || !*zone)
+    return;
+  g_free (t->current);
+  t->current = g_strdup (zone);
+  zone_show (t);
+}
+
+static void
+zone_source_changed (NsPage *page)
+{
+  zone_show (g_object_get_data (G_OBJECT (page), "ns-time"));
+}
+
+/* the zone changed while the page shows: vibeos-timezone's from the network, or another app's */
+static void
+timedate_changed (GDBusConnection *c, const char *sender, const char *path, const char *iface, const char *signal,
+                  GVariant *params, gpointer data)
+{
+  Time *t = data;
+  g_autoptr (GVariant) props = NULL;
+  g_variant_get (params, "(&s@a{sv}@as)", NULL, &props, NULL);
+  const char *zone = NULL;
+  if (g_variant_lookup (props, "Timezone", "&s", &zone))
+    zone_now (t, zone);
 }
 
 static void
@@ -571,8 +631,7 @@ zone_set (GtkWidget *row, gpointer zone)
   NsPage *page = g_object_get_data (G_OBJECT (row), "ns-page");
   Time *t = g_object_get_data (G_OBJECT (page), "ns-time");
   timedate_call ("SetTimezone", g_variant_new ("(sb)", (const char *) zone, TRUE));
-  g_autofree char *nice = g_strdelimit (g_strdup (zone), "_", ' ');
-  ns_row_set_subtitle (t->zone, nice);
+  zone_now (t, zone);
   ns_pop_to (page);
 }
 
@@ -655,8 +714,7 @@ timedate_got (GObject *src, GAsyncResult *res, gpointer page)
     g_variant_lookup (props, "NTP", "b", &ntp);
     g_variant_lookup (props, "Timezone", "&s", &zone);
     ns_switch_quiet (ns_row_get_switch (t->ntp), ntp);
-    g_autofree char *nice = zone ? g_strdelimit (g_strdup (zone), "_", ' ') : NULL;
-    ns_row_set_subtitle (t->zone, nice);
+    zone_now (t, zone);
   }
   g_object_unref (page);
 }
@@ -684,12 +742,18 @@ ns_page_datetime (GtkWidget *row, gpointer data)
   GtkWidget *g = ns_group (c, NULL);
   t->ntp = ns_row_switch (g, _("Automatic date and time"), _("From the network"), NULL, NULL);
   g_signal_connect (ns_row_get_switch (t->ntp), "notify::active", G_CALLBACK (ntp_set), NULL);
-  GSettings *dt = ns_page_settings (page, "org.gnome.desktop.datetime");
-  if (ns_has_key (dt, "automatic-timezone")) {
-    ns_row_switch (g, _("Automatic time zone"),
-                   ns_device_text (_("From the phone's location"), _("From the tablet's location")), dt,
-                   "automatic-timezone");
+  t->dt = ns_page_settings (page, "org.gnome.desktop.datetime");
+  t->tz = ns_page_settings (page, "vibeos.Timezone");
+  if (ns_has_key (t->dt, "automatic-timezone")) {
+    GtkWidget *a = ns_row_switch (g, _("Automatic time zone"), _("From the mobile network"), t->dt,
+                                  "automatic-timezone");
+    ns_caps_bind_visible (a, NS_CAP_MODEM);
+    g_signal_connect_object (t->dt, "changed::automatic-timezone", G_CALLBACK (zone_source_changed), page,
+                             G_CONNECT_SWAPPED);
   }
+  if (t->tz)
+    g_signal_connect_object (t->tz, "changed::network-zone", G_CALLBACK (zone_source_changed), page,
+                             G_CONNECT_SWAPPED);
   t->zone = ns_row (g, NULL, _("Time zone"), NULL);
   ns_row_on_activate (t->zone, zones_page, page);
 
@@ -703,6 +767,11 @@ ns_page_datetime (GtkWidget *row, gpointer data)
 
   g_autoptr (GDBusConnection) sys = bus (G_BUS_TYPE_SYSTEM);
   if (sys) {
+    t->sys = g_object_ref (sys);
+    t->changed = g_dbus_connection_signal_subscribe (sys, "org.freedesktop.timedate1",
+                                                     "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                                     "/org/freedesktop/timedate1", "org.freedesktop.timedate1",
+                                                     G_DBUS_SIGNAL_FLAGS_NONE, timedate_changed, t, NULL);
     g_dbus_connection_call (sys, "org.freedesktop.timedate1", "/org/freedesktop/timedate1",
                             "org.freedesktop.DBus.Properties", "GetAll",
                             g_variant_new ("(s)", "org.freedesktop.timedate1"), G_VARIANT_TYPE ("(a{sv})"),

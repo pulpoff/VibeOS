@@ -305,12 +305,15 @@ version_row (GtkWidget *g, GAppInfo *app)
     g_subprocess_communicate_utf8_async (p, NULL, NULL, version_got, g_object_ref (r));
 }
 
-/* Uninstall: only an app the user installed (from Software or App Installer: those run sandboxed); VibeOS's own apps
- * and the rest of the system get no button, as system apps on Android. The package that owns the app's desktop file
- * goes through App Installer (vibeos.Installer1 RemovePackage, as Software's Uninstall does), which does the rest by
- * its own rules: its sheet over this window asks first, naming every package that goes with it and saying the app's
- * data is deleted (vibeos-sandbox deletes it once dpkg has removed the package); it refuses part of VibeOS; polkit
- * asks for the password; PackageKit removes it. The button follows the job to its end. */
+/* Uninstall: an app the user installed (from Software or App Installer: those run sandboxed), and any other app App
+ * Installer would uninstall: it says so (vibeos.Installer1 CanRemove, by its one rule, inst-job.c), so VibeOS's apps
+ * the user may remove (Car, Getit, OBD2, Podcasts, Camera, ...) have the button and VibeOS itself, Settings,
+ * Software, App Installer, the Phone app, Messaging and the rest of the system have none, as system apps on Android.
+ * An App Installer without CanRemove leaves those without it, as before. The package that owns the app's desktop
+ * file goes through App Installer (RemovePackage, as Software's Uninstall does), which does the rest by its own
+ * rules: its sheet over this window asks first, naming every package that goes with it (a sandboxed app's data is
+ * deleted: vibeos-sandbox deletes it once dpkg has removed the package); it refuses what would take part of VibeOS
+ * with it; polkit asks for the password; PackageKit removes it. The button follows the job to its end. */
 #define INSTALLER_NAME  "vibeos.Installer"
 #define INSTALLER_PATH  "/vibeos/Installer"
 #define INSTALLER_IFACE "vibeos.Installer1"
@@ -320,6 +323,7 @@ typedef struct {
   char            *pkg;
   GDBusConnection *bus;
   guint            job, sub;
+  gboolean         sandboxed;
 } Uninstall;
 
 static void
@@ -451,6 +455,29 @@ uninstall_proto_free (Uninstall *u)
 }
 
 static void
+uninstall_offer (Uninstall *u)
+{
+  g_signal_connect_data (u->button, "clicked", G_CALLBACK (uninstall_tapped), u,
+                         (GClosureNotify) (void (*) (void)) uninstall_proto_free, 0);
+  gtk_widget_set_visible (u->button, TRUE);
+}
+
+/* App Installer's answer for an app that does not run sandboxed */
+static void
+can_remove_got (GObject *src, GAsyncResult *res, gpointer data)
+{
+  Uninstall *u = data;
+  g_autoptr (GVariant) r = g_dbus_connection_call_finish (G_DBUS_CONNECTION (src), res, NULL);
+  gboolean removable = FALSE;
+  if (r)
+    g_variant_get (r, "(b&s)", &removable, NULL);
+  if (removable)
+    uninstall_offer (u);
+  else
+    uninstall_proto_free (u);
+}
+
+static void
 uninstall_got (GObject *src, GAsyncResult *res, gpointer data)
 {
   Uninstall *u = data;
@@ -459,10 +486,18 @@ uninstall_got (GObject *src, GAsyncResult *res, gpointer data)
   if (g_subprocess_communicate_utf8_finish (G_SUBPROCESS (src), res, &out, NULL, NULL) && out &&
       *g_strstrip (out) && !strchr (out, '\n')) {
     u->pkg = g_strdup (out);
-    g_signal_connect_data (u->button, "clicked", G_CALLBACK (uninstall_tapped), u,
-                           (GClosureNotify) (void (*) (void)) uninstall_proto_free, 0);
-    gtk_widget_set_visible (u->button, TRUE);
-    return;
+    if (u->sandboxed) {
+      uninstall_offer (u);
+      return;
+    }
+    g_autoptr (GDBusConnection) bus = g_bus_get_sync (G_BUS_TYPE_SESSION, NULL, NULL);
+    if (bus) {
+      /* App Installer is D-Bus activatable: the call starts it */
+      g_dbus_connection_call (bus, INSTALLER_NAME, INSTALLER_PATH, INSTALLER_IFACE, "CanRemove",
+                              g_variant_new ("(s)", u->pkg), G_VARIANT_TYPE ("(bs)"), G_DBUS_CALL_FLAGS_NONE, 30000,
+                              NULL, can_remove_got, u);
+      return;
+    }
   }
   uninstall_proto_free (u);
 }
@@ -472,7 +507,7 @@ uninstall_button (GtkWidget *c, GAppInfo *app)
 {
   g_autofree char *sandboxed = sandbox_id (app);
   g_autofree char *file = package_file (app);
-  if (!sandboxed || !file || !g_str_has_prefix (file, "/usr/share/"))
+  if (!file || !g_str_has_prefix (file, "/usr/share/"))
     return;
   GtkWidget *b = ns_button_new (_("Uninstall"), FALSE);
   gtk_widget_add_css_class (b, "ns-wide");
@@ -486,6 +521,7 @@ uninstall_button (GtkWidget *c, GAppInfo *app)
     return;
   Uninstall *u = g_new0 (Uninstall, 1);
   u->button = g_object_ref (b);
+  u->sandboxed = sandboxed != NULL;
   g_subprocess_communicate_utf8_async (p, NULL, NULL, uninstall_got, u);
 }
 

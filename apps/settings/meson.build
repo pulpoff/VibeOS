@@ -102,17 +102,22 @@ sounds = static_library('sounds', '../../sounds/lib/vibeos-sounds.c', include_di
 # Data usage's figures as the pages show them (sizes, the daemon's replies, a typed warning): the app's and the tests'
 datausage_model = static_library('datausage-model', 'src/ns-datausage-model.c', dependencies: gio)
 
+# the screen's brightness as Display's slider shows it (the shell's slider, vibeos.Shell Brightness: mutter's Backlight
+# property misses the shade, auto brightness and the keys) and sets it (mutter's SetBacklight): the app's and the tests'
+brightness = static_library('brightness', 'src/ns-brightness.c',
+                            dependencies: [gio, cc.find_library('m', required: false)])
+
 executable('vibeos-settings',
   'src/main.c', 'src/ns-ui.c', 'src/ns-pages.c', 'src/ns-parallax.c', 'src/ns-net.c', 'src/ns-bt.c',
   'src/ns-sound.c', 'src/ns-apps.c', 'src/ns-shell.c', 'src/ns-pattern.c', 'src/ns-privacy.c', 'src/ns-system.c',
   'src/ns-displays.c', 'src/ns-caps.c', 'src/ns-charge.c', 'src/ns-accounts.c', 'src/ns-accounts-net.c',
   'src/ns-perms.c', 'src/ns-buttons.c', 'src/ns-ssh.c', 'src/ns-fingerprint.c', 'src/ns-fpauth.c',
-  'src/ns-datausage.c', 'src/ns-datachart.c',
+  'src/ns-datausage.c', 'src/ns-datachart.c', 'src/ns-still.c', 'src/ns-fonts-extra-page.c',
   resources,
   link_with: [monitors, motor, mobile_modes, ip, wired, apn, fonts, languages, power_hold, preview, lockstep, dots, touches,
-              sounds, avatar, fpmodel, fprint, datausage_model],
+              sounds, avatar, fpmodel, fprint, datausage_model, brightness],
   include_directories: sounds_inc,
-  dependencies: deps,
+  dependencies: [deps, dependency('pangofc')],
   install: true)
 test('monitors', executable('test-monitors', 'tests/test-monitors.c', link_with: monitors, dependencies: gio,
                             c_args: '-DTEST_DATA="@0@"'.format(meson.current_source_dir() / 'tests')))
@@ -123,6 +128,11 @@ test('preview', executable('test-preview', 'tests/test-preview.c', link_with: pr
 test('mobile-modes', executable('test-mobile-modes', 'tests/test-mobile-modes.c', link_with: mobile_modes,
                                 dependencies: gio))
 test('ip', executable('test-ip', 'tests/test-ip.c', link_with: ip, dependencies: gio))
+# the slider's level and its backlight against stand-ins for mutter's DisplayConfig and vibeos.Shell on a D-Bus of the
+# test's own: the shell's level over mutter's stale one (the Galaxy S9, 12-28), changes that come as values and
+# invalidated, the shell away and back, SetBacklight's serial and value (skipped without dbus-daemon)
+test('brightness', executable('test-brightness', 'tests/test-brightness.c', link_with: brightness,
+                              dependencies: [gio, cc.find_library('m', required: false)]), timeout: 60)
 # a wired network's profile read, saved and activated again through libnm, against a stand-in NetworkManager on a
 # D-Bus of the test's own (skipped without dbus-daemon or python3-gi)
 standin = files('tests/standin.py')
@@ -140,11 +150,25 @@ test('apn-nm', find_program('sh'),
                                                 dependencies: [gio, libnm]), standin],
      timeout: 600)
 fonts_conf = configuration_data()
-fonts_conf.set('ROBOTO', meson.current_source_dir() / '..' / '..' / 'libvibeos' / 'fonts')
 fonts_conf.set('MONO', meson.current_source_dir() / '..' / 'camera' / 'data' / 'fonts')
 fonts_conf.set('SANSFLEX', meson.current_source_dir() / '..' / '..' / 'fonts' / 'sansflex')
+fonts_conf.set('ROBOTOFLEX', meson.current_source_dir() / '..' / '..' / 'fonts' / 'robotoflex')
+fonts_conf.set('SELAWIK', meson.current_source_dir() / '..' / '..' / 'fonts' / 'selawik')
+fonts_conf.set('EXO2', meson.current_source_dir() / '..' / '..' / 'fonts' / 'exo2')
+fonts_conf.set('ORBITRON', meson.current_source_dir() / '..' / '..' / 'fonts' / 'orbitron')
+fonts_conf.set('AUDIOWIDE', meson.current_source_dir() / '..' / '..' / 'fonts' / 'audiowide')
+fonts_conf.set('NOTO_HEBREW', meson.current_source_dir() / '..' / '..' / 'fonts' / 'noto-hebrew')
+fonts_conf.set('HEEBO', meson.current_source_dir() / '..' / '..' / 'fonts' / 'heebo')
 fonts_conf.set('CACHE', meson.current_build_dir() / 'test-fonts-cache')
-test('fonts', executable('test-fonts', 'tests/test-fonts.c', link_with: fonts, dependencies: [gio, fontconfig]),
+# Debian's Inter (fonts-inter-variable) and Pretendard (fonts-pretendard) where the build machine has them: the test
+# checks them too
+test_inter = '/usr/share/fonts/truetype/inter-vf'
+test_pretendard = '/usr/share/fonts/opentype/pretendard'
+fonts_conf.set('INTER', fs.is_dir(test_inter) ? '<dir>@0@</dir>'.format(test_inter) : '')
+fonts_conf.set('PRETENDARD', fs.is_dir(test_pretendard) ? '<dir>@0@</dir>'.format(test_pretendard) : '')
+test('fonts', executable('test-fonts', 'tests/test-fonts.c', link_with: fonts, dependencies: [gio, fontconfig],
+                         c_args: ['-DTEST_INTER=@0@'.format(fs.is_dir(test_inter) ? 1 : 0),
+                                  '-DTEST_PRETENDARD=@0@'.format(fs.is_dir(test_pretendard) ? 1 : 0)]),
      env: ['FONTCONFIG_FILE=' + configure_file(input: 'tests/fonts.conf.in', output: 'test-fonts.conf',
                                                configuration: fonts_conf).full_path()])
 # and a new language resetting Vibe's own pick of one, against Vibe's schema where the source tree has it
@@ -171,6 +195,16 @@ test('dots', executable('test-dots', 'tests/test-dots.c', link_with: dots, depen
 test('touches', executable('test-touches', 'tests/test-touches.c', link_with: touches, dependencies: gio))
 # Fingerprint's rules: the finger a new one takes, the stages and the ring, fprintd's statuses, the names
 test('fpmodel', executable('test-fpmodel', 'tests/test-fpmodel.c', link_with: fpmodel, dependencies: gio))
+# vibeos-fonts-extra's decorative faces: offered in a language whose letters they have but its accented Latin ones,
+# against a stand-in face (tests/fonts-extra/README)
+fonts_extra_conf = configuration_data()
+fonts_extra_conf.set('ROBOTO', meson.current_source_dir() / '..' / '..' / 'libvibeos' / 'fonts')
+fonts_extra_conf.set('STANDIN', meson.current_source_dir() / 'tests' / 'fonts-extra')
+fonts_extra_conf.set('CACHE', meson.current_build_dir() / 'test-fonts-extra-cache')
+test('fonts-extra', executable('test-fonts-extra', 'tests/test-fonts-extra.c', link_with: fonts,
+                               dependencies: [gio, fontconfig]),
+     env: ['FONTCONFIG_FILE=' + configure_file(input: 'tests/fonts-extra.conf.in', output: 'test-fonts-extra.conf',
+                                               configuration: fonts_extra_conf).full_path()])
 i18n.merge_file(input: 'data/vibeos.Settings.desktop.in', output: 'vibeos.Settings.desktop', type: 'desktop',
                 po_dir: 'po', install: true, install_dir: get_option('datadir') / 'applications')
 install_data('data/vibeos.Settings.svg', install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps')

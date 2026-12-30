@@ -29,6 +29,7 @@ import {SpongyList} from './spongy.js';
 import {BAR_HEIGHT, inkBox, SYSTEM_SPAN, SystemIcons} from './statusbar.js';
 import {TileEditPage} from './tileedit.js';
 import {sized, TileOrder} from './tileorder.js';
+import {Toast} from './toast.js';
 import {px, screenPixels, SCALE, SCREEN_H, SCREEN_W, TABLET} from './units.js';
 import {FEEDBACKD_SCHEMA, RINGER_MODES} from './volume.js';
 
@@ -196,40 +197,70 @@ const PHONE_TOGGLE_COLORS = {
 const MOBILE_ICONS = ['ic_signal_cellular_0_4_bar', 'ic_signal_cellular_1_4_bar', 'ic_signal_cellular_2_4_bar',
     'ic_signal_cellular_3_4_bar', 'ic_signal_cellular_4_4_bar'];
 
+// A switch's tile (state.js switches, tileswitch.js) shows a tap's state at once, and while the system gets there its
+// second line says so, as Android's Bluetooth and Wi-Fi tiles do, and its icon breathes (Tile._syncPulse)
+const pendingText = sw => sw.pending === null ? null : sw.pending ? turningOn() : turningOff();
+const PENDING_TEXTS = () => [turningOn(), turningOff()];
+
+function turningOn() {
+    /* TRANSLATORS: a quick settings tile's second line while it turns on (Wi-Fi, Bluetooth...) */
+    return _('Turning on…');
+}
+
+function turningOff() {
+    /* TRANSLATORS: a quick settings tile's second line while it turns off (Wi-Fi, Bluetooth...) */
+    return _('Turning off…');
+}
+
+// a switch's tile's state: the tap's while it is pending (an adapter gone for a moment on the way changes nothing
+// shown), else the system's
+function switchState(sw, available) {
+    if (sw.pending === null && !available)
+        return 'unavailable';
+    return sw.value ? 'active' : 'inactive';
+}
+
 // The tiles, in a tablet's order (a phone's is the edit mode's, tileorder.js; no power-profiles-daemon: battery saver
 // shows unavailable). state: 'active' | 'inactive' | 'unavailable'. A wide tile's second line is secondary; a phone's
 // large tile shows phoneLabel and phoneSecondary instead where a spec has them, and landLabel and landSecondary while
 // the phone is turned sideways. A spec with present() is shown only while it says so; one whose state can be
 // 'unavailable' says mayBeUnavailable (a sculpted look bakes its pictures for that ahead too, skin.js); secondaries
 // (phoneSecondaries, landSecondaries for those lines) lists the second lines it may show in its other states, known
-// now (a sculpted look whose decoration keeps clear of the labels bakes ahead for each).
+// now (a sculpted look whose decoration keeps clear of the labels bakes ahead for each). A switch's (state.js
+// switches) has pending(): the state a tap asked for while the system gets there, else null.
 const TILES = [
     {
         id: 'wifi', label: N_('Wi-Fi'), panel: 'wifi',
-        icon: s => !s.wifi.enabled ? 'ic_signal_wifi_off'
+        icon: s => !s.switches.wifi.value ? 'ic_signal_wifi_off'
             : s.wifi.connected ? `ic_wifi_${[0, 1, 2, 2, 3][s.wifi.level] ?? 0}` : 'ic_wifi_0',
-        state: s => !s.wifi.available ? 'unavailable' : s.wifi.enabled ? 'active' : 'inactive',
+        state: s => switchState(s.switches.wifi, s.wifi.available),
         mayBeUnavailable: true,
-        secondary: s => s.wifi.enabled && s.wifi.connected ? s.wifi.name : '',
-        secondaries: s => [s.wifi.name ?? ''],
-        toggle: s => s.setWifiEnabled(!s.wifi.enabled),
+        secondary: s => pendingText(s.switches.wifi) ?? (s.switches.wifi.value && s.wifi.connected ? s.wifi.name : ''),
+        secondaries: s => [s.wifi.name ?? '', ...PENDING_TEXTS()],
+        pending: s => s.switches.wifi.pending,
+        toggle: s => s.switches.wifi.toggle(),
     },
     {
         id: 'bluetooth', label: N_('Bluetooth'), panel: 'bluetooth',
-        icon: s => !s.bluetooth.powered ? 'qs_bluetooth_icon_off'
+        icon: s => !s.switches.bluetooth.value ? 'qs_bluetooth_icon_off'
             : s.bluetooth.connected ? 'qs_bluetooth_icon_on' : 'qs_bluetooth_icon_disconnected',
-        state: s => !s.bluetooth.available ? 'unavailable' : s.bluetooth.powered ? 'active' : 'inactive',
+        state: s => switchState(s.switches.bluetooth, s.bluetooth.available),
         mayBeUnavailable: true,
-        secondary: s => s.bluetooth.powered && s.bluetooth.connected ? s.bluetooth.name : '',
-        secondaries: s => [s.bluetooth.name ?? ''],
-        toggle: s => s.setBluetooth(!s.bluetooth.powered),
+        secondary: s => pendingText(s.switches.bluetooth) ??
+            (s.switches.bluetooth.value && s.bluetooth.connected ? s.bluetooth.name : ''),
+        secondaries: s => [s.bluetooth.name ?? '', ...PENDING_TEXTS()],
+        pending: s => s.switches.bluetooth.pending,
+        toggle: s => s.switches.bluetooth.toggle(),
     },
     {
         id: 'flashlight', label: N_('Flashlight'),
-        icon: s => s.torch ? 'qs_flashlight_icon_on' : 'qs_flashlight_icon_off',
-        state: s => s.torch === null ? 'unavailable' : s.torch ? 'active' : 'inactive',
+        icon: s => s.switches.flashlight.value ? 'qs_flashlight_icon_on' : 'qs_flashlight_icon_off',
+        state: s => switchState(s.switches.flashlight, s.torch !== null),
         mayBeUnavailable: true,
-        toggle: s => s.setTorch(!s.torch),
+        secondary: s => pendingText(s.switches.flashlight) ?? '',
+        secondaries: PENDING_TEXTS,
+        pending: s => s.switches.flashlight.pending,
+        toggle: s => s.switches.flashlight.toggle(),
     },
     {
         id: 'dnd', label: N_('Do Not Disturb'), panel: 'notifications',
@@ -247,23 +278,30 @@ const TILES = [
     },
     {
         id: 'airplane', label: N_('Airplane mode'), panel: 'network',
-        icon: s => s.airplane ? 'qs_airplane_icon_on' : 'qs_airplane_icon_off',
-        state: s => s.airplane ? 'active' : 'inactive',
-        toggle: s => s.setAirplane(!s.airplane),
+        icon: s => s.switches.airplane.value ? 'qs_airplane_icon_on' : 'qs_airplane_icon_off',
+        state: s => switchState(s.switches.airplane, true),
+        secondary: s => pendingText(s.switches.airplane) ?? '',
+        secondaries: PENDING_TEXTS,
+        pending: s => s.switches.airplane.pending,
+        toggle: s => s.switches.airplane.toggle(),
     },
     {
         id: 'mobile', label: N_('Mobile data'), panel: 'wwan',
         icon: s => !s.mobile.present ? 'ic_qs_no_sim'
-            : s.mobile.dataEnabled ? MOBILE_ICONS[s.mobile.level] ?? MOBILE_ICONS[0] : 'ic_signal_mobile_data_off',
-        state: s => !s.mobile.present || s.airplane ? 'unavailable' : s.mobile.dataEnabled ? 'active' : 'inactive',
+            : s.switches.mobile.value ? MOBILE_ICONS[s.mobile.level] ?? MOBILE_ICONS[0] : 'ic_signal_mobile_data_off',
+        // unavailable with Airplane mode on (as a tap shows it), as Android's: a tap then does nothing
+        state: s => switchState(s.switches.mobile, s.mobile.present && !s.switches.airplane.value),
         mayBeUnavailable: true,
-        secondary: s => !s.mobile.present ? _('No SIM')
-            : s.mobile.dataEnabled ? s.mobile.operator || pgettext('mobile data', 'On') : pgettext('mobile data', 'Off'),
+        secondary: s => pendingText(s.switches.mobile) ?? (!s.mobile.present ? _('No SIM')
+            : s.switches.mobile.value ? s.mobile.operator || pgettext('mobile data', 'On')
+                : pgettext('mobile data', 'Off')),
         secondaries: s => [_('No SIM'), s.mobile.operator || pgettext('mobile data', 'On'),
-            pgettext('mobile data', 'Off')],
-        phoneSecondary: s => !s.mobile.present ? _('No SIM') : s.mobile.dataEnabled ? s.mobile.operator : '',
-        phoneSecondaries: s => [_('No SIM'), s.mobile.operator ?? ''],
-        toggle: s => s.setMobileData(!s.mobile.dataEnabled),
+            pgettext('mobile data', 'Off'), ...PENDING_TEXTS()],
+        phoneSecondary: s => pendingText(s.switches.mobile) ?? (!s.mobile.present ? _('No SIM')
+            : s.switches.mobile.value ? s.mobile.operator : ''),
+        phoneSecondaries: s => [_('No SIM'), s.mobile.operator ?? '', ...PENDING_TEXTS()],
+        pending: s => s.switches.mobile.pending,
+        toggle: s => s.switches.mobile.toggle(),
     },
     {
         // a USB Ethernet adapter (a hub's), while one is in. Its icon is the status bar's LAN (Font Awesome Free's
@@ -304,10 +342,13 @@ const TILES = [
     },
     {
         id: 'saver', label: N_('Battery Saver'), panel: 'power',
-        icon: s => s.powerSave ? 'qs_battery_saver_icon_on' : 'qs_battery_saver_icon_off',
-        state: s => s.powerSave === null ? 'unavailable' : s.powerSave ? 'active' : 'inactive',
+        icon: s => s.switches.saver.value ? 'qs_battery_saver_icon_on' : 'qs_battery_saver_icon_off',
+        state: s => switchState(s.switches.saver, s.powerSave !== null),
         mayBeUnavailable: true,
-        toggle: s => s.setPowerSave(!s.powerSave),
+        secondary: s => pendingText(s.switches.saver) ?? '',
+        secondaries: PENDING_TEXTS,
+        pending: s => s.switches.saver.pending,
+        toggle: s => s.switches.saver.toggle(),
     },
     {
         id: 'nightlight', label: N_('Night Light'), panel: 'night-light',
@@ -343,6 +384,14 @@ function placeCapCentered(text, x, capCenterY, sizePx) {
 }
 
 // --- tiles
+
+// A switch's tile while the system gets where a tap asked (spec.pending): its icon breathes, a little fainter and back
+// once a PULSE_MS, as long as the tile is shown; held a little faint with Reduce animations. A sculpted look's tile
+// sinks its coin a little instead (qsskin.js TileSkin.setPulse).
+const PULSE_MS = 1200;
+const PULSE_DIM = 0.5;                  // the icon this much fainter at the breath's faintest
+const PULSE_STILL = 0.6;                // ... and held at this much of it without animations
+const PULSE_END_MS = 150;               // back to whole once it is there
 
 const Tile = GObject.registerClass(
 class Tile extends St.Button {
@@ -421,6 +470,8 @@ class Tile extends St.Button {
                 return;
             }
             spec.toggle(state);
+            // shown in this frame: the tap's state, its spring and its pending cue (not after the system's answer)
+            this._sync();
             onActivated?.(this);
         });
         if (spec.panel && Clutter.LongPressGesture) {
@@ -431,6 +482,13 @@ class Tile extends St.Button {
             });
             this.add_action(longPress);
         }
+
+        // the pending cue (spec.pending), the breath's animation and where it is (0 whole .. 1 faintest)
+        this._pending = null;
+        this._pulse = null;
+        this._pulseEnd = null;
+        this._pulseV = 0;
+        this.connect('notify::mapped', () => this._syncPulse());
 
         // the colours spring between inactive and active; the corner stays
         this._mode = spec.state(state);
@@ -455,6 +513,7 @@ class Tile extends St.Button {
         const mode = spec.state(state);
         this.reactive = mode !== 'unavailable' || !!spec.panel;
         this._skinned?.sync(mode, this._icon.name);
+        this._setPending(spec.pending?.(state) ?? null);
         if (mode === this._mode) {
             this._layoutContent();
             return;
@@ -475,6 +534,59 @@ class Tile extends St.Button {
         });
         this._applyStyle();
         this._layoutContent();
+    }
+
+    // the state a tap asked for while the system gets there, or null
+    _setPending(pending) {
+        if (pending === this._pending)
+            return;
+        this._pending = pending;
+        this._syncPulse();
+    }
+
+    get pending() {
+        return this._pending;
+    }
+
+    // the breath while it is pending and shown; none on a tile no one sees (its frames would be the stage's)
+    _syncPulse() {
+        if (this._pending === null || !this.mapped) {
+            this._pulse?.stop();
+            this._pulse = null;
+            if (this._pulseV === 0)
+                return;
+            if (!this.mapped || !St.Settings.get().enable_animations) {
+                this._showPulse(0);
+                return;
+            }
+            this._pulseEnd ??= animate(this, {from: this._pulseV, to: 0, duration: PULSE_END_MS * this._pulseV,
+                onUpdate: v => this._showPulse(v), onDone: () => {
+                    this._pulseEnd = null;
+                }});
+            return;
+        }
+        this._pulseEnd?.stop();
+        this._pulseEnd = null;
+        if (!St.Settings.get().enable_animations) {
+            this._showPulse(PULSE_STILL);
+            return;
+        }
+        if (this._pulse)
+            return;
+        // from where it is: a breath's phase at that faintness
+        const from = Math.acos(clamp(1 - 2 * this._pulseV, -1, 1)) / (2 * Math.PI);
+        this._pulse = new Animator(this, (dt, elapsed) => {
+            this._showPulse(0.5 - 0.5 * Math.cos(2 * Math.PI * (from + elapsed * 1000 / PULSE_MS)));
+            return true;
+        }, null, 'tile pending');
+    }
+
+    _showPulse(v) {
+        this._pulseV = v;
+        if (this._skinned)
+            this._skinned.setPulse(v);
+        else
+            this._icon.opacity = Math.round(255 * (1 - PULSE_DIM * v));
     }
 
     _colors() {
@@ -502,6 +614,8 @@ class Tile extends St.Button {
             this._label.font_name = fontName(TILE_LABEL_FONT);
             this._secondary.font_name = fontName(TILE_SECONDARY_FONT);
         }
+        this._icon.opacity = 255;
+        this._showPulse(this._pulseV);
         this._applyStyle();
         this._layoutContent();
     }
@@ -646,6 +760,9 @@ class Tile extends St.Button {
 
     destroy() {
         this._spring?.stop();
+        this._pulse?.stop();
+        this._pulseEnd?.stop();
+        this._pulse = this._pulseEnd = null;
         this._skinned?.destroy();
         this._skinned = null;
         super.destroy();
@@ -1598,10 +1715,32 @@ class QSPanel extends St.Widget {
         this._skin = null;
         this._smallPanel = null;
         this._unbake = null;
+        // a switch that could not change: its tile is back at the system's state, and a toast says so
+        this._toast = null;
+        state.connectObject('switch-failed', (s, id, on) => this._switchFailed(id, on), this);
         this.connect('destroy', () => {
             this._unbake?.();
             this._smallPanel?.destroy();
+            this._toast?.destroy();
+            this._toast = null;
         });
+    }
+
+    _switchFailed(id, on) {
+        const spec = TILES.find(t => t.id === id);
+        if (!spec)
+            return;
+        const text = on
+            /* TRANSLATORS: a toast, after a quick settings tile went back off: %s is the tile's name (Wi-Fi,
+               Bluetooth, Mobile data, Airplane mode, Battery Saver, Flashlight). Where the name would have to change
+               in the sentence, it may be "%s: ..." */
+            ? _('%s couldn\'t turn on')
+            /* TRANSLATORS: a toast, after a quick settings tile went back on: %s is the tile's name (Wi-Fi, Bluetooth,
+               Mobile data, Airplane mode, Battery Saver, Flashlight). Where the name would have to change in the
+               sentence, it may be "%s: ..." */
+            : _('%s couldn\'t turn off');
+        this._toast ??= new Toast();
+        this._toast.show(text.replace('%s', _(spec.label)));
     }
 
     // A sculpted look of the Top shade (qsskin.js, skin.js) on every element, or null for the theme's colours again.

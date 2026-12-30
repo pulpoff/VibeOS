@@ -48,10 +48,8 @@ gboolean         dictate_call_is_ringing (const DictateCall *call);
 /* what goes on, for the model ("a call is ringing"), or NULL when no call is */
 const char      *dictate_calls_context  (GPtrArray *calls);
 
-/* "Call from %s. Answer or decline?" in `language`, `who` the contact's name, or NULL for a number not in the
- * contacts (`withheld`: a private number) */
-char            *dictate_calls_announcement (const char *language, const char *who, gboolean withheld);
-/* the same for the call ringing in `current`, get_current_call's result (dictate-tools-phone.c); NULL for none. A
+/* "Call from %s. Answer or decline?" in `language`, for the call ringing in `current`, get_current_call's result
+ * (dictate-tools-phone.c), or that the number is private or not in the contacts; NULL for no call. A
  * result whose names were withheld (private mode on the speaker) says "one of your contacts" */
 char            *dictate_calls_announce_text (const char *language, const char *current);
 /* a11y-r3 item 11: "Missed call from Anna.", of the call that rang in `current` (as for the announcement) */

@@ -1,3 +1,113 @@
+vibeos (1:0.3.2) unstable; urgency=medium
+
+  * The battery's time left comes from how the phone is really used,
+    mostly asleep, as Android tells it: from the last day on battery, or
+    from the phone's own sleep draw until there is enough of it. Settings,
+    Info and Vibe say it; Info also shows the drain of the moment as "At
+    the current rate".
+  * Settings' brightness slider in Display stands where the shade's does,
+    and follows it as you move the shade's slider, as the adaptive
+    brightness changes it and as the brightness keys do.
+  * Where the phone has no light sensor, or not yet (the Galaxy S22 until
+    its sensors start), adaptive brightness changes nothing, and the
+    screen is as bright as the slider says.
+  * Info no longer asks the graphics processor for its name. Opening Info
+    could hang the Galaxy S22's GPU. The GPU's name comes from VibeOS's
+    table of chips, and the System tab has no OpenGL row.
+  * Vibe chats with the model you choose in its Settings, under Chat
+    model: GLM, DeepSeek, OpenAI, Claude, or DeepSeek on a computer of
+    your own through ds4-server, with a test of the connection. VibeOS's
+    own server stays the default. A server of your own reads each
+    conversation only once, and each phone can keep a session of its own
+    there.
+  * The power menu has Restart to recovery after Restart. It asks first,
+    and restarts the phone into its recovery (TWRP or LineageOS Recovery)
+    on the Galaxy S10, S10e, S10+ and S20 FE, with their device packages'
+    update. It is never shown on the lock screen.
+  * The home screen's app drawer draws faster as it opens, scrolls and
+    closes, and the home screen draws nothing while the phone lies still:
+    after 10 s without movement, the wallpaper follows a tilt again after
+    the next touch.
+  * The top shade's blur draws faster, and the Galaxy S10e keeps the blur
+    instead of turning the shade opaque.
+  * GNOME Shell no longer crashes when an app's GTK 3 window closes
+    (vibeos-mobile-shell 51.1.mobile.22-1+vibeos3).
+  * On the Galaxy S10 family, GNOME Shell and the home screen get a share
+    of a fast core while the screen is touched, and the display's and the
+    sound's threads can run in real time again, so animations stall less,
+    with the device package's update.
+  * Settings' Wallpaper and style page draws faster as it scrolls. Only
+    the chosen card has a ring now; on the Business and Space themes every
+    card had a faint one.
+  * Unlocking the phone no longer stalls for about a tenth of a second:
+    the date menu's calendar, hidden on a phone, is built when it is
+    shown, not anew at every lock and unlock.
+  * GNOME Shell no longer crashes back to the login screen now and then
+    while apps are busy: VibeOS's memory clean-up after a gesture no
+    longer looks through the shell's timers to find its own.
+  * The About sheet opens smoothly in every app, Vibe's too: its icon is
+    drawn once, not again in every frame of the sheet's movement.
+  * A phone whose updater has kept ModemManager back since its install
+    gets VibeOS's newer build with this update, and new installs no
+    longer hold it.
+  * On the Galaxy S9, the charging animation's light is drawn at a
+    quarter of the pixels, so the phone's next deep sleep no longer hangs
+    after it.
+  * The shade's Wi-Fi, Bluetooth, Airplane mode, Mobile data, Battery
+    Saver and Flashlight tiles turn at the tap, show "Turning on…" while
+    the phone catches up, and go back with a message if it can't. A second
+    tap never sends the same request twice, and Mobile data ignores taps
+    in Airplane mode.
+  * Automatic time zone, as Android does it: when you travel, the phone
+    takes the zone from the mobile network's country and time, with a
+    notification. It is on by default. On the Galaxy S10 family the modem
+    now passes on the network's time, with the device package's update.
+  * Settings' Data usage and Battery usage charts draw faster: they are
+    drawn once, not again in every frame.
+  * Car, Getit, OBD2, Podcasts, Navi and the other apps VibeOS can do
+    without can be uninstalled, and Settings shows Uninstall on their
+    pages. VibeOS itself and the apps it needs, Settings, Software, App
+    Installer, the Phone app and Messaging among them, stay.
+  * Software follows a new language from Settings at once, while it runs.
+  * Load, the system monitor, now comes with VibeOS on every phone.
+  * Navi finds routes and places in Israel too, beside Europe, and a place
+    off the roads asks for one in Europe or Israel.
+  * Navi: tap a place or a town on the map, or long-press anywhere, to see
+    it and go there; set Home and Work from where you are.
+  * Podcasts keeps covers on the phone and checks them for changes, so
+    they show at once and offline, and shows the podcast's own cover in
+    place of initials.
+  * Camera can record with the hardware encoder's steady-quality mode,
+    H.264 High or Main and HEVC, on phones whose video.conf turns it on.
+    None of today's phones do yet; it is for the Galaxy S22.
+  * Fonts: Inter, Pretendard, Selawik, Roboto Flex, Exo 2, Orbitron,
+    Audiowide, Noto Sans Hebrew and Heebo in Wallpaper and style, two to a
+    line so the page fits a 360 dp phone (URW Bookman no longer offered);
+    the apps' text in Roboto Flex; Hebrew in Noto Sans Hebrew beside any
+    font.
+  * Settings can show extra decorative fonts from the optional
+    vibeos-fonts-extra package: you get each from FontSpace in the
+    Browser, for personal, non-commercial use, and Settings checks and
+    installs it.
+  * The Browser scrolls heavy pages more smoothly: the thread that draws a
+    page is kept off the small processor cores.
+  * The Browser lets go of the pages a tab has left when memory runs short
+    and when the Browser has been out of sight for 30 s; Back loads such a
+    page again.
+  * A web page that lists the cameras, as some ads do, no longer brings up
+    the camera question, which held the whole phone until it was answered.
+    A page that wants to use the camera still asks.
+  * An app ends when the desktop it was shown on has gone, after a GNOME
+    Shell crash, instead of keeping a processor core busy where nobody can
+    see it.
+  * The home screen, the app drawer and the lists in VibeOS's apps follow
+    the finger in even steps, and each of the home screen's frames is
+    drawn for its own refresh of the screen.
+  * The back swipe no longer asks the app what back means in the middle of
+    a fling, so pages scroll more smoothly.
+
+ -- pulpoff <pashkovsky@gmail.com>  Wed, 30 Dec 2026 15:38:38 +0100
+
 vibeos (1:0.3.1) unstable; urgency=medium
 
   * Location: an app that needs the phone's position while Location is off

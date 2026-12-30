@@ -2,8 +2,8 @@
  * them, and the text report is made of them.
  *
  * A tab's table is made from three things: the files of the kernel (read here, under info-sysfs.h's root), what
- * the app's window knows (InfoEnv: OpenGL, the monitor, the answers of iio-sensor-proxy and UPower on the system
- * bus) and what the user chose in Settings (InfoPrefs). InfoState keeps what one refresh needs of the last (the CPU's
+ * the app's window knows (InfoEnv: the monitor, the answers of iio-sensor-proxy and UPower on the system bus) and what
+ * the user chose in Settings (InfoPrefs). InfoState keeps what one refresh needs of the last (the CPU's
  * load is a difference) and what is read once (the cores, the GPU, the packages' versions). */
 #pragma once
 
@@ -26,15 +26,12 @@ typedef enum {
 
 typedef struct {
   gboolean fahrenheit;    /* temperatures in °F */
-  gboolean gpu;           /* the GPU's rows (OpenGL asked once at the start) */
+  gboolean gpu;           /* the GPU's rows */
   gboolean cpu_load;      /* each core's load beside its clock, and the whole CPU's */
   gboolean sensors;       /* the Sensors tab reads its sensors */
 } InfoPrefs;
 
 typedef struct {
-  /* OpenGL, from a context the window made: NULL when there is none (or the GPU's rows are off) */
-  char    *gl_vendor, *gl_renderer, *gl_version;
-  gboolean gl_es;
   char    *gtk_version;           /* "4.18.6" */
   char    *vibeos_release;        /* libvibeos's: "0.2.4" */
   /* the monitor the window is on: its mode in pixels, its size in mm (0: not known), the system's scale */
@@ -49,7 +46,10 @@ typedef struct {
   /* UPower's battery (its DisplayDevice): what the power_supply files may not say */
   gboolean upower;
   double   up_energy_rate;        /* W */
-  gint64   up_time_to_empty, up_time_to_full;   /* seconds, 0: not known */
+  gint64   up_time_to_empty, up_time_to_full;   /* seconds, 0: not known; to empty at the drain of the moment */
+  /* the time the battery lasts on how the phone is used, asleep most of the day (libvibeos's estimate from UPower's
+   * history, info-env.h): "15 h"; NULL when not known or not on battery */
+  char    *battery_left;
 } InfoEnv;
 
 typedef struct {

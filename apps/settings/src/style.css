@@ -430,9 +430,15 @@ window.ns-window flowboxchild {
 
 .ns-parallax-thumb {
   border-radius: 16dp;
+  /* the ring of the set picked, clear on the others: GTK draws no clear border, but one in the page's own colour,
+   * unseen as well, was the page's most expensive part (with the plate below 60% of its GPU time while it scrolls) */
+  border: 3dp solid transparent;
+}
+
+/* the plate of a card with no picture on it: Off's, and a set's until its preview is read (ns-parallax.c) */
+.ns-parallax-thumb.ns-blank {
   background-color: @vibeos_surface_container_highest;
-  /* the ring of the set picked, in the page's own colour (unseen) on the others */
-  border: 3dp solid @vibeos_surface_bright;
+  background-clip: padding-box;
 }
 
 .ns-parallax-card.ns-picked .ns-parallax-thumb {

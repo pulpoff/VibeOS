@@ -129,7 +129,7 @@ struct _VibeFace
   GdkRGBA said_ink;
 
   /* the Now strip */
-  PangoLayout *time, *date, *note;
+  PangoLayout *time, *date;
   guint minute_id;
   GSettings *interface;         /* org.gnome.desktop.interface, for clock-format; NULL without it */
   /* the status under the date: each item's icon (NULL: hidden) and value, where it goes in the status's block
@@ -360,7 +360,6 @@ relayout (VibeFace *self)
   set_style (self->time, size, 700);
   status_layout (self, inner);
   max_lines (self->date, inner, 2);
-  max_lines (self->note, inner, 1);
   max_lines (self->word, inner, 2);
   max_lines (self->row_word, inner - ROW_SHAPE - ROW_WORD_GAP, 2);
   max_lines (self->line2, inner, 3);
@@ -383,7 +382,6 @@ restyle (VibeFace *self)
     set_style (self->item_value[i], STRIP_SIZE, 500);
   /* the status's icons grow with its text */
   self->icon_size = round (vibeos_sp (STRIP_SIZE));
-  set_style (self->note, STRIP_SIZE, 500);
   set_style (self->word, WORD_SIZE, 700);
   set_style (self->row_word, WORD_SIZE, 700);
   set_style (self->line2, LINE2_SIZE, 500);
@@ -655,7 +653,7 @@ frame_snapshot (GtkSnapshot *snapshot, double width, double height, const GdkRGB
   gtk_snapshot_append_stroke (snapshot, path, stroke, ink);
 }
 
-/* where the Now strip ends (its time, the date, the status, the note), and the rest of the face begins */
+/* where the Now strip ends (its time, the date, the status), and the rest of the face begins */
 static double
 strip_bottom (VibeFace *self)
 {
@@ -663,8 +661,6 @@ strip_bottom (VibeFace *self)
 
   if (self->status_height > 0)
     y += STATUS_GAP + self->status_height;
-  if (has_text (self->note))
-    y += (self->status_height > 0 ? STATUS_GAP : ROW_GAP) + layout_height (self->note);
   return y + MARGIN;
 }
 
@@ -753,12 +749,6 @@ field_snapshot (VibeFace *self, GtkSnapshot *snapshot, double width, double heig
     {
       status_snapshot (self, snapshot, y + STATUS_GAP, ink);
       y += STATUS_GAP + self->status_height;
-    }
-  if (has_text (self->note))
-    {
-      y += self->status_height > 0 ? STATUS_GAP : ROW_GAP;
-      draw_text (snapshot, self->note, MARGIN, y, ink);
-      y += layout_height (self->note);
     }
   top = y + MARGIN;
   bottom = height;
@@ -1204,13 +1194,6 @@ vibe_face_set_state (VibeFace *self, VibeBandColour colour, const char *icon, co
   restart (self);
 }
 
-VibeBandColour
-vibe_face_get_colour (VibeFace *self)
-{
-  g_return_val_if_fail (VIBE_IS_FACE (self), VIBE_BAND_NEUTRAL);
-  return self->colour;
-}
-
 void
 vibe_face_set_said (VibeFace *self, const char *text)
 {
@@ -1225,14 +1208,6 @@ vibe_face_set_said (VibeFace *self, const char *text)
     gtk_adjustment_set_value (gtk_scrolled_window_get_vadjustment (GTK_SCROLLED_WINDOW (self->said_scroll)), 0);
   gtk_label_set_text (GTK_LABEL (self->said), text);
   said_sync (self);
-  gtk_widget_queue_draw (GTK_WIDGET (self));
-}
-
-void
-vibe_face_set_note (VibeFace *self, const char *note)
-{
-  g_return_if_fail (VIBE_IS_FACE (self));
-  pango_layout_set_text (self->note, note ? note : "", -1);
   gtk_widget_queue_draw (GTK_WIDGET (self));
 }
 
@@ -1362,7 +1337,6 @@ vibe_face_dispose (GObject *object)
   g_clear_pointer (&self->said_scroll, gtk_widget_unparent);
   g_clear_object (&self->time);
   g_clear_object (&self->date);
-  g_clear_object (&self->note);
   g_clear_object (&self->summary);
   g_clear_object (&self->yes_word);
   g_clear_object (&self->yes_line);
@@ -1418,7 +1392,7 @@ vibe_face_init (VibeFace *self)
                                                                                  TRUE)
                                               : NULL;
   PangoLayout **layouts[] = {
-    &self->word, &self->line2, &self->row_word, &self->time, &self->date, &self->note, &self->summary,
+    &self->word, &self->line2, &self->row_word, &self->time, &self->date, &self->summary,
     &self->yes_word, &self->yes_line, &self->no_word, &self->no_line, &self->again,
   };
 

@@ -46,6 +46,13 @@ void       sw_window_open_target  (GtkWidget *from, JsonObject *target, const ch
 void       sw_window_open_account (GtkWidget *from);
 void       sw_window_open_search  (GtkWidget *from, const char *type);
 
+/* Software's windows follow a new language from Settings while Software runs: made again in it, on the tab and the
+ * app pages they showed, once no text typed into them would be lost (sw-window.c has how). Call it once, at the
+ * app's startup. */
+void       sw_window_follow_language (GtkApplication *app);
+/* a new language waits for text typed into the window to go */
+gboolean   sw_window_language_pending (GtkWidget *window);
+
 /* for VIBEOS_SOFTWARE_PAGE: steps run once the window shows (see sw-main.c) */
 void       sw_window_run_steps    (GtkWidget *window, const char *steps);
 

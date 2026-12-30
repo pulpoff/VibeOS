@@ -1174,3 +1174,12 @@ sw_app_page_new (const char *app_id, JsonObject *summary)
   load (p);
   return p->page;
 }
+
+GtkWidget *
+sw_app_page_new_again (GtkWidget *page)
+{
+  Page *p = page ? g_object_get_data (G_OBJECT (page), "sw-app-page") : NULL;
+
+  /* the app as the store gave it (its head drawn at once), or the summary it was opened with */
+  return p ? sw_app_page_new (p->id, p->app ? p->app : p->summary) : NULL;
+}

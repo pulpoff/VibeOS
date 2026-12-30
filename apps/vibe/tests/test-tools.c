@@ -1343,6 +1343,144 @@ test_settings_tools (void)
   g_ptr_array_unref (s.shown);
 }
 
+/* ---- the battery ----
+ *
+ * A stand-in for upowerd's DisplayDevice on a bus of the test's own, as the system bus, in a thread of its own (the
+ * tool waits for its answers): 55 %, discharging, 3 h at the drain of the moment, as the phone says it with its screen
+ * on. It lists no devices, so there is no history and the estimate is the model's (vibeos-battery.h). */
+
+static const char UPOWER_XML[] =
+  "<node><interface name='org.freedesktop.UPower.Device'>"
+  " <property name='IsPresent' type='b' access='read'/>"
+  " <property name='Percentage' type='d' access='read'/>"
+  " <property name='State' type='u' access='read'/>"
+  " <property name='TimeToEmpty' type='x' access='read'/>"
+  " <property name='TimeToFull' type='x' access='read'/>"
+  "</interface></node>";
+
+typedef struct {
+  const char   *address;
+  GMainLoop    *loop;
+  GMutex        lock;
+  GCond         ready;
+  gboolean      up;
+} Upower;
+
+static GVariant *
+upower_property (GDBusConnection *c, const char *sender, const char *path, const char *iface, const char *name,
+                 GError **error, gpointer data)
+{
+  if (!strcmp (name, "IsPresent"))
+    return g_variant_new_boolean (TRUE);
+  if (!strcmp (name, "Percentage"))
+    return g_variant_new_double (55);
+  if (!strcmp (name, "State"))
+    return g_variant_new_uint32 (2);
+  return g_variant_new_int64 (!strcmp (name, "TimeToEmpty") ? 3 * 3600 : 0);
+}
+
+static void
+upower_named (GDBusConnection *c, const char *name, gpointer data)
+{
+  Upower *u = data;
+
+  g_mutex_lock (&u->lock);
+  u->up = TRUE;
+  g_cond_signal (&u->ready);
+  g_mutex_unlock (&u->lock);
+}
+
+static gpointer
+upower_thread (gpointer data)
+{
+  static const GDBusInterfaceVTable vtable = { NULL, upower_property, NULL };
+  Upower *u = data;
+  g_autoptr (GMainContext) context = g_main_context_new ();
+  g_autoptr (GError) error = NULL;
+  g_autoptr (GDBusConnection) c = NULL;
+  g_autoptr (GDBusNodeInfo) node = NULL;
+  guint id;
+
+  g_main_context_push_thread_default (context);
+  c = g_dbus_connection_new_for_address_sync (u->address, G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT
+                                                          | G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
+                                              NULL, NULL, &error);
+  g_assert_no_error (error);
+  node = g_dbus_node_info_new_for_xml (UPOWER_XML, &error);
+  g_assert_no_error (error);
+  g_dbus_connection_register_object (c, "/org/freedesktop/UPower/devices/DisplayDevice", node->interfaces[0],
+                                     &vtable, u, NULL, &error);
+  g_assert_no_error (error);
+  id = g_bus_own_name_on_connection (c, "org.freedesktop.UPower", G_BUS_NAME_OWNER_FLAGS_NONE, upower_named, NULL, u,
+                                     NULL);
+  u->loop = g_main_loop_new (context, FALSE);
+  g_main_loop_run (u->loop);
+  g_bus_unown_name (id);
+  g_main_loop_unref (u->loop);
+  g_main_context_pop_thread_default (context);
+  return NULL;
+}
+
+static gboolean
+upower_quit (gpointer loop)
+{
+  g_main_loop_quit (loop);
+  return G_SOURCE_REMOVE;
+}
+
+/* the time left as the battery page says it (the owner: at 55 % "12-18 hrs, not 3 hrs"), told as what it is based
+ * on, and the drain of the moment's 3 h as what it is; in a process of its own, for a system bus of its own */
+static void
+test_battery (void)
+{
+  DictateToolContext ctx = { .areas = areas_without (NULL), .language = "en" };
+  g_autoptr (GTestDBus) bus = NULL;
+  g_autoptr (GDBusConnection) system = NULL;
+  g_autofree char *daemon = g_find_program_in_path ("dbus-daemon");
+  g_autofree char *battery = NULL;
+  Upower u = { 0 };
+  GThread *thread;
+
+  if (!daemon)
+    {
+      g_test_skip ("no dbus-daemon");
+      return;
+    }
+  if (!g_test_subprocess ())
+    {
+      g_test_trap_subprocess (NULL, 30 * G_USEC_PER_SEC, G_TEST_SUBPROCESS_INHERIT_STDERR);
+      g_test_trap_assert_passed ();
+      return;
+    }
+  bus = g_test_dbus_new (G_TEST_DBUS_NONE);
+  g_test_dbus_up (bus);
+  u.address = g_test_dbus_get_bus_address (bus);
+  g_setenv ("DBUS_SYSTEM_BUS_ADDRESS", u.address, TRUE);
+  g_mutex_init (&u.lock);
+  g_cond_init (&u.ready);
+  thread = g_thread_new ("upower", upower_thread, &u);
+  g_mutex_lock (&u.lock);
+  while (!u.up)
+    g_cond_wait (&u.ready, &u.lock);
+  g_mutex_unlock (&u.lock);
+
+  battery = dictate_tools_run ("get_battery", "{}", &ctx, 5000);
+  g_assert_nonnull (strstr (battery, "\"percent\":55"));
+  g_assert_nonnull (strstr (battery, "\"charging\":false"));
+  g_assert_nonnull (strstr (battery, "\"time_left\":\"12 h\""));
+  g_assert_nonnull (strstr (battery, "\"lasts_until\":\""));
+  g_assert_nonnull (strstr (battery, "\"time_left_based_on\":\"a typical day, mostly asleep\""));
+  g_assert_nonnull (strstr (battery, "\"time_left_if_used_like_now\":\"3 h\""));
+
+  g_main_context_invoke (g_main_loop_get_context (u.loop), upower_quit, u.loop);
+  g_thread_join (thread);
+  /* (GIO's system bus connection would end the program as the test's bus goes) */
+  system = g_bus_get_sync (G_BUS_TYPE_SYSTEM, NULL, NULL);
+  if (system)
+    g_dbus_connection_set_exit_on_close (system, FALSE);
+  g_test_dbus_down (bus);
+}
+
 int
 main (int argc, char **argv)
 {
@@ -1353,6 +1491,7 @@ main (int argc, char **argv)
   g_test_add_func ("/tools/log-tools", test_log_tools);
   g_test_add_func ("/tools/calls-off", test_calls_off);
   g_test_add_func ("/tools/every-area", test_every_area);
+  g_test_add_func ("/tools/battery", test_battery);
   g_test_add_func ("/tools/refused", test_refused);
   g_test_add_func ("/tools/locked", test_locked);
   g_test_add_func ("/tools/risk", test_risk);

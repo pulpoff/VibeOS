@@ -202,6 +202,7 @@ void   home_draw         (float content_scale);          /* pages + widgets + do
 bool   home_frame        (void);                         /* animations; true while moving */
 bool   home_touch_down   (float x, float y, double t);
 void   home_touch_move   (float x, float y, double t, bool *vertical);
+void   home_touch_report (float x, float y, double t);  /* while home_dragging: the frames move it (main.c) */
 void   home_touch_up     (float x, float y, double t);
 void   home_touch_cancel (double t);
 float  home_stretch      (void);                         /* the horizontal edge stretch amount */
@@ -277,6 +278,8 @@ bool   drawer_is_open    (void);
 void   drawer_drag_begin (float y_down, float y, double t);
 bool   drawer_touch_down (float x, float y, double t);       /* false: not the drawer's */
 void   drawer_touch_move (float x, float y, double t);
+void   drawer_touch_report (float x, float y, double t);        /* while drawer_follows: as home_touch_report */
+bool   drawer_follows    (void);
 void   drawer_touch_up   (float x, float y, double t);
 void   drawer_touch_cancel (double t);
 void   drawer_close_now  (void);

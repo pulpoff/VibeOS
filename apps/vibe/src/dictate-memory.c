@@ -1,5 +1,6 @@
 /* dictate-memory: see dictate-memory.h. */
 #include "dictate-memory.h"
+#include "dictate-provider.h"
 #include "dictate-remote.h"
 
 #include <errno.h>
@@ -129,16 +130,15 @@ typedef struct {
   guint generation;
 } Work;
 
-static gpointer
-take_notes (gpointer data)
+static void
+write_notes (Work *work, GCancellable *cancellable)
 {
-  Work *work = data;
   DictateRemote *remote = dictate_remote_new (work->address);
   g_autoptr (GError) error = NULL;
   g_autofree char *reply = NULL;
 
   dictate_remote_reset (remote, TAKE_NOTES);
-  reply = dictate_remote_reply (remote, work->question, NULL, NULL, NULL, &error);
+  reply = dictate_remote_reply (remote, work->question, NULL, NULL, cancellable, &error);
   dictate_remote_free (remote);
   g_mutex_lock (&lock);
   if (!reply)
@@ -161,7 +161,42 @@ take_notes (gpointer data)
   g_free (work->address);
   g_free (work->question);
   g_free (work);
+}
+
+static gpointer
+take_notes (gpointer data)
+{
+  write_notes (data, NULL);
   return NULL;
+}
+
+/* under the lock: the notes and the waiting questions, for the model at `address`; they are being written from now */
+static Work *
+work_new (GPtrArray *pending, const char *address)
+{
+  g_autofree char *notes = load ("memory.txt");
+  GString *question = g_string_new ("The notes so far:\n");
+  Work *work = g_new0 (Work, 1);
+
+  g_string_append (question, notes ? notes : "(none)");
+  g_string_append (question, "\n\nWhat the person has said since:\n");
+  for (guint i = 0; i < pending->len; i++)
+    g_string_append_printf (question, "\"%s\"\n", (const char *) pending->pdata[i]);
+  work->address = g_strdup (address);
+  work->question = g_string_free (question, FALSE);
+  work->taken = pending->len;
+  work->generation = generation;
+  writing = TRUE;
+  return work;
+}
+
+/* a server of the user's own holds one conversation at a time: notes asked for in between would push it out */
+static gboolean
+own_server (const char *address)
+{
+  const DictateProvider *provider = dictate_provider_for_url (address);
+
+  return provider && provider->own;
 }
 
 void
@@ -183,24 +218,26 @@ dictate_memory_heard (const char *said, const char *address)
   if (!writing && pending->len > PENDING_MAX)
     g_ptr_array_remove_range (pending, 0, pending->len - PENDING_MAX);
   save_pending (pending);
-  if (!writing && pending->len >= DICTATE_MEMORY_EVERY)
-    {
-      g_autofree char *notes = load ("memory.txt");
-      GString *question = g_string_new ("The notes so far:\n");
-      Work *work = g_new0 (Work, 1);
-
-      g_string_append (question, notes ? notes : "(none)");
-      g_string_append (question, "\n\nWhat the person has said since:\n");
-      for (guint i = 0; i < pending->len; i++)
-        g_string_append_printf (question, "\"%s\"\n", (const char *) pending->pdata[i]);
-      work->address = g_strdup (address);
-      work->question = g_string_free (question, FALSE);
-      work->taken = pending->len;
-      work->generation = generation;
-      writing = TRUE;
-      g_thread_unref (g_thread_new ("memory", take_notes, work));
-    }
+  if (!writing && pending->len >= DICTATE_MEMORY_EVERY && !own_server (address))
+    g_thread_unref (g_thread_new ("memory", take_notes, work_new (pending, address)));
   g_mutex_unlock (&lock);
+}
+
+void
+dictate_memory_catch_up (const char *address, GCancellable *cancellable)
+{
+  g_autoptr (GPtrArray) pending = NULL;
+  Work *work = NULL;
+
+  if (!own_server (address))
+    return;
+  g_mutex_lock (&lock);
+  pending = load_pending ();
+  if (!writing && pending->len >= DICTATE_MEMORY_EVERY)
+    work = work_new (pending, address);
+  g_mutex_unlock (&lock);
+  if (work)
+    write_notes (work, cancellable);
 }
 
 void

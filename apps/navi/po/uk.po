@@ -136,6 +136,38 @@ msgstr "Готель"
 msgid "Toilets"
 msgstr "Туалети"
 
+#. TRANSLATORS: what a place tapped on the map is, on its card ("City · Brandenburg"); this and the next five: a
+#. * city, a town, a village, and the parts of a city (a suburb, a quarter, a neighbourhood)
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "City"
+msgstr "Місто"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Town"
+msgstr "Містечко"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Village"
+msgstr "Село"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Suburb"
+msgstr "Район"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Quarter"
+msgstr "Квартал"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Neighbourhood"
+msgstr "Мікрорайон"
+
 #: src/navi-panels.c
 msgid "Search for your home address"
 msgstr "Знайдіть свою домашню адресу"
@@ -168,6 +200,12 @@ msgstr "Вилучити"
 #: src/navi-panels.c
 msgid "More options"
 msgstr "Інші опції"
+
+#. TRANSLATORS: in the menu of Home or Work in the search's list: another address for it
+#: src/navi-panels.c
+msgctxt "Home's or Work's address"
+msgid "Change"
+msgstr "Змінити"
 
 #: src/navi-panels.c
 msgid "Cancel reminder"
@@ -567,11 +605,11 @@ msgstr "Закрити"
 
 #: src/navi-panels.c
 msgid "Set as Home"
-msgstr "Зробити домашньою адресою"
+msgstr "Задати як «Дім»"
 
 #: src/navi-panels.c
 msgid "Set as Work"
-msgstr "Зробити робочою адресою"
+msgstr "Задати як «Робота»"
 
 #: src/navi-panels.c
 msgid "View routes"
@@ -801,8 +839,11 @@ msgid "Best"
 msgstr "Найкращий"
 
 #: src/navi-window.c
-msgid "Navi cannot reach a road there. Choose a place on a road in Europe."
-msgstr "Navi не може знайти дорогу туди. Виберіть місце на дорозі в Європі."
+msgid ""
+"Navi cannot reach a road there. Choose a place on a road in Europe or Israel."
+msgstr ""
+"Navi не може знайти дорогу туди. Виберіть місце на дорозі в Європі або в "
+"Ізраїлі."
 
 #: src/navi-window.c
 msgid "No route found there. Choose a place on a road."

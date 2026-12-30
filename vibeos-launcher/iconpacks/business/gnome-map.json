@@ -50,6 +50,7 @@
  "vibeos.Getit.desktop": "getit",
  "vibeos.Info.desktop": "info",
  "vibeos.Installer.desktop": "installer",
+ "vibeos.Load.desktop": "load",
  "vibeos.Messaging.desktop": "messaging",
  "vibeos.Navi.desktop": "navi",
  "vibeos.Notes.desktop": "memo",

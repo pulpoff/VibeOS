@@ -504,11 +504,13 @@ draw (Wl *wl)
   wl->wanted = false;
   if (wl->width <= 0 || wl->height <= 0)
     return;
-  /* behind a frame still on its way, a refresh later; and no two frames for the same one */
-  gint64 at = next_vsync (wl) + (wl->n_waiting ? wl->refresh : 0);
-  if (at <= wl->drawn_for && wl->drawn_for - at < 2 * wl->refresh)
-    at = wl->drawn_for + wl->refresh;
+  /* While frames follow one another each is for the refresh after the last one's. Asked of the clock every time, a
+   * frame begun around a vsync is for the one before it or the one after it by microseconds, and the picture stands
+   * still for a frame and then takes two steps. Half a refresh behind the clock it is asked again */
   wl->drawn_at = now_ns ();
+  gint64 at = wl->drawn_for + wl->refresh;
+  if (!wl->drawn_for || at < wl->drawn_at - wl->refresh / 2 || at > wl->drawn_at + 3 * wl->refresh)
+    at = next_vsync (wl);
   wl->drawn_for = at;
   wl->cb->frame (wl->data, at);
 }

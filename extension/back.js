@@ -51,6 +51,11 @@ const HOME_START_MS = 150;
 // ahead, when it gets the focus and once a touch in it has had time to change its page, and the answer is used at
 // once while the touch's own probe checks it
 const PREFETCH_MS = 700;
+// The walk is some 280 calls to the app's main thread for the browser's window, and as many answers for the shell's
+// to read: in the middle of a fling both lost frames to it. So the app is asked ahead once it has drawn nothing for
+// STILL_MS (what it shows changes until then, too), and after STILL_MAX_MS of drawing all the same (a video)
+const STILL_MS = 150;
+const STILL_MAX_MS = 5000;
 
 // the window going back to the home screen
 const MIN_WINDOW_SCALE = 0.75;
@@ -222,6 +227,7 @@ export class EdgeBack {
         this._answer = null;                // {win, result}: what back meant in the focused app when last asked
         this._epoch = 0;                    // bumped when a back changes the app: older answers are stale
         this._prefetchId = 0;
+        this._watched = null;               // the window's actor while its next frame is waited for (_askWhenStill)
         this._longPressId = 0;
         this._spring = new Spring(PROGRESS_SPRING, 0, 0, 0, 1);
         this._spring.done = true;
@@ -263,15 +269,49 @@ export class EdgeBack {
         actor.add_action_full('vibeos-back', Clutter.EventPhase.CAPTURE, this._gesture);
     }
 
-    // ask the focused app what back means there, a moment from now
+    // ask the focused app what back means there, a moment from now, once its window stands still
     _prefetch(ms = PREFETCH_MS) {
-        if (this._prefetchId)
-            GLib.source_remove(this._prefetchId);
+        this._stopPrefetch();
         this._prefetchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, ms, () => {
             this._prefetchId = 0;
             const target = this._g ? null : this._target();
             if (target?.kind === 'probe')
-                this._ask(target.win);
+                this._askWhenStill(target.win, GLib.get_monotonic_time() / 1000 + STILL_MAX_MS);
+            return GLib.SOURCE_REMOVE;
+        });
+    }
+
+    _stopPrefetch() {
+        if (this._prefetchId)
+            GLib.source_remove(this._prefetchId);
+        this._prefetchId = 0;
+        this._watched?.disconnectObject(this);
+        this._watched = null;
+    }
+
+    // (one frame in each STILL_MS is enough to know that it is drawing: the signal is let go of at the first)
+    _askWhenStill(win, latest) {
+        const actor = win.get_compositor_private();
+        if (!actor) {
+            this._ask(win);
+            return;
+        }
+        let drew = false;
+        this._watched = actor;
+        actor.connectObject('damaged', () => {
+            drew = true;
+            actor.disconnectObject(this);
+            this._watched = null;
+        }, this);
+        this._prefetchId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, STILL_MS, () => {
+            this._prefetchId = 0;
+            this._stopPrefetch();
+            if (this._g || this._target()?.win !== win)
+                return GLib.SOURCE_REMOVE;
+            if (drew && GLib.get_monotonic_time() / 1000 < latest)
+                this._askWhenStill(win, latest);
+            else
+                this._ask(win);
             return GLib.SOURCE_REMOVE;
         });
     }
@@ -677,8 +717,7 @@ export class EdgeBack {
 
     destroy() {
         this._clearLongPress();
-        if (this._prefetchId)
-            GLib.source_remove(this._prefetchId);
+        this._stopPrefetch();
         global.display.disconnectObject(this);
         this._anim?.stop();
         if (this._g)
