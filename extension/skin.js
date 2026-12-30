@@ -283,6 +283,18 @@ class SkinSurface extends Clutter.Actor {
         this._bothAvailable = false;    // the other availability's pictures baked ahead too (setBakeBothAvailable)
         this._paramsAhead = [];         // ... and those with these params (setParamsAhead)
         this._aheadKeys = new Set();    // the keys of those baked, held while it is there
+        // what _scale() and the bake's key are now, kept till they change (both were worked out again for every
+        // frame each surface is drawn in: a JSON string of its fields and two calls into Clutter, 25 times a frame)
+        this._mappedScale = 0;          // 0: not known, or not on a screen
+        this._keyNow = null;
+        this._keyScale = 0;
+        this._keyRef = 0;
+        this.connect('notify::mapped', () => {
+            this._mappedScale = 0;
+        });
+        this.connect('resource-scale-changed', () => {
+            this._mappedScale = 0;
+        });
         this.gone = false;
         this.connect('destroy', () => {
             this.gone = true;
@@ -311,8 +323,10 @@ class SkinSurface extends Clutter.Actor {
     // screen px to a logical px: the stage view's it is on; before it is shown, the primary monitor's (it is baked
     // while the shade is shut)
     _scale() {
+        if (this._mappedScale)
+            return this._mappedScale;
         if (this.mapped)
-            return this.get_resource_scale?.() || 1;
+            return (this._mappedScale = this.get_resource_scale?.() || 1);
         const display = global.display, primary = display?.get_primary_monitor() ?? -1;
         return (primary >= 0 && display.get_monitor_scale(primary)) || 1;
     }
@@ -472,7 +486,9 @@ class SkinSurface extends Clutter.Actor {
 
     // @fn run with @fields set as they are in a variant, then put back
     _as(fields, fn) {
-        const was = {};
+        // (its key as it is now, put back with the fields)
+        const was = {_keyNow: this._keyNow, _keyScale: this._keyScale, _keyRef: this._keyRef};
+        this._keyNow = null;
         for (const k of Object.keys(fields)) {
             was[k] = this[k];
             this[k] = fields[k];
@@ -528,7 +544,7 @@ class SkinSurface extends Clutter.Actor {
     _takeKept() {
         if (!this._skin || this._w <= 0 || this._h <= 0 || !this.get_stage())
             return;
-        const key = this._bakeKey(this._scale());
+        const key = this._currentKey(this._scale());
         const kept = baked.get(key);
         if (!kept)
             return;
@@ -566,6 +582,7 @@ class SkinSurface extends Clutter.Actor {
 
     _dirty() {
         this._key = '';
+        this._keyNow = null;
         // its variants as they are now held, if they are baked (after its size or look changed, they are not)
         this._holdVariants();
         this.queue_redraw();
@@ -574,6 +591,17 @@ class SkinSurface extends Clutter.Actor {
     _bakeKey(scale) {
         return JSON.stringify([this._skin?.name, this._part, this._w, this._h, this._params, this._glyph,
             this._available, this._style, scale, this._dpPx(), this._turn]);
+    }
+
+    // _bakeKey(@scale) for its fields as they are, made again only after one of them changed (_dirty), the scale, or
+    // the reference px a logical px (units.js SCALE: a Display size step), which a dp's px follows
+    _currentKey(scale) {
+        if (this._keyNow === null || this._keyScale !== scale || this._keyRef !== SCALE) {
+            this._keyNow = this._bakeKey(scale);
+            this._keyScale = scale;
+            this._keyRef = SCALE;
+        }
+        return this._keyNow;
     }
 
     // Baked now, if it is not (the shade does it while it is shut, so its first frame does not compile and bake):
@@ -599,7 +627,7 @@ class SkinSurface extends Clutter.Actor {
     }
 
     get baked() {
-        return !!this._textures && this._key === this._bakeKey(this._scale());
+        return !!this._textures && this._key === this._currentKey(this._scale());
     }
 
     // baked, and its variants too (setBakeBothAvailable, setParamsAhead)
@@ -610,7 +638,7 @@ class SkinSurface extends Clutter.Actor {
     // both states baked, if anything they depend on changed
     _bake(ctx) {
         const scale = this._scale();
-        const key = this._bakeKey(scale);
+        const key = this._currentKey(scale);
         if (key === this._key && this._textures)
             return;
         this._key = key;

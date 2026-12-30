@@ -884,6 +884,8 @@ export class PanelSkin {
             parent.insert_child_at_index(this._surface, 0);
         this._box = null;               // the size it was baked at
         this._settleId = 0;
+        this._placed = null;            // the box and corners of the last place(), shown as they are
+        this._alpha = null;             // ... and show()'s alpha
     }
 
     get skin() {
@@ -891,8 +893,14 @@ export class PanelSkin {
     }
 
     // Its box (reference px of its parent), @radius its corners. A size that keeps changing is the one baked stretched
-    // to it until it stops (SETTLE_MS), then baked anew; a move is only a move.
+    // to it until it stops (SETTLE_MS), then baked anew; a move is only a move. The same box again changes nothing:
+    // the small tiles' panel is placed in every frame of a pull, mostly where it already is.
     place(x, y, w, h, radius = PANEL_RADIUS) {
+        const p = this._placed;
+        if (p && p.x === x && p.y === y && p.w === w && p.h === h && p.radius === radius && !this._settleId &&
+            this._surface.baked)
+            return;
+        this._placed = {x, y, w, h, radius};
         const s = this._surface;
         s.setParams([px(radius)]);
         const box = this._box;
@@ -930,7 +938,11 @@ export class PanelSkin {
         this.show(alpha);
     }
 
+    // (the tiles' edit mode hides it with everything else in the quick settings: shown again here)
     show(alpha) {
+        if (alpha === this._alpha && this._surface.visible === alpha > 0)
+            return;
+        this._alpha = alpha;
         this._surface.opacity = Math.round(255 * clamp(alpha));
         this._surface.visible = alpha > 0;
     }
