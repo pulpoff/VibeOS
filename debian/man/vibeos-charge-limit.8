@@ -1,0 +1,31 @@
+.TH VIBEOS-CHARGE-LIMIT 8 "2026-12-30" "vibeos 0.1.0" "VibeOS"
+.SH NAME
+vibeos-charge-limit \- keep the battery from charging past 90 %
+.SH SYNOPSIS
+.B vibeos-charge-limit
+.RB [ \-\-check ]
+.SH DESCRIPTION
+Stops charging when the battery reaches 88 % and lets it go on once the battery has been at 83 % or less for a minute, on every VibeOS device: a lithium battery kept full on the charger ages fast, and swells. It runs as vibeos-charge-limit.service, from boot.
+.PP
+Charging is stopped with the first of these the device has: the power supply class's charge_behaviour (inhibit-charge: the charger goes on feeding the phone), its charge_control_end_threshold (the charger keeps the limit itself), the USB input of a qcom_smbx charger (the phone runs on its battery until 83 %), or the device package's own program. If there is none, it says so in the log.
+.PP
+A phone that sleeps goes on charging, so while the cable is in, a timer wakes it for the next look: after 15 seconds for each per cent that is left, and at most 5 minutes. With no cable, nothing wakes the phone for this. With the cable pulled out, charging is allowed again.
+.PP
+With
+.BR \-\-check ,
+it prints the battery's level, whether a cable is in, how charging would be stopped and whether it would be now, writes nothing, and ends; the exit status is 1 if nothing can stop charging.
+.PP
+A phone that is switched off charges by its firmware, past the limit.
+.SH ENVIRONMENT
+Set in a drop-in, vibeos-charge-limit.service.d/.
+.TP
+.B CHARGE_LIMIT_STOP
+Charging stops at this level, 50 to 89 (default 88).
+.TP
+.B CHARGE_LIMIT_START
+It starts again at this one (default: 5 under the other).
+.TP
+.B CHARGE_LIMIT_HELPER
+A program that stops and allows charging on this device, run with "off" or "on" as its last argument.
+.SH SEE ALSO
+vibeos-wakeup(8), systemd.unit(5)

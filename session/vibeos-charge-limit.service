@@ -1,0 +1,20 @@
+# The battery is never charged past 90 %: charging stops at 88 % and starts again at 83 %, also while the phone sleeps
+# (charge/vibeos-charge-limit.c). On every device, from boot; a device package adds what its charger needs, if
+# anything, in a drop-in (vibeos-charge-limit.service.d/).
+[Unit]
+Description=Battery charge limit
+ConditionPathIsDirectory=/sys/class/power_supply
+
+[Service]
+ExecStart=/usr/local/sbin/vibeos-charge-limit
+Restart=always
+RestartSec=2
+# root for sysfs, and its timer wakes the phone; the uevents need the host's network namespace
+CapabilityBoundingSet=CAP_WAKE_ALARM
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
