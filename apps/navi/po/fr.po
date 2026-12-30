@@ -135,6 +135,38 @@ msgstr "Hôtel"
 msgid "Toilets"
 msgstr "Toilettes"
 
+#. TRANSLATORS: what a place tapped on the map is, on its card ("City · Brandenburg"); this and the next five: a
+#. * city, a town, a village, and the parts of a city (a suburb, a quarter, a neighbourhood)
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "City"
+msgstr "Ville"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Town"
+msgstr "Petite ville"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Village"
+msgstr "Village"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Suburb"
+msgstr "Quartier"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Quarter"
+msgstr "Quartier"
+
+#: src/navi-panels.c
+msgctxt "a kind of place on the map"
+msgid "Neighbourhood"
+msgstr "Voisinage"
+
 #: src/navi-panels.c
 msgid "Search for your home address"
 msgstr "Rechercher l'adresse de votre domicile"
@@ -167,6 +199,12 @@ msgstr "Supprimer"
 #: src/navi-panels.c
 msgid "More options"
 msgstr "Plus d'options"
+
+#. TRANSLATORS: in the menu of Home or Work in the search's list: another address for it
+#: src/navi-panels.c
+msgctxt "Home's or Work's address"
+msgid "Change"
+msgstr "Modifier"
 
 #: src/navi-panels.c
 msgid "Cancel reminder"

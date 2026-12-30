@@ -2,6 +2,7 @@
  *
  *   vibeos-navi [--simulate [--sim-speed F] [--sim-detour]] [--from LAT,LNG] [--to LAT,LNG[,NAME]] [--go | --free]
  *               [--search TEXT] [--night | --day] [--seconds N] [--close-at MODE[:S]] [--stats]
+ *               [--touch tap:LAT,LNG@S | press:LAT,LNG@S | go@S]...
  *   vibeos-navi --leave-reminder
  *
  * The options are for testing on a phone without a GPS: --from puts the car somewhere (as a last known position),
@@ -9,7 +10,9 @@
  * takes the second route, so the guidance has to find a new one), --free drives the best one's line simulated
  * without a route (Navi browsing while the car moves), --seconds quits after N seconds, --close-at closes the
  * window as Recents does, S seconds after Navi shows MODE (routes, drive, arrived), and --stats prints the frame
- * pacing every second and over the drive. NAVI_SERVER and NAVI_PHOTON_URL point at a test server.
+ * pacing every second and over the drive. NAVI_SERVER and NAVI_PHOTON_URL point at a test server. --touch touches the
+ * map S seconds after the window shows, as a finger would where LAT,LNG is drawn: a tap, or a long press (press);
+ * go is the place card's Go (navi-tap.h has what a touch does).
  *
  * --leave-reminder is the planned drive's timer's (navi-plan.h): it posts "Time to leave" and exits, no window. */
 #include "navi-app.h"
@@ -28,6 +31,7 @@ typedef struct {
   double from_lat, from_lng, to_lat, to_lng;
   char *to_name, *search, *close_at;
   int seconds, close_after;
+  GPtrArray *touches;       /* --touch's, as given */
 } Options;
 
 static Options opts = { .sim_speed = 1 };
@@ -235,6 +239,41 @@ start_test_drive (gpointer data)
   return G_SOURCE_REMOVE;
 }
 
+/* --touch WHAT@S */
+static gboolean
+touch_now (gpointer data)
+{
+  const char *what = data;
+  Navi *n = the_navi;
+  double lat, lng;
+  if (!n)
+    return G_SOURCE_REMOVE;
+  if (!strcmp (what, "go")) {
+    /* the card's Go: the routes there */
+    if (n->mode == NAVI_MODE_PLACE && n->dest && !n->dest_here) {
+      g_autoptr (NaviPlace) dest = navi_place_copy (n->dest);
+      navi_preview_routes (n, dest);
+    }
+    g_message ("touch: go, in %s", n->mode == NAVI_MODE_ROUTES ? "the routes" : "no card");
+  } else if ((g_str_has_prefix (what, "tap:") || g_str_has_prefix (what, "press:")) &&
+             parse_pair (strchr (what, ':') + 1, &lat, &lng, NULL)) {
+    navi_window_touch (n, what[0] == 'p', lat, lng);
+  }
+  return G_SOURCE_REMOVE;
+}
+
+static void
+schedule_touches (void)
+{
+  for (guint i = 0; opts.touches && i < opts.touches->len; i++) {
+    char *what = opts.touches->pdata[i], *at = strrchr (what, '@');
+    if (!at)
+      continue;
+    *at = '\0';
+    g_timeout_add ((guint) (g_ascii_strtod (at + 1, NULL) * 1000), touch_now, what);
+  }
+}
+
 static gboolean
 quit_after (gpointer data)
 {
@@ -286,6 +325,7 @@ close_navi (GtkApplication *app, GtkWindow *win, Navi *n)
   if (n->mode == NAVI_MODE_DRIVE || n->mode == NAVI_MODE_ARRIVED)
     navi_stop_drive (n);
   g_clear_handle_id (&n->recenter_source, g_source_remove);
+  g_clear_handle_id (&n->close_source, g_source_remove);
   if (n->keep_awake) {
     gtk_application_uninhibit (n->app, n->keep_awake);
     n->keep_awake = 0;
@@ -563,6 +603,7 @@ activate (GtkApplication *app, gpointer data)
     g_timeout_add_seconds (opts.seconds, quit_after, n);
   if (opts.close_at)
     g_timeout_add (100, close_at_watch, n);
+  schedule_touches ();
 }
 
 int
@@ -616,11 +657,17 @@ main (int argc, char **argv)
       g_setenv ("NAVI_STATS", "1", TRUE);
     else if (!strcmp (a, "--car"))
       opts.car = TRUE;
+    else if (!strcmp (a, "--touch") && v) {
+      if (!opts.touches)
+        opts.touches = g_ptr_array_new ();
+      g_ptr_array_add (opts.touches, g_strdup (v));
+      i++;
+    }
     else
       g_ptr_array_add (rest, argv[i]);
   }
   /* a test run is its own instance, beside one the user has open */
-  GApplicationFlags flags = opts.have_to || opts.simulate || opts.search || opts.have_from
+  GApplicationFlags flags = opts.have_to || opts.simulate || opts.search || opts.have_from || opts.touches
                               ? G_APPLICATION_NON_UNIQUE
                               : G_APPLICATION_DEFAULT_FLAGS;
   g_autoptr (GtkApplication) app = gtk_application_new ("vibeos.Navi", flags);

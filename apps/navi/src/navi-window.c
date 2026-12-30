@@ -15,6 +15,7 @@
 #include "navi-draw.h"
 #include "navi-poi.h"
 #include "navi-sun.h"
+#include "navi-tap.h"
 
 #include "vibeos-location.h"
 
@@ -586,7 +587,8 @@ static void
 fit_point (Navi *n, double lat, double lng, double zoom, guint duration)
 {
   int w = gtk_widget_get_width (GTK_WIDGET (n->map)), h = gtk_widget_get_height (GTK_WIDGET (n->map));
-  double top = navi_panels_top_inset (n->panels), bottom = navi_panels_bottom_inset (n->panels);
+  /* (over the place's card as it will be: it has just opened, the sheet still the page before's height) */
+  double top = navi_panels_top_inset (n->panels), bottom = navi_panels_bottom_inset_settled (n->panels);
   double fx, fy;
   navi_map_get_focus_point (n->map, &fx, &fy);
   double world = 512 * pow (2, zoom);
@@ -1203,8 +1205,10 @@ navi_window_set_mode (Navi *n, NaviMode mode)
     compass_sync (n);
   /* the position, the sleep inhibitor and the screen's keep-awake while driving (navi-awake.h) */
   navi_window_update_awake (n);
-  gtk_widget_set_visible (n->pin, n->dest && (mode == NAVI_MODE_PLACE || mode == NAVI_MODE_ROUTES ||
-                                              mode == NAVI_MODE_DRIVE || mode == NAVI_MODE_ARRIVED));
+  /* (not on the car's own place: its dot marks it) */
+  gtk_widget_set_visible (n->pin, n->dest && !n->dest_here &&
+                                    (mode == NAVI_MODE_PLACE || mode == NAVI_MODE_ROUTES || mode == NAVI_MODE_DRIVE ||
+                                     mode == NAVI_MODE_ARRIVED));
   navi_panels_set_mode (n->panels, mode);
   navi_window_update_overlay (n);
   if (n->back)
@@ -1214,17 +1218,32 @@ navi_window_set_mode (Navi *n, NaviMode mode)
   ensure_tick (n);
 }
 
-void
-navi_back_to_browse (Navi *n)
+/* browsing again: the camera back on the car (Back, the card's Close), or with `recenter` FALSE left where the user put
+ * it (a tap on empty map closed the card) */
+static void
+to_browse (Navi *n, gboolean recenter)
 {
   g_cancellable_cancel (n->route_cancel);
   g_clear_object (&n->route_cancel);
+  g_cancellable_cancel (n->place_cancel);
+  g_clear_object (&n->place_cancel);
+  g_clear_handle_id (&n->close_source, g_source_remove);
   g_clear_pointer (&n->routes, g_ptr_array_unref);
   g_clear_pointer (&n->dest, navi_place_free);
   g_clear_pointer (&n->stop, navi_place_free);
+  n->dest_here = FALSE;
+  if (!recenter)
+    set_cam (n, NAVI_CAM_FREE);
   navi_window_set_mode (n, NAVI_MODE_BROWSE);
-  navi_recenter (n);
+  if (recenter)
+    navi_recenter (n);
   navi_panels_rest_voice (n->panels);
+}
+
+void
+navi_back_to_browse (Navi *n)
+{
+  to_browse (n, TRUE);
 }
 
 /* the drive to the place card's place: the card's chip had the distance as the crow flies, with a car, as though
@@ -1265,27 +1284,44 @@ ask_place_drive (Navi *n)
     return; /* from nowhere known */
   n->place_cancel = g_cancellable_new ();
   NaviRouteRequest req = { 0 };
+  double lat, lng;
   gboolean approx;
-  navi_where_am_i (n, &req.from_lat, &req.from_lng, &approx);
-  req.from_heading = n->car_speed > 2 ? n->car_heading : -1;
-  req.to_lat = n->dest->lat;
-  req.to_lng = n->dest->lng;
+  navi_where_am_i (n, &lat, &lng, &approx);
+  navi_tap_route_request (&req, lat, lng, n->car_speed > 2 ? n->car_heading : -1, n->dest, NULL);
   route_options (n, &req);
   navi_route_request_async (&req, n->place_cancel, place_drive_ready, n);
 }
 
-void
-navi_show_place (Navi *n, const NaviPlace *place)
+/* `place`'s card, `here` for the car's own place (no pin, no drive there); the camera is the caller's */
+static void
+show_place_at (Navi *n, const NaviPlace *place, gboolean here)
 {
+  /* a route still on its way is to the place before */
+  g_cancellable_cancel (n->route_cancel);
+  g_clear_object (&n->route_cancel);
+  g_clear_handle_id (&n->close_source, g_source_remove);
   g_clear_pointer (&n->routes, g_ptr_array_unref);
   if (n->dest != place) {
     g_clear_pointer (&n->dest, navi_place_free);
     n->dest = navi_place_copy (place);
   }
+  n->dest_here = here;
+  n->place_seq++; /* the address or region asked for the card before is not this one's */
   set_cam (n, NAVI_CAM_FIXED);
   navi_panels_show_place (n->panels, place);
   navi_window_set_mode (n, NAVI_MODE_PLACE);
-  ask_place_drive (n);
+  if (here) {
+    g_cancellable_cancel (n->place_cancel);
+    g_clear_object (&n->place_cancel);
+  } else {
+    ask_place_drive (n);
+  }
+}
+
+void
+navi_show_place (Navi *n, const NaviPlace *place)
+{
+  show_place_at (n, place, FALSE);
   /* once the card's height is known */
   fit_point (n, place->lat, place->lng, PLACE_ZOOM, RECENTER_MS);
 }
@@ -1349,17 +1385,11 @@ request_routes (Navi *n, guint alternates, GAsyncReadyCallback done)
   g_clear_object (&n->route_cancel);
   n->route_cancel = g_cancellable_new ();
   NaviRouteRequest req = { 0 };
+  double lat, lng;
   gboolean approx;
-  navi_where_am_i (n, &req.from_lat, &req.from_lng, &approx);
+  navi_where_am_i (n, &lat, &lng, &approx);
   n->routes_approx = approx;
-  req.from_heading = n->car_speed > 2 ? n->car_heading : -1;
-  req.to_lat = n->dest->lat;
-  req.to_lng = n->dest->lng;
-  if (n->stop) {
-    req.have_via = TRUE;
-    req.via_lat = n->stop->lat;
-    req.via_lng = n->stop->lng;
-  }
+  navi_tap_route_request (&req, lat, lng, n->car_speed > 2 ? n->car_heading : -1, n->dest, n->stop);
   req.alternates = alternates;
   route_options (n, &req);
   navi_route_request_async (&req, n->route_cancel, done, n);
@@ -1372,6 +1402,8 @@ navi_preview_routes (Navi *n, const NaviPlace *place)
     g_clear_pointer (&n->dest, navi_place_free);
     n->dest = navi_place_copy (place);
   }
+  n->dest_here = FALSE;
+  g_clear_handle_id (&n->close_source, g_source_remove);
   navi_settings_add_recent (n->settings, place);
   g_clear_pointer (&n->routes, g_ptr_array_unref);
   navi_window_set_mode (n, NAVI_MODE_ROUTES);
@@ -1825,160 +1857,202 @@ on_theme_changed (VibeosTheme *theme, Navi *n)
     navi_update_night (n);
 }
 
-/* ---- touching the map ---- */
+/* ---- touching the map (navi-tap.h) ---- */
 
-static void
-reversed (GObject *src, GAsyncResult *res, gpointer data)
-{
-  Navi *n = data;
-  g_autoptr (NaviPlace) place = navi_search_reverse_finish (NAVI_SEARCH (src), res, NULL);
-  if (!place || !place->name || !*place->name || n->mode != NAVI_MODE_PLACE || !n->dest)
-    return; /* no address: it stays a "Dropped pin" */
-  /* still the point that was pressed */
-  if (n->dest->kind != NAVI_PLACE_POINT)
-    return;
-  place->lat = n->dest->lat;
-  place->lng = n->dest->lng;
-  g_clear_pointer (&n->dest, navi_place_free);
-  n->dest = navi_place_copy (place);
-  navi_panels_show_place (n->panels, place);
-}
-
-static void
-on_long_press (GtkGestureLongPress *gesture, double x, double y, Navi *n)
-{
-  if (n->mode == NAVI_MODE_DRIVE || n->mode == NAVI_MODE_ARRIVED)
-    return;
-  /* the window's header on a tablet (navi-main.c): its own long press, not a pin */
-  if (vibeos_window_mode_owns_point (GTK_WIDGET (n->map), x, y))
-    return;
-  double lat, lng;
-  navi_map_screen_to_geo (n->map, x, y, &lat, &lng);
-  if (isnan (lat) || isnan (lng))
-    return;
-  g_autoptr (NaviPlace) point = navi_place_new (NAVI_PLACE_POINT, _("Dropped pin"), NULL, lat, lng);
-  navi_show_place (n, point);
-  navi_search_reverse_async (n->search, lat, lng, NULL, reversed, n);
-}
-
-/* a point of interest's address, once Photon (or the tiles) named the point */
+/* what a card opened from the map waits for (its address, a place label's region), and whether that card still shows
+ * when the answer comes */
 typedef struct {
   Navi *n;
   guint seq;
-} PoiAsk;
+} PlaceAsk;
 
-static void
-poi_reversed (GObject *src, GAsyncResult *res, gpointer data)
+static PlaceAsk *
+place_ask_new (Navi *n)
 {
-  PoiAsk *ask = data;
+  PlaceAsk *ask = g_new (PlaceAsk, 1);
+  ask->n = n;
+  ask->seq = n->place_seq;
+  return ask;
+}
+
+/* the card the answer was asked for, still showing, or NULL (another place by now, or none) */
+static NaviPlace *
+place_ask_done (PlaceAsk *ask)
+{
   Navi *n = ask->n;
-  gboolean same = ask->seq == n->poi_seq;
+  gboolean same = ask->seq == n->place_seq;
   g_free (ask);
+  return same && n->mode == NAVI_MODE_PLACE ? n->dest : NULL;
+}
+
+/* a dropped pin's card, or the car's place's, named by the address there (at its own point) */
+static void
+point_named (GObject *src, GAsyncResult *res, gpointer data)
+{
+  Navi *n = ((PlaceAsk *) data)->n;
+  NaviPlace *shown = place_ask_done (data);
   g_autoptr (NaviPlace) found = navi_search_reverse_finish (NAVI_SEARCH (src), res, NULL);
-  if (!found || !found->name || !same || n->mode != NAVI_MODE_PLACE || !n->dest || n->dest->kind != NAVI_PLACE_POI || n->dest->detail)
-    return; /* another place by now */
-  /* the street and number with where it is; for the point of interest itself, where it is */
-  g_autofree char *address = NULL;
-  if (found->kind == NAVI_PLACE_ADDRESS || found->kind == NAVI_PLACE_STREET)
-    address = found->detail ? g_strdup_printf ("%s, %s", found->name, found->detail) : g_strdup (found->name);
-  else
-    address = g_strdup (found->detail);
-  if (!address)
-    return;
-  n->dest->detail = g_steal_pointer (&address);
+  g_autoptr (NaviPlace) named = shown ? navi_tap_named (shown, found) : NULL;
+  if (!named)
+    return; /* no address: its coordinates stay */
+  g_clear_pointer (&n->dest, navi_place_free);
+  n->dest = g_steal_pointer (&named);
   navi_panels_show_place (n->panels, n->dest);
 }
 
-/* the point of interest under a tap, the nearest one in reach */
+/* a point of interest's address, once Photon (or the tiles) named the point */
+static void
+poi_reversed (GObject *src, GAsyncResult *res, gpointer data)
+{
+  Navi *n = ((PlaceAsk *) data)->n;
+  NaviPlace *shown = place_ask_done (data);
+  g_autoptr (NaviPlace) found = navi_search_reverse_finish (NAVI_SEARCH (src), res, NULL);
+  if (!shown || shown->kind != NAVI_PLACE_POI || shown->detail)
+    return;
+  shown->detail = navi_tap_address (found);
+  if (shown->detail)
+    navi_panels_show_place (n->panels, shown);
+}
+
+/* a place label's region or country, from a search for its name around it */
+static void
+locality_found (GObject *src, GAsyncResult *res, gpointer data)
+{
+  Navi *n = ((PlaceAsk *) data)->n;
+  NaviPlace *shown = place_ask_done (data);
+  g_autoptr (GPtrArray) found = navi_search_search_finish (NAVI_SEARCH (src), res, NULL);
+  const char *detail = shown && !shown->detail ? navi_tap_locality_detail (shown, found) : NULL;
+  if (!detail)
+    return;
+  shown->detail = g_strdup (detail);
+  navi_panels_show_place (n->panels, shown);
+}
+
+/* (lat, lng) shows, with its pin, on the part of the map the panels leave */
 static gboolean
-tap_poi (Navi *n, double x, double y)
+place_in_view (Navi *n, double lat, double lng)
+{
+  int w = gtk_widget_get_width (GTK_WIDGET (n->map)), h = gtk_widget_get_height (GTK_WIDGET (n->map));
+  double x, y;
+  navi_map_geo_to_screen (n->map, lat, lng, &x, &y);
+  /* (the card's height once it has opened: the sheet still grows from the page before) */
+  double top = navi_panels_top_inset (n->panels) + PIN_H + 8,
+         bottom = h - navi_panels_bottom_inset_settled (n->panels) - 8;
+  return !isnan (x) && !isnan (y) && x >= NAVI_TAP_REACH && x <= w - NAVI_TAP_REACH && y >= top && y <= bottom;
+}
+
+/* A place a touch opened. The zoom the user looks at stays (another city, the map zoomed out), and the map moves only
+ * where the place would be under its card or off the screen. */
+static void
+show_touched (Navi *n, const NaviPlace *place, gboolean here)
+{
+  NaviCamera cam;
+  navi_map_get_camera (n->map, &cam);
+  show_place_at (n, place, here);
+  if (!place_in_view (n, place->lat, place->lng))
+    fit_point (n, place->lat, place->lng, isnan (cam.zoom) ? PLACE_ZOOM : cam.zoom, RECENTER_MS);
+}
+
+/* a long press: a pin dropped there, named by the address there once Photon answers */
+static NaviTap
+long_press_at (Navi *n, double x, double y)
+{
+  NaviTapState s = { .mode = n->mode, .presses = 1, .long_press = TRUE,
+                     .owned = vibeos_window_mode_owns_point (GTK_WIDGET (n->map), x, y) };
+  NaviTap tap = navi_tap_decide (&s);
+  double lat, lng;
+  navi_map_screen_to_geo (n->map, x, y, &lat, &lng);
+  if (tap != NAVI_TAP_PIN || isnan (lat) || isnan (lng))
+    return NAVI_TAP_NOTHING;
+  g_autoptr (NaviPlace) pin = navi_tap_pin (_("Dropped pin"), lat, lng);
+  show_touched (n, pin, FALSE);
+  navi_search_reverse_async (n->search, lat, lng, NULL, point_named, place_ask_new (n));
+  return tap;
+}
+
+/* the place a tap found: its card, its address (a point of interest's) or its region (a place label's) asked */
+static void
+open_touched (Navi *n, NaviPlace *place)
+{
+  if (!place->name) {
+    const char *what = navi_poi_label (place->category);
+    place->name = g_strdup (what ? what : _("Place"));
+  }
+  show_touched (n, place, FALSE);
+  if (place->kind == NAVI_PLACE_LOCALITY)
+    navi_search_search_async (n->search, place->name, NAVI_CATEGORY_NONE, place->lat, place->lng, NULL,
+                              locality_found, place_ask_new (n));
+  else
+    navi_search_reverse_async (n->search, place->lat, place->lng, NULL, poi_reversed, place_ask_new (n));
+}
+
+/* the car's own place, a tap on its dot: its card (Save, Set as Home, Set as Work), named by the address there */
+static void
+show_here (Navi *n)
+{
+  g_autofree char *where = navi_tap_coordinates (n->car_lat, n->car_lng);
+  g_autoptr (NaviPlace) here = navi_place_new (NAVI_PLACE_POINT, where, NULL, n->car_lat, n->car_lng);
+  show_touched (n, here, TRUE);
+  navi_search_reverse_async (n->search, here->lat, here->lng, NULL, point_named, place_ask_new (n));
+}
+
+/* the car's dot is under (x, y) */
+static gboolean
+on_car (Navi *n, double x, double y)
+{
+  if (!n->car_known || !n->have_fix)
+    return FALSE;
+  GdkRectangle r;
+  car_rect (n, &r);
+  return hypot (x - (r.x + r.width / 2.0), y - (r.y + r.height / 2.0)) <= MAX (r.width / 2.0, NAVI_TAP_REACH);
+}
+
+static void
+project_point (double lat, double lng, double *x, double *y, gpointer map)
+{
+  navi_map_geo_to_screen (map, lat, lng, x, y);
+}
+
+/* the place under a tap: a point of interest's marker or a place's label, the one under the finger or the nearest in
+ * reach (navi_tap_pick) */
+static NaviPlace *
+place_under (Navi *n, double x, double y)
 {
   if (!n->poi_layers) {
     g_auto (GStrv) symbols = navi_map_list_layers (n->map, "symbol");
+    if (!symbols)
+      return NULL; /* no style yet */
     g_autoptr (GStrvBuilder) b = g_strv_builder_new ();
-    for (guint i = 0; symbols && symbols[i]; i++)
-      if (g_str_has_prefix (symbols[i], "poi-"))
+    for (guint i = 0; symbols[i]; i++)
+      if (g_str_has_prefix (symbols[i], "poi-") || g_str_has_prefix (symbols[i], "place-"))
         g_strv_builder_add (b, symbols[i]);
     n->poi_layers = g_strv_builder_end (b);
   }
   if (!n->poi_layers[0])
-    return FALSE;
-  g_autofree char *hit = navi_map_query_features (n->map, x, y, 18, (const char *const *) n->poi_layers);
-  if (!hit)
-    return FALSE;
-  g_autoptr (JsonParser) parser = json_parser_new ();
-  if (!json_parser_load_from_data (parser, hit, -1, NULL))
-    return FALSE;
-  JsonNode *root = json_parser_get_root (parser);
-  JsonArray *features = JSON_NODE_HOLDS_OBJECT (root) && json_object_has_member (json_node_get_object (root), "features")
-                          ? json_object_get_array_member (json_node_get_object (root), "features") : NULL;
-  JsonObject *best = NULL;
-  double best_d = G_MAXDOUBLE, best_lat = 0, best_lng = 0;
-  for (guint i = 0; features && i < json_array_get_length (features); i++) {
-    JsonObject *f = json_array_get_object_element (features, i);
-    JsonObject *g = f && json_object_has_member (f, "geometry") ? json_object_get_object_member (f, "geometry") : NULL;
-    JsonArray *c = g && json_object_has_member (g, "coordinates") ? json_object_get_array_member (g, "coordinates")
-                                                                    : NULL;
-    if (!c || json_array_get_length (c) < 2 || !json_object_has_member (f, "properties"))
-      continue;
-    double lng = json_array_get_double_element (c, 0), lat = json_array_get_double_element (c, 1), sx, sy;
-    navi_map_geo_to_screen (n->map, lat, lng, &sx, &sy);
-    double d = hypot (sx - x, sy - y);
-    if (d < best_d) {
-      best_d = d;
-      best = json_object_get_object_member (f, "properties");
-      best_lat = lat;
-      best_lng = lng;
-    }
-  }
-  if (!best)
-    return FALSE;
-  const char *cls = json_object_get_string_member_with_default (best, "class", NULL);
-  const char *group = navi_poi_group (cls, json_object_get_string_member_with_default (best, "subclass", NULL));
-  const char *name = json_object_get_string_member_with_default (best, "name:latin", NULL);
-  if (!name)
-    name = json_object_get_string_member_with_default (best, "name", NULL);
-  const char *title = name ? name : navi_poi_label (group);
-  g_autoptr (NaviPlace) place = navi_place_new (NAVI_PLACE_POI, title ? title : _("Place"), NULL, best_lat, best_lng);
-  place->category = g_strdup (group ? group : cls);
-  navi_show_place (n, place);
-  PoiAsk *ask = g_new (PoiAsk, 1);
-  ask->n = n;
-  ask->seq = ++n->poi_seq;
-  navi_search_reverse_async (n->search, best_lat, best_lng, NULL, poi_reversed, ask);
-  return TRUE;
+    return NULL;
+  const char *const *layers = (const char *const *) n->poi_layers;
+  g_autofree char *under = navi_map_query_features (n->map, x, y, 0, layers);
+  g_autofree char *near = under ? NULL : navi_map_query_features (n->map, x, y, NAVI_TAP_REACH, layers);
+  return navi_tap_pick (under, near, x, y, project_point, n->map);
 }
 
-/* A double tap on a place opens its card, as Waze does; elsewhere it zooms in. The first tap opened the card
- * already (a tap on a place does, at once); the second one zoomed in behind it, and its press stopped the camera's
- * flight to the place half way. So the zoom is not made, and the flight starts again. */
+/* the card closed by a tap on empty map */
 static gboolean
-on_double_tap (NaviMap *map, double x, double y, Navi *n)
+close_place (gpointer data)
 {
-  int wait = 400;
-  g_object_get (gtk_widget_get_settings (GTK_WIDGET (map)), "gtk-double-click-time", &wait, NULL);
-  if (n->mode != NAVI_MODE_PLACE || !n->dest || !n->poi_tapped_at ||
-      g_get_monotonic_time () - n->poi_tapped_at > (gint64) wait * 2 * 1000)
-    return FALSE;
-  n->poi_tapped_at = 0;
-  set_cam (n, NAVI_CAM_FIXED);
-  fit_point (n, n->dest->lat, n->dest->lng, PLACE_ZOOM, RECENTER_MS);
-  return TRUE;
+  Navi *n = data;
+  n->close_source = 0;
+  if (n->mode == NAVI_MODE_PLACE)
+    to_browse (n, FALSE);
+  return G_SOURCE_REMOVE;
 }
 
+/* a tap on another route selects it */
 static void
-on_tap (GtkGestureClick *gesture, int n_press, double x, double y, Navi *n)
+tap_route (Navi *n, double x, double y)
 {
-  /* the window's header on a tablet (navi-main.c): the first tap of its double tap is not a place's */
-  if (vibeos_window_mode_owns_point (GTK_WIDGET (n->map), x, y))
+  if (!n->routes || n->routes->len < 2)
     return;
-  if (n_press == 1 && (n->mode == NAVI_MODE_BROWSE || n->mode == NAVI_MODE_PLACE)) {
-    n->poi_tapped_at = tap_poi (n, x, y) ? g_get_monotonic_time () : 0;
-    return;
-  }
-  if (n_press != 1 || n->mode != NAVI_MODE_ROUTES || !n->routes || n->routes->len < 2)
-    return;
-  /* a tap on another route selects it */
   static const char *const layers[] = { "navi-alts-edge", NULL };
   g_autofree char *hit = navi_map_query_features (n->map, x, y, 14, layers);
   if (!hit)
@@ -1998,6 +2072,102 @@ on_tap (GtkGestureClick *gesture, int n_press, double x, double y, Navi *n)
     }
   }
   navi_select_route (n, pick);
+}
+
+static NaviTap
+tap_at (Navi *n, int n_press, double x, double y)
+{
+  /* the window's header on a tablet (navi-main.c): the first tap of its double tap is not a place's */
+  NaviTapState s = { .mode = n->mode, .presses = n_press,
+                     .owned = vibeos_window_mode_owns_point (GTK_WIDGET (n->map), x, y) };
+  g_autoptr (NaviPlace) hit = NULL;
+  if (!s.owned && n_press == 1 && (n->mode == NAVI_MODE_BROWSE || n->mode == NAVI_MODE_PLACE)) {
+    s.on_car = on_car (n, x, y);
+    hit = s.on_car ? NULL : place_under (n, x, y);
+    s.on_place = hit != NULL;
+    n->poi_tapped_at = 0;
+  }
+  NaviTap tap = navi_tap_decide (&s);
+  switch (tap) {
+  case NAVI_TAP_OPEN:
+    open_touched (n, hit);
+    n->poi_tapped_at = g_get_monotonic_time ();
+    break;
+  case NAVI_TAP_HERE:
+    show_here (n);
+    break;
+  case NAVI_TAP_CLOSE: {
+    /* not at once: a double tap's first tap is the map's zoom, the card stays */
+    int wait = 400;
+    g_object_get (gtk_widget_get_settings (GTK_WIDGET (n->map)), "gtk-double-click-time", &wait, NULL);
+    g_clear_handle_id (&n->close_source, g_source_remove);
+    n->close_source = g_timeout_add (wait, close_place, n);
+    break;
+  }
+  case NAVI_TAP_ROUTE:
+    tap_route (n, x, y);
+    break;
+  case NAVI_TAP_NOTHING:
+  case NAVI_TAP_PIN:
+    break;
+  }
+  return tap;
+}
+
+static void
+on_long_press (GtkGestureLongPress *gesture, double x, double y, Navi *n)
+{
+  n->touch_long = TRUE;
+  long_press_at (n, x, y);
+}
+
+/* A double tap on a place opens its card, as Waze does; elsewhere it zooms in. The first tap opened the card
+ * already (a tap on a place does, at once); the second one zoomed in behind it, and its press stopped the camera's
+ * flight to the place half way. So the zoom is not made, and the flight starts again. */
+static gboolean
+on_double_tap (NaviMap *map, double x, double y, Navi *n)
+{
+  g_clear_handle_id (&n->close_source, g_source_remove);
+  int wait = 400;
+  g_object_get (gtk_widget_get_settings (GTK_WIDGET (map)), "gtk-double-click-time", &wait, NULL);
+  if (n->mode != NAVI_MODE_PLACE || !n->dest || !n->poi_tapped_at ||
+      g_get_monotonic_time () - n->poi_tapped_at > (gint64) wait * 2 * 1000)
+    return FALSE;
+  n->poi_tapped_at = 0;
+  set_cam (n, NAVI_CAM_FIXED);
+  fit_point (n, n->dest->lat, n->dest->lng, PLACE_ZOOM, RECENTER_MS);
+  return TRUE;
+}
+
+static void
+on_tap_pressed (GtkGestureClick *gesture, int n_press, double x, double y, Navi *n)
+{
+  n->touch_long = FALSE;
+  /* a double tap's second: the card a first tap on empty map was closing stays */
+  if (n_press > 1)
+    g_clear_handle_id (&n->close_source, g_source_remove);
+}
+
+static void
+on_tap (GtkGestureClick *gesture, int n_press, double x, double y, Navi *n)
+{
+  /* the finger lifted after a long press: that dropped a pin, it is no tap */
+  if (n->touch_long) {
+    n->touch_long = FALSE;
+    return;
+  }
+  tap_at (n, n_press, x, y);
+}
+
+void
+navi_window_touch (Navi *n, gboolean long_press, double lat, double lng)
+{
+  double x, y;
+  navi_map_geo_to_screen (n->map, lat, lng, &x, &y);
+  if (isnan (x) || isnan (y))
+    return;
+  NaviTap tap = long_press ? long_press_at (n, x, y) : tap_at (n, 1, x, y);
+  g_message ("touch: a %s at %.0f,%.0f: %s", long_press ? "long press" : "tap", x, y, navi_tap_name (tap));
 }
 
 /* ---- building ---- */
@@ -2140,6 +2310,7 @@ navi_window_build_map (Navi *n)
   g_signal_connect (press, "pressed", G_CALLBACK (on_long_press), n);
   gtk_widget_add_controller (GTK_WIDGET (n->map), GTK_EVENT_CONTROLLER (press));
   GtkGesture *tap = gtk_gesture_click_new ();
+  g_signal_connect (tap, "pressed", G_CALLBACK (on_tap_pressed), n);
   g_signal_connect (tap, "released", G_CALLBACK (on_tap), n);
   g_signal_connect (n->map, "double-tap", G_CALLBACK (on_double_tap), n);
   gtk_widget_add_controller (GTK_WIDGET (n->map), GTK_EVENT_CONTROLLER (tap));
