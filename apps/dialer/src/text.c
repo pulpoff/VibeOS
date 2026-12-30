@@ -97,3 +97,37 @@ text_draw (GtkSnapshot *snapshot, PangoLayout *layout, TextStyle style, double x
   gtk_snapshot_append_layout (snapshot, layout, color);
   gtk_snapshot_restore (snapshot);
 }
+
+gboolean
+text_rtl (GtkWidget *widget)
+{
+  return gtk_widget_get_direction (widget) == GTK_TEXT_DIR_RTL;
+}
+
+double
+text_mirror (GtkWidget *widget, double frame, double x, double width)
+{
+  return text_rtl (widget) ? frame - x - width : x;
+}
+
+void
+text_draw_start (GtkSnapshot *snapshot, GtkWidget *widget, double frame, PangoLayout *layout, TextStyle style,
+                 double x, double box_top, const GdkRGBA *color)
+{
+  PangoLayoutLine *line;
+  PangoRectangle logical;
+
+  if (!text_rtl (widget))
+    {
+      text_draw (snapshot, layout, style, x, box_top, color);
+      return;
+    }
+  /* the lines to the layout's right (the width it has, or its own): RIGHT for a line that is right to left as the
+   * UI is, LEFT for a left-to-right one (a Latin name), which Pango turns round for it in a right-to-left context */
+  text_layout_update (layout, style);
+  line = pango_layout_get_line_readonly (layout, 0);
+  pango_layout_set_alignment (layout, line && pango_layout_line_get_resolved_direction (line) == PANGO_DIRECTION_LTR
+                                        ? PANGO_ALIGN_LEFT : PANGO_ALIGN_RIGHT);
+  pango_layout_get_extents (layout, NULL, &logical);
+  text_draw (snapshot, layout, style, frame - x - (logical.x + logical.width) / (double) PANGO_SCALE, box_top, color);
+}

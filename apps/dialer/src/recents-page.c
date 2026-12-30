@@ -330,15 +330,20 @@ recents_content_size_allocate (GtkWidget *widget, int width, int height, int bas
   RecentsContent *self = RECENTS_CONTENT (widget);
 
   lay_out (self, width);
+  /* at the end: the right, or in a right-to-left UI the left (text_mirror) */
   if (self->call)
     gtk_widget_allocate (self->call, BUTTON, BUTTON, -1,
-                         gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (width - ROW_PAD - BUTTON,
+                         gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (text_mirror (widget, width,
+                                                                                           width - ROW_PAD - BUTTON,
+                                                                                           BUTTON),
                                                                               (height - BUTTON) / 2.0)));
   /* the recording's at the end, or before the call button */
   if (self->play)
     gtk_widget_allocate (self->play, BUTTON, BUTTON, -1,
-                         gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (width - ROW_PAD - BUTTON
-                                                                              - (self->call ? BUTTON : 0),
+                         gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (text_mirror (widget, width,
+                                                                                           width - ROW_PAD - BUTTON
+                                                                                           - (self->call ? BUTTON : 0),
+                                                                                           BUTTON),
                                                                               (height - BUTTON) / 2.0)));
 }
 
@@ -347,20 +352,22 @@ recents_content_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
 {
   RecentsContent *self = RECENTS_CONTENT (widget);
   const Group *group = self->group;
-  double height = gtk_widget_get_height (widget), inner = height - 2 * ROW_PAD;
+  double width = gtk_widget_get_width (widget), height = gtk_widget_get_height (widget), inner = height - 2 * ROW_PAD;
   double x = ROW_PAD + PHOTO + INFO_START, y, row_y;
   GdkRGBA name = text_rgb (COLOR_TEXT_PRIMARY);
   GdkRGBA date = text_rgb (group->unread ? COLOR_TEXT_PRIMARY : COLOR_TEXT_SECONDARY);
   GdkTexture *photo = group->photo ? avatar_photo (widget, group->uid, group->photo) : NULL;
 
-  lay_out (self, gtk_widget_get_width (widget));
-  /* the badge sits at the top, its picture under PHOTO_PAD_TOP of padding */
-  avatar_snapshot (snapshot, widget, ROW_PAD + PHOTO / 2.0, ROW_PAD + PHOTO_PAD_TOP + (PHOTO - PHOTO_PAD_TOP) / 2.0,
+  lay_out (self, width);
+  /* the badge sits at the top, its picture under PHOTO_PAD_TOP of padding; the picture at the start, the text after
+   * it, from the left or in a right-to-left UI from the right (text_mirror, text_draw_start) */
+  avatar_snapshot (snapshot, widget, text_mirror (widget, width, ROW_PAD, PHOTO) + PHOTO / 2.0,
+                   ROW_PAD + PHOTO_PAD_TOP + (PHOTO - PHOTO_PAD_TOP) / 2.0,
                    PHOTO - PHOTO_PAD_TOP, group->identifier, group->is_contact ? group->name : NULL, photo);
 
   /* the text column is centred */
   y = ROW_PAD + (inner - self->text_height) / 2;
-  text_draw (snapshot, self->name, NAME_STYLE (group->unread), x, y, &name);
+  text_draw_start (snapshot, widget, width, self->name, NAME_STYLE (group->unread), x, y, &name);
   row_y = y + text_box_height (self->name, NAME_STYLE (group->unread)) + NAME_GAP;
   for (guint i = 0; i < group->n_types; i++)
     {
@@ -370,11 +377,13 @@ recents_content_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
 
       type_icon (group->types[i], &icon, &color);
       rgba = text_rgb (color);
-      vibeos_snapshot_icon (snapshot, widget, icon, x + i * (TYPE_ICON + ICON_MARGIN),
-                         row_y + (self->row_height - TYPE_ICON) / 2, TYPE_ICON, &rgba);
+      vibeos_snapshot_icon (snapshot, widget, icon, text_mirror (widget, width, x + i * (TYPE_ICON + ICON_MARGIN),
+                                                                 TYPE_ICON),
+                            row_y + (self->row_height - TYPE_ICON) / 2, TYPE_ICON, &rgba);
     }
-  text_draw (snapshot, self->date, DATE_STYLE (group->unread), x + icons_width (group) + ICON_MARGIN,
-             row_y + (self->row_height - text_box_height (self->date, DATE_STYLE (group->unread))) / 2, &date);
+  text_draw_start (snapshot, widget, width, self->date, DATE_STYLE (group->unread),
+                   x + icons_width (group) + ICON_MARGIN,
+                   row_y + (self->row_height - text_box_height (self->date, DATE_STYLE (group->unread))) / 2, &date);
   if (self->play)
     gtk_widget_snapshot_child (widget, self->play, snapshot);
   if (self->call)
@@ -518,7 +527,8 @@ recents_row_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
     {
       GdkRGBA color = text_rgb (COLOR_TEXT_SECONDARY);
 
-      text_draw (snapshot, self->header, HEADER_STYLE, HEADER_START, HEADER_PAD_TOP, &color);
+      text_draw_start (snapshot, widget, gtk_widget_get_width (widget), self->header, HEADER_STYLE, HEADER_START,
+                       HEADER_PAD_TOP, &color);
     }
   /* the card clips what it holds to its outline: the actions go under its rounded foot as it shrinks */
   gsk_rounded_rect_init_from_rect (&outline, &card, CARD_RADIUS);
@@ -700,12 +710,15 @@ recents_row_set_expanded (RecentsRow *self, gboolean expanded, gboolean animate)
     }
 }
 
-/* a tap on a contact's picture opens the contact's card; anywhere else on the entry opens it */
+/* a tap on a contact's picture (at the start: the left, or the right) opens the contact's card; anywhere else on the
+ * entry opens it */
 static void
 on_primary_clicked (RecentsRow *self)
 {
+  double photo_x = text_mirror (self->primary, gtk_widget_get_width (self->primary), ROW_PAD, PHOTO);
+
   if (self->group->is_contact && contacts_app_installed ()
-      && self->press_x >= ROW_PAD && self->press_x < ROW_PAD + PHOTO
+      && self->press_x >= photo_x && self->press_x < photo_x + PHOTO
       && self->press_y >= ROW_PAD && self->press_y < ROW_PAD + PHOTO)
     {
       contacts_app_view (GTK_WIDGET (self), self->group->uid, NULL);

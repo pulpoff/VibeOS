@@ -49,4 +49,15 @@ double       text_width (PangoLayout *layout);
 void         text_draw (GtkSnapshot *snapshot, PangoLayout *layout, TextStyle style, double x, double box_top,
                         const GdkRGBA *color);
 
+/* Right to left (Hebrew, Arabic: @widget's direction, the UI's): the views lay their parts out from the start, the
+ * left or the right, as a GtkBox would, so a row's picture is at the right and its text right of the buttons */
+gboolean     text_rtl (GtkWidget *widget);
+/* the left of a part @width wide whose start is @x from the start of an area @frame wide (its left is 0): @x, or in a
+ * right-to-left UI frame - x - width */
+double       text_mirror (GtkWidget *widget, double frame, double x, double width);
+/* text_draw with the text's start @x from the start of an area @frame wide: in a right-to-left UI its right edge
+ * frame - x from the left, every line of a wrapped layout to the right of its width */
+void         text_draw_start (GtkSnapshot *snapshot, GtkWidget *widget, double frame, PangoLayout *layout,
+                              TextStyle style, double x, double box_top, const GdkRGBA *color);
+
 G_END_DECLS

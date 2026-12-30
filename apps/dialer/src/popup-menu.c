@@ -56,13 +56,26 @@ next_to_anchor (DialerPopupMenu *self, const graphene_rect_t *a, int h, int heig
   return MAX (a->origin.y - ANCHOR_GAP - h, END_MARGIN);
 }
 
+/* the left of a card @w wide whose start is @x from the start: @x, or in a right-to-left UI width - x - w (Messaging
+ * builds this file, without the Dialer's text.c) */
+static double
+from_start (GtkWidget *widget, int width, double x, double w)
+{
+  return gtk_widget_get_direction (widget) == GTK_TEXT_DIR_RTL ? width - x - w : x;
+}
+
 static void
 dialer_popup_menu_size_allocate (GtkWidget *widget, int width, int height, int baseline)
 {
   DialerPopupMenu *self = DIALER_POPUP_MENU (widget);
-  const graphene_rect_t *a = &self->anchor_bounds;
+  graphene_rect_t anchor = self->anchor_bounds;
+  const graphene_rect_t *a = &anchor;
   int min, nat, w, h;
   double x, y;
+
+  /* laid out from the start: in a right-to-left UI as from the right, the anchor turned round and then the card (a
+   * ⋮'s menu with its start at the ⋮'s, a tile's at the tile's right) */
+  anchor.origin.x = from_start (widget, width, anchor.origin.x, anchor.size.width);
 
   self->upward = FALSE;
   gtk_widget_measure (self->card, GTK_ORIENTATION_HORIZONTAL, -1, &min, &nat, NULL, NULL);
@@ -74,7 +87,9 @@ dialer_popup_menu_size_allocate (GtkWidget *widget, int width, int height, int b
       /* only kept on the screen, never snapped to its edge: its end stays OVERFLOW_INSET in from the anchor's */
       x = CLAMP (a->origin.x + a->size.width - OVERFLOW_INSET - w, 0, width - w);
       y = next_to_anchor (self, a, h, height);
-      gtk_widget_allocate (self->card, w, h, -1, gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (x, MAX (y, 0))));
+      gtk_widget_allocate (self->card, w, h, -1,
+                           gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (from_start (widget, width, x, w),
+                                                                                MAX (y, 0))));
       return;
     }
   x = self->gravity == POPUP_MENU_END ? a->origin.x + a->size.width - w : a->origin.x;
@@ -101,7 +116,8 @@ dialer_popup_menu_size_allocate (GtkWidget *widget, int width, int height, int b
      * must */
     y = MIN (a->origin.y, height - h);
   y = MAX (y, 0);
-  gtk_widget_allocate (self->card, w, h, -1, gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (x, y)));
+  gtk_widget_allocate (self->card, w, h, -1,
+                       gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (from_start (widget, width, x, w), y)));
 }
 
 static void
