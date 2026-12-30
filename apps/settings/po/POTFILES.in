@@ -14,6 +14,7 @@ src/ns-datausage-model.c
 src/ns-datausage.c
 src/ns-displays.c
 src/ns-fingerprint.c
+src/ns-fonts-extra-page.c
 src/ns-fpmodel.c
 src/ns-net.c
 src/ns-mobile-modes.c

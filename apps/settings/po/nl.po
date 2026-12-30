@@ -5514,3 +5514,79 @@ msgstr "%s kleiner"
 #, c-format
 msgid "%s larger"
 msgstr "%s groter"
+
+#. TRANSLATORS: %s is a font's name; Font is the choice of the font on Wallpaper and style
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s is installed. Pick it under Font."
+msgstr "%s is geïnstalleerd. Kies het bij Lettertype."
+
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s is already installed."
+msgstr "%s is al geïnstalleerd."
+
+#. TRANSLATORS: a font's name, then why it could not be written (the system's message)
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s could not be installed: %s"
+msgstr "%s kon niet worden geïnstalleerd: %s"
+
+#. TRANSLATORS: a font's name, then the downloaded file's name: a zip that is not the font VibeOS checked
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s was not installed: %s is not the zip VibeOS checked."
+msgstr "%s is niet geïnstalleerd: %s is niet de zip die VibeOS heeft gecontroleerd."
+
+#: src/ns-fonts-extra-page.c
+msgid "No zip of these fonts is in Downloads yet. Get one from FontSpace first."
+msgstr "Er staat nog geen zip van deze lettertypen in Downloads. Download er eerst een van FontSpace."
+
+#. TRANSLATORS: %s is a font's name
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s is removed."
+msgstr "%s is verwijderd."
+
+#: src/ns-fonts-extra-page.c
+msgid "Get from FontSpace"
+msgstr "Ophalen van FontSpace"
+
+#. TRANSLATORS: %s is a font's designer (a person or a foundry, as they name themselves)
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "By %s"
+msgstr "Door %s"
+
+#: src/ns-fonts-extra-page.c
+msgid "Free for personal, non-commercial use only"
+msgstr "Alleen gratis voor persoonlijk, niet-commercieel gebruik"
+
+#: src/ns-fonts-extra-page.c
+msgid "Installed"
+msgstr "Geïnstalleerd"
+
+#: src/ns-fonts-extra-page.c
+msgid "Not installed"
+msgstr "Niet geïnstalleerd"
+
+#: src/ns-fonts-extra-page.c src/ns-pages.c
+msgid "Extra fonts"
+msgstr "Extra lettertypen"
+
+#: src/ns-fonts-extra-page.c
+msgid "These fonts are free for personal, non-commercial use only: commercial use needs a licence from their designers. VibeOS may not pass them on, so get each one from its page on FontSpace in the Browser. Once its zip is in Downloads, Settings checks it and installs it."
+msgstr "Deze lettertypen zijn alleen gratis voor persoonlijk, niet-commercieel gebruik: voor commercieel gebruik heb je een licentie van hun ontwerpers nodig. VibeOS mag ze niet verspreiden, dus download elk lettertype van zijn pagina op FontSpace in de Browser. Zodra de zip in Downloads staat, controleert en installeert Instellingen het."
+
+#: src/ns-fonts-extra-page.c
+msgid "Install downloaded font"
+msgstr "Gedownload lettertype installeren"
+
+#. TRANSLATORS: before a link to alefalefalef.co.il, a site whose free Hebrew fonts each user downloads there
+#: src/ns-fonts-extra-page.c
+msgid "More Hebrew fonts:"
+msgstr "Meer Hebreeuwse lettertypen:"
+
+#: src/ns-pages.c
+msgid "Decorative fonts from FontSpace"
+msgstr "Decoratieve lettertypen van FontSpace"

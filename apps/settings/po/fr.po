@@ -5540,3 +5540,79 @@ msgstr "%s : réduire"
 #, c-format
 msgid "%s larger"
 msgstr "%s : agrandir"
+
+#. TRANSLATORS: %s is a font's name; Font is the choice of the font on Wallpaper and style
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s is installed. Pick it under Font."
+msgstr "%s est installée. Choisissez-la dans Police."
+
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s is already installed."
+msgstr "%s est déjà installée."
+
+#. TRANSLATORS: a font's name, then why it could not be written (the system's message)
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s could not be installed: %s"
+msgstr "Impossible d'installer %s : %s"
+
+#. TRANSLATORS: a font's name, then the downloaded file's name: a zip that is not the font VibeOS checked
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s was not installed: %s is not the zip VibeOS checked."
+msgstr "%s n'a pas été installée : %s n'est pas le zip vérifié par VibeOS."
+
+#: src/ns-fonts-extra-page.c
+msgid "No zip of these fonts is in Downloads yet. Get one from FontSpace first."
+msgstr "Aucun zip de ces polices n'est encore dans Téléchargements. Téléchargez-en d'abord un depuis FontSpace."
+
+#. TRANSLATORS: %s is a font's name
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "%s is removed."
+msgstr "%s est supprimée."
+
+#: src/ns-fonts-extra-page.c
+msgid "Get from FontSpace"
+msgstr "Obtenir sur FontSpace"
+
+#. TRANSLATORS: %s is a font's designer (a person or a foundry, as they name themselves)
+#: src/ns-fonts-extra-page.c
+#, c-format
+msgid "By %s"
+msgstr "Par %s"
+
+#: src/ns-fonts-extra-page.c
+msgid "Free for personal, non-commercial use only"
+msgstr "Gratuite pour un usage personnel et non commercial uniquement"
+
+#: src/ns-fonts-extra-page.c
+msgid "Installed"
+msgstr "Installée"
+
+#: src/ns-fonts-extra-page.c
+msgid "Not installed"
+msgstr "Non installée"
+
+#: src/ns-fonts-extra-page.c src/ns-pages.c
+msgid "Extra fonts"
+msgstr "Polices supplémentaires"
+
+#: src/ns-fonts-extra-page.c
+msgid "These fonts are free for personal, non-commercial use only: commercial use needs a licence from their designers. VibeOS may not pass them on, so get each one from its page on FontSpace in the Browser. Once its zip is in Downloads, Settings checks it and installs it."
+msgstr "Ces polices sont gratuites pour un usage personnel et non commercial uniquement : un usage commercial demande une licence de leurs créateurs. VibeOS n'a pas le droit de les distribuer : téléchargez chacune depuis sa page FontSpace dans le Navigateur. Dès que son zip est dans Téléchargements, Paramètres le vérifie et l'installe."
+
+#: src/ns-fonts-extra-page.c
+msgid "Install downloaded font"
+msgstr "Installer une police téléchargée"
+
+#. TRANSLATORS: before a link to alefalefalef.co.il, a site whose free Hebrew fonts each user downloads there
+#: src/ns-fonts-extra-page.c
+msgid "More Hebrew fonts:"
+msgstr "Plus de polices hébraïques :"
+
+#: src/ns-pages.c
+msgid "Decorative fonts from FontSpace"
+msgstr "Polices décoratives de FontSpace"
