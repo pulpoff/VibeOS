@@ -59,6 +59,7 @@ shell; the device images do.
 | `vibeos-unifiedpush` | Push messages for the apps: one connection to the push server for all of them (UnifiedPush) |
 | `libvibeos-1-0`, `libspongy-1-0`, `libspongy-gtk-1-0`, `gir1.2-spongy-1`, `fonts-vibeos-roboto` | The apps' Material 3 widgets, Android-style scroll physics, and Roboto |
 | `fonts-vibeos-sansflex` | Google Sans Flex, unmodified from Google's release: the shell's own font where it is installed, and a choice in Settings' Font (`vibeos` recommends it) |
+| `fonts-vibeos-robotoflex` | Roboto Flex, unmodified from Google's release: a choice in Settings' Font, for the shell too |
 | `fonts-vibeos-selawik` | Selawik, Microsoft's open font metric-compatible with Segoe UI, unmodified from its release: a choice in Settings' Font |
 | `fonts-vibeos-display` | Exo 2, Orbitron and Audiowide, display faces unmodified from Google Fonts: choices in Settings' Font |
 | `fonts-vibeos-heebo` | Heebo, a Hebrew and Latin sans-serif unmodified from Google Fonts: a choice in Settings' Font |

@@ -1,6 +1,7 @@
 /* Which fonts Settings offers in a language (ns-fonts.c), on a fontconfig of the test's own with the repository's
- * nine fonts: VibeOS Roboto (Latin, Cyrillic, Vietnamese), Droid Sans Mono (Latin, Cyrillic), Google Sans Flex as
- * fonts-vibeos-sansflex ships it (Latin, Vietnamese), Selawik as fonts-vibeos-selawik does (Latin), Exo 2 (Latin,
+ * ten fonts: VibeOS Roboto (Latin, Cyrillic, Vietnamese), Droid Sans Mono (Latin, Cyrillic), Google Sans Flex as
+ * fonts-vibeos-sansflex ships it (Latin, Vietnamese), Roboto Flex as fonts-vibeos-robotoflex does (Latin, Greek,
+ * Cyrillic, Vietnamese), Selawik as fonts-vibeos-selawik does (Latin), Exo 2 (Latin,
  * Cyrillic, Vietnamese), Orbitron (Latin but Polish) and Audiowide (Latin) as fonts-vibeos-display does, none with
  * Hebrew, and Noto Sans Hebrew and Heebo (Hebrew, Latin) as fonts-vibeos-noto-hebrew and fonts-vibeos-heebo do; and
  * Debian's Inter and Pretendard where the
@@ -29,6 +30,13 @@ test_covers (void)
   g_assert_false (ns_font_covers ("Google Sans Flex", "ru"));
   g_assert_false (ns_font_covers ("Google Sans Flex", "uk"));
   g_assert_false (ns_font_covers ("Google Sans Flex", "he"));
+  /* Roboto Flex: the Latin languages, Greek, Cyrillic and Vietnamese, no Hebrew */
+  static const char *const flex[] = { "ru", "uk", "el", "vi", "pt_BR", NULL };
+  for (const char *const *l = latin; *l; l++)
+    g_assert_true (ns_font_covers ("Roboto Flex", *l));
+  for (const char *const *l = flex; *l; l++)
+    g_assert_true (ns_font_covers ("Roboto Flex", *l));
+  g_assert_false (ns_font_covers ("Roboto Flex", "he"));
   /* Selawik: the Latin languages, nothing else */
   for (const char *const *l = latin; *l; l++)
     g_assert_true (ns_font_covers ("Selawik", *l));
@@ -155,8 +163,8 @@ joined (GPtrArray *choices)
   return g_string_free (s, FALSE);
 }
 
-/* Settings' own list: Google Sans Flex first, offered in a Latin language and not in Russian or Hebrew, then Inter and
- * Pretendard where they are here, in Russian too, Selawik, Noto Sans Hebrew and Heebo in a Latin language, the Hebrew
+/* Settings' own list: Google Sans Flex first, offered in a Latin language and not in Russian or Hebrew, Roboto Flex
+ * in both but Hebrew, then Inter and Pretendard where they are here, in Russian too, Selawik, Noto Sans Hebrew and Heebo in a Latin language, the Hebrew
  * two alone in Hebrew, and the display faces, Exo 2 in Russian too; of the image's other fonts, none is in this
  * fontconfig, so none is offered */
 static void
@@ -166,21 +174,21 @@ test_offered (void)
   g_autoptr (GPtrArray) ru = ns_font_choices (ns_fonts, "ru");
   g_autoptr (GPtrArray) he = ns_font_choices (ns_fonts, "he");
   g_autofree char *en_s = joined (en), *ru_s = joined (ru), *he_s = joined (he);
-  g_autoptr (GString) en_want = g_string_new ("Google Sans Flex");
-  g_autoptr (GString) ru_want = g_string_new (NULL);
+  g_autoptr (GString) en_want = g_string_new ("Google Sans Flex, Roboto Flex");
+  g_autoptr (GString) ru_want = g_string_new ("Roboto Flex");
 
   if (TEST_INTER)
     {
       g_string_append (en_want, ", Inter Variable");
-      g_string_append (ru_want, "Inter Variable");
+      g_string_append (ru_want, ", Inter Variable");
     }
   if (TEST_PRETENDARD)
     {
       g_string_append (en_want, ", Pretendard");
-      g_string_append_printf (ru_want, "%sPretendard", ru_want->len ? ", " : "");
+      g_string_append (ru_want, ", Pretendard");
     }
   g_string_append (en_want, ", Selawik, Noto Sans Hebrew, Heebo, Exo 2, Orbitron, Audiowide");
-  g_string_append_printf (ru_want, "%sExo 2", ru_want->len ? ", " : "");
+  g_string_append (ru_want, ", Exo 2");
   g_assert_cmpstr (ns_fonts[0], ==, "Google Sans Flex");
   /* URW Bookman is not offered (owner, 2026-12-30), though fonts-urw-base35 installs it */
   g_assert_false (g_strv_contains ((const char *const *) ns_fonts, "URW Bookman"));

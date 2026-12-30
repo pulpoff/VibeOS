@@ -4,8 +4,8 @@
 #include <fontconfig/fontconfig.h>
 #include <string.h>
 
-/* Google Sans Flex where fonts-vibeos-sansflex is installed (the shell's own font), then what the image ships: Inter
- * (fonts-inter-variable, its variable face: "Inter Variable" to fontconfig), Pretendard (fonts-pretendard: Korean with
+/* Google Sans Flex where fonts-vibeos-sansflex is installed (the shell's own font), then what the image ships: Roboto
+ * Flex (fonts-vibeos-robotoflex: the whole system in it, the shell too), Inter (fonts-inter-variable, its variable face: "Inter Variable" to fontconfig), Pretendard (fonts-pretendard: Korean with
  * a Latin drawn from Inter's, a family of its own), Selawik (fonts-vibeos-selawik: Microsoft's, metric-compatible with
  * Segoe UI), Noto Sans Hebrew (fonts-vibeos-noto-hebrew: Hebrew and Latin; also the system's Hebrew beside any font,
  * 56-vibeos-roboto.conf), Heebo (fonts-vibeos-heebo: Hebrew and Latin), Adwaita Sans (GNOME's), DejaVu
@@ -14,9 +14,10 @@
  * not offered. Left out: monospaced, script and CJK-only faces, the system's own VibeOS Roboto, which is "System", and
  * URW Bookman (owner, 2026-12-30), which fonts-urw-base35 still installs: a user who picked it before keeps it, the
  * page then shows no font checked, as it does for a font picked that lacks the language's letters. */
-const char *const ns_fonts[] = { "Google Sans Flex", "Inter Variable", "Pretendard", "Selawik", "Noto Sans Hebrew",
-                                 "Heebo", "Adwaita Sans", "DejaVu Sans", "Nimbus Sans", "URW Gothic", "Quicksand",
-                                 "Exo 2", "Orbitron", "Audiowide", "DejaVu Serif", "C059", "P052", NULL };
+const char *const ns_fonts[] = { "Google Sans Flex", "Roboto Flex", "Inter Variable", "Pretendard", "Selawik",
+                                 "Noto Sans Hebrew", "Heebo", "Adwaita Sans", "DejaVu Sans", "Nimbus Sans",
+                                 "URW Gothic", "Quicksand", "Exo 2", "Orbitron", "Audiowide", "DejaVu Serif", "C059",
+                                 "P052", NULL };
 
 char *
 ns_font_label (const char *family)

@@ -124,6 +124,7 @@ Recommends: vibeos-session (= ${source:Version}),
             vibeos-iconpack-dark-glass (>= ${source:Version}),
             vibeos-parallax-solar-system (>= ${source:Version}),
             fonts-vibeos-sansflex (>= ${source:Version}),
+            fonts-vibeos-robotoflex (>= ${source:Version}),
             fonts-vibeos-selawik (>= ${source:Version}),
             fonts-vibeos-display (>= ${source:Version}),
             fonts-vibeos-noto-hebrew (>= ${source:Version}),
@@ -493,6 +494,21 @@ Description: Google Sans Flex variable font, as Google releases it
  .
  "Google", "Google Sans" and "Google Sans Flex" are trademarks of Google LLC;
  this package is not affiliated with or endorsed by Google.
+
+Package: fonts-vibeos-robotoflex
+Architecture: all
+Multi-Arch: foreign
+Section: fonts
+Depends: ${misc:Depends},
+Description: Roboto Flex variable font, as Google releases it
+ Roboto Flex 3.200, Google's variable Roboto (weight 100-1000, width
+ 25-151, optical size 8-144, grade, slant and the parametric axes),
+ unmodified from its upstream release, for Latin, Greek, Cyrillic and
+ Vietnamese text. With it installed, Settings offers it as a font in the
+ languages it covers, for the shell and the apps alike.
+ .
+ "Roboto" is a trademark of Google LLC; this package is not affiliated
+ with or endorsed by Google.
 
 Package: fonts-vibeos-selawik
 Architecture: all

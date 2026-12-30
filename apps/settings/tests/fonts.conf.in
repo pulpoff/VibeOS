@@ -1,11 +1,12 @@
 <?xml version="1.0"?>
 <!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-<!-- test-fonts: the repository's nine fonts, Debian's Inter and Pretendard where the build machine has them, and
+<!-- test-fonts: the repository's ten fonts, Debian's Inter and Pretendard where the build machine has them, and
      nothing else of the system's -->
 <fontconfig>
   <dir>@ROBOTO@</dir>
   <dir>@MONO@</dir>
   <dir>@SANSFLEX@</dir>
+  <dir>@ROBOTOFLEX@</dir>
   <dir>@SELAWIK@</dir>
   <dir>@EXO2@</dir>
   <dir>@ORBITRON@</dir>
