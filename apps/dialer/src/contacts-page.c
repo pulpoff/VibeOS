@@ -132,10 +132,12 @@ contacts_content_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
       self->name = text_layout (widget, NAME_STYLE, entry->name, MAX (width - x - NAME_END, 1));
       self->laid_out = width;
     }
-  avatar_snapshot (snapshot, widget, TARGET_START + PHOTO / 2.0, height / 2.0, PHOTO, entry->uid, entry->name,
-                   photo);
+  /* the picture at the start, the name after it: from the left, or in a right-to-left UI from the right */
+  avatar_snapshot (snapshot, widget, text_mirror (widget, width, TARGET_START, PHOTO) + PHOTO / 2.0, height / 2.0,
+                   PHOTO, entry->uid, entry->name, photo);
   /* the name is centred in the row */
-  text_draw (snapshot, self->name, NAME_STYLE, x, (height - text_box_height (self->name, NAME_STYLE)) / 2, &color);
+  text_draw_start (snapshot, widget, width, self->name, NAME_STYLE, x,
+                   (height - text_box_height (self->name, NAME_STYLE)) / 2, &color);
 }
 
 static void
@@ -191,19 +193,25 @@ contacts_row_size_allocate (GtkWidget *widget, int width, int height, int baseli
 {
   ContactsRow *self = CONTACTS_ROW (widget);
 
-  gtk_widget_allocate (self->target, MAX (width - HEADER_WIDTH - TARGET_END, 0), height, -1,
-                       gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (HEADER_WIDTH, 0)));
+  int target = MAX (width - HEADER_WIDTH - TARGET_END, 0);
+
+  /* after the letters' column: at the right of it, or in a right-to-left UI at its left */
+  gtk_widget_allocate (self->target, target, height, -1,
+                       gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (text_mirror (widget, width, HEADER_WIDTH,
+                                                                                         target), 0)));
 }
 
+/* a section's letter in its square at the start of @widget: the left, or in a right-to-left UI the right */
 static void
-draw_section (GtkSnapshot *snapshot, PangoLayout *layout, double top)
+draw_section (GtkSnapshot *snapshot, GtkWidget *widget, PangoLayout *layout, double top)
 {
   GdkRGBA color = text_rgb (COLOR_ACCENT_TEXT);
   PangoRectangle ink, logical;
+  double square = text_mirror (widget, gtk_widget_get_width (widget), 0, HEADER_WIDTH);
 
   /* centred in its square, by its line box */
   pango_layout_get_pixel_extents (layout, &ink, &logical);
-  text_draw (snapshot, layout, HEADER_STYLE, (HEADER_WIDTH - logical.width) / 2.0 - logical.x,
+  text_draw (snapshot, layout, HEADER_STYLE, square + (HEADER_WIDTH - logical.width) / 2.0 - logical.x,
              top + (ROW_HEIGHT - text_box_height (layout, HEADER_STYLE)) / 2, &color);
 }
 
@@ -213,7 +221,7 @@ contacts_row_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
   ContactsRow *self = CONTACTS_ROW (widget);
 
   if (self->first && !self->header_hidden)
-    draw_section (snapshot, self->header, 0);
+    draw_section (snapshot, widget, self->header, 0);
   gtk_widget_snapshot_child (widget, self->target, snapshot);
 }
 
@@ -401,7 +409,11 @@ draw_fast_scroller (ContactsPage *self, GtkSnapshot *snapshot)
 {
   double width = gtk_widget_get_width (GTK_WIDGET (self));
   double top = thumb_top (self);
-  graphene_rect_t thumb = GRAPHENE_RECT_INIT (width - THUMB_END - THUMB_WIDTH, top, THUMB_WIDTH, THUMB_HEIGHT);
+  gboolean rtl = text_rtl (GTK_WIDGET (self));
+  /* at the end: the right, or in a right-to-left UI the left, as Android's fast scroller */
+  graphene_rect_t thumb = GRAPHENE_RECT_INIT (text_mirror (GTK_WIDGET (self), width, width - THUMB_END - THUMB_WIDTH,
+                                                           THUMB_WIDTH),
+                                              top, THUMB_WIDTH, THUMB_HEIGHT);
   GskRoundedRect shape;
   GdkRGBA color = text_rgb (self->dragging ? THUMB_DRAGGED : THUMB_IDLE);
 
@@ -410,17 +422,19 @@ draw_fast_scroller (ContactsPage *self, GtkSnapshot *snapshot)
   gtk_snapshot_append_color (snapshot, &color, &thumb);
   gtk_snapshot_pop (snapshot);
 
-  /* the bubble: a teardrop pointing at the thumb, left of it, its foot level with the thumb's centre */
+  /* the bubble: a teardrop pointing at the thumb, before it (left of it, or right of it), its foot level with the
+   * thumb's centre */
   if (self->dragging && self->bubble)
     {
-      graphene_rect_t box = GRAPHENE_RECT_INIT (thumb.origin.x - BUBBLE, top + THUMB_HEIGHT / 2.0 - BUBBLE, BUBBLE,
-                                                BUBBLE);
+      graphene_rect_t box = GRAPHENE_RECT_INIT (rtl ? thumb.origin.x + THUMB_WIDTH : thumb.origin.x - BUBBLE,
+                                                top + THUMB_HEIGHT / 2.0 - BUBBLE, BUBBLE, BUBBLE);
       graphene_size_t round = GRAPHENE_SIZE_INIT (BUBBLE / 2.0, BUBBLE / 2.0), square = GRAPHENE_SIZE_INIT (0, 0);
       GdkRGBA fill = text_rgb (THUMB_DRAGGED), ink = text_rgb (BUBBLE_TEXT);
       PangoRectangle logical;
 
       box.origin.y = MAX (box.origin.y, 0);
-      gsk_rounded_rect_init (&shape, &box, &round, &round, &square, &round);
+      /* the square corner the one at the thumb */
+      gsk_rounded_rect_init (&shape, &box, &round, &round, rtl ? &round : &square, rtl ? &square : &round);
       gtk_snapshot_push_rounded_clip (snapshot, &shape);
       gtk_snapshot_append_color (snapshot, &fill, &box);
       gtk_snapshot_pop (snapshot);
@@ -457,7 +471,10 @@ drag_to (ContactsPage *self, double y)
 static void
 on_drag_begin (GtkGestureDrag *drag, double x, double y, ContactsPage *self)
 {
-  if (!scroller_shown (self) || x < gtk_widget_get_width (GTK_WIDGET (self)) - TOUCH_WIDTH)
+  /* the strip at the end the thumb is in */
+  if (!scroller_shown (self) || (text_rtl (GTK_WIDGET (self)) ? x > TOUCH_WIDTH
+                                                               : x < gtk_widget_get_width (GTK_WIDGET (self))
+                                                                     - TOUCH_WIDTH))
     {
       gtk_gesture_set_state (GTK_GESTURE (drag), GTK_EVENT_SEQUENCE_DENIED);
       return;
@@ -492,7 +509,7 @@ contacts_page_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
   gtk_widget_snapshot_child (widget, self->stack, snapshot);
   /* the pinned header, over the list at its top-left */
   if (self->anchored && gtk_stack_get_visible_child (GTK_STACK (self->stack)) == self->scroller)
-    draw_section (snapshot, self->anchored, 0);
+    draw_section (snapshot, widget, self->anchored, 0);
   if (scroller_shown (self))
     draw_fast_scroller (self, snapshot);
 }

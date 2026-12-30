@@ -70,17 +70,26 @@ column (DialerNavBar *self)
   return self->items->len ? gtk_widget_get_width (GTK_WIDGET (self)) / (double) self->items->len : 0;
 }
 
+/* the column item @i is in, from the left: in a right-to-left UI the first item is at the right (the other way
+ * round too: a column's item) */
+static int
+column_of (DialerNavBar *self, int i)
+{
+  return text_rtl (GTK_WIDGET (self)) ? (int) self->items->len - 1 - i : i;
+}
+
 /* ---- drawing -------------------------------------------------------------------------------------------------- */
 
 /* a tab's badge: a pill with a ring of the bar's colour round it, the count in the middle; at the top end of the
- * indicator, so its right edge is the pill's */
+ * indicator (centred at @cx), so its end is the pill's: its right, or in a right-to-left UI its left */
 static void
-snapshot_badge (DialerNavBar *self, Item *item, GtkSnapshot *snapshot, double pill_right)
+snapshot_badge (DialerNavBar *self, Item *item, GtkSnapshot *snapshot, double cx)
 {
   TextStyle style = LABEL_STYLE;
   double text_w = text_width (item->badge), text_h = text_box_height (item->badge, style);
   double w = MAX (BADGE_MIN, text_w + 2 * BADGE_PAD_X), h = MAX (BADGE_MIN, text_h + BADGE_PAD_BOTTOM);
-  graphene_rect_t outer = GRAPHENE_RECT_INIT (pill_right - w, BADGE_TOP, w, h), inner;
+  double x = text_rtl (GTK_WIDGET (self)) ? cx - PILL_WIDTH / 2.0 : cx + PILL_WIDTH / 2.0 - w;
+  graphene_rect_t outer = GRAPHENE_RECT_INIT (x, BADGE_TOP, w, h), inner;
   GskRoundedRect rounded;
   GdkRGBA ring = text_rgb (BACKGROUND), fill = text_rgb (BADGE_FILL), color = text_rgb (BADGE_TEXT);
 
@@ -110,7 +119,7 @@ dialer_nav_bar_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
     {
       Item *item = self->items->pdata[i];
       gboolean selected = (int) i == self->selected;
-      double cx = col * i + col / 2;
+      double cx = col * column_of (self, i) + col / 2;
       GdkRGBA icon = text_rgb (selected ? ICON_SELECTED : ICON_UNSELECTED);
       GdkRGBA label = text_rgb (selected ? COLOR_TEXT_PRIMARY : COLOR_TEXT_SECONDARY);
 
@@ -133,7 +142,7 @@ dialer_nav_bar_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
                          PILL_TOP + (PILL_HEIGHT - ICON) / 2.0, ICON, &icon);
       text_draw (snapshot, item->label, LABEL_STYLE, round (cx - text_width (item->label) / 2), LABEL_TOP, &label);
       if (item->count)
-        snapshot_badge (self, item, snapshot, cx + PILL_WIDTH / 2.0);
+        snapshot_badge (self, item, snapshot, cx);
     }
 }
 
@@ -203,7 +212,7 @@ item_at (DialerNavBar *self, double x)
   double col = column (self);
   int index = col > 0 ? (int) (x / col) : -1;
 
-  return index >= 0 && index < (int) self->items->len ? index : -1;
+  return index >= 0 && index < (int) self->items->len ? column_of (self, index) : -1;
 }
 
 /* a plain click listener: the items have no ripple of their own */

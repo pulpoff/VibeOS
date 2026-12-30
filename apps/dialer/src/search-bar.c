@@ -147,6 +147,15 @@ band_rect (DialerSearchBar *self, const graphene_rect_t *bar)
   return GRAPHENE_RECT_INIT (bar->origin.x - before, bar->origin.y, bar->size.width + before + after, BAR_HEIGHT);
 }
 
+/* the left of a part @w wide at @x of @bar, @x as from the bar's left in a left-to-right UI: @x, or in a right-to-left
+ * one the same distance from the bar's right (the magnifier, the back arrow and the field at the right, the mic, the
+ * ⋮ and the ✕ at the left) */
+static double
+in_bar (GtkWidget *widget, const graphene_rect_t *bar, double x, double w)
+{
+  return text_rtl (widget) ? 2 * bar->origin.x + bar->size.width - x - w : x;
+}
+
 static void
 dialer_search_bar_size_allocate (GtkWidget *widget, int width, int height, int baseline)
 {
@@ -162,23 +171,38 @@ dialer_search_bar_size_allocate (GtkWidget *widget, int width, int height, int b
 
   /* collapsed: centred in the bar; ⋮ at the end (or out of it, at the bar's end: menu_out), the mic before it */
   gtk_widget_allocate (self->menu, BUTTON, BUTTON, -1,
-                       gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (menu >= 0 ? menu : right - BUTTON,
+                       gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (menu >= 0 ? text_mirror (widget, width,
+                                                                                                     menu, BUTTON)
+                                                                                      : in_bar (widget, &bar,
+                                                                                                right - BUTTON,
+                                                                                                BUTTON),
                                                                             button_y)));
   gtk_widget_allocate (self->mic, BUTTON, BUTTON, -1,
-                       gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (right - in_row * BUTTON, button_y)));
+                       gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (in_bar (widget, &bar,
+                                                                                    right - in_row * BUTTON, BUTTON),
+                                                                            button_y)));
   /* the collapsed hint ends short of the mic, ellipsized at a large font size */
   pango_layout_set_width (self->hint, MAX (0, (int) ((right - in_row * BUTTON - x - TEXT_START) * PANGO_SCALE)));
   pango_layout_set_ellipsize (self->hint, PANGO_ELLIPSIZE_END);
   /* expanded: the same row, its views centred in it */
   gtk_widget_allocate (self->back, BUTTON, BUTTON, -1,
-                       gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (x + BACK_START, button_y)));
+                       gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (in_bar (widget, &bar, x + BACK_START,
+                                                                                    BUTTON), button_y)));
   gtk_widget_allocate (self->clear, BUTTON, BUTTON, -1,
-                       gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (right - CLEAR_END - BUTTON, button_y)));
+                       gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (in_bar (widget, &bar,
+                                                                                    right - CLEAR_END - BUTTON, BUTTON),
+                                                                            button_y)));
   gtk_widget_measure (self->field, GTK_ORIENTATION_VERTICAL, -1, NULL, &field_h, NULL, NULL);
   field_h = MAX (field_h, BUTTON);
-  gtk_widget_allocate (self->field, MAX (0, (int) (field_end - x - FIELD_START)), field_h, -1,
-                       gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (x + FIELD_START,
-                                                                            bar.origin.y + (BAR_HEIGHT - field_h) / 2)));
+  {
+    int field_w = MAX (0, (int) (field_end - x - FIELD_START));
+
+    gtk_widget_allocate (self->field, field_w, field_h, -1,
+                         gsk_transform_translate (NULL, &GRAPHENE_POINT_INIT (in_bar (widget, &bar, x + FIELD_START,
+                                                                                      field_w),
+                                                                              bar.origin.y + (BAR_HEIGHT - field_h)
+                                                                                / 2)));
+  }
 }
 
 static void
@@ -228,10 +252,12 @@ dialer_search_bar_snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
       double cy = bar.origin.y + bar.size.height / 2;
 
       gtk_snapshot_push_opacity (snapshot, 1 - self->progress);
-      vibeos_snapshot_icon (snapshot, widget, "dialer-search-symbolic", bar.origin.x + START + (BUTTON - ICON) / 2.0,
-                         cy - ICON / 2.0, ICON, &icon);
-      text_draw (snapshot, self->hint, HINT_STYLE, bar.origin.x + TEXT_START,
-                 cy - text_box_height (self->hint, HINT_STYLE) / 2, &hint);
+      vibeos_snapshot_icon (snapshot, widget, "dialer-search-symbolic",
+                            in_bar (widget, &bar, bar.origin.x + START + (BUTTON - ICON) / 2.0, ICON),
+                            cy - ICON / 2.0, ICON, &icon);
+      /* the bar as the area the hint starts in: from its left, or its right */
+      text_draw_start (snapshot, widget, 2 * bar.origin.x + bar.size.width, self->hint, HINT_STYLE,
+                       bar.origin.x + TEXT_START, cy - text_box_height (self->hint, HINT_STYLE) / 2, &hint);
       gtk_widget_snapshot_child (widget, self->mic, snapshot);
       gtk_widget_snapshot_child (widget, self->menu, snapshot);
       gtk_snapshot_pop (snapshot);
