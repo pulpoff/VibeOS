@@ -21,6 +21,8 @@
 
 #define PIECE           (64 * 1024)
 #define TIMEOUT_S       30              /* a server that says nothing for this long has failed */
+#define TRIES           8               /* a connection that broke is made again, so often with nothing come of it, */
+#define TRY_AGAIN_S     2               /* after this long, and twice as long each time */
 #define PROGRESS_US     (100 * 1000)    /* "progress" at most this often */
 #define ENTRIES_MAX     10000           /* in an archive */
 #define UNPACKED_TIMES  4               /* an archive's contents at most this many times its size */
@@ -661,6 +663,7 @@ struct _DictateDownload {
   GOutputStream *out;
   GChecksum *sum;
   guint64 file_received;
+  guint tries, again;           /* the connection made again: how often since something came, and the wait (a source) */
   GBytes *piece;                /* being written */
 };
 
@@ -687,6 +690,7 @@ pack_dir (const char *dir, guint i)
 static void
 drop_file (DictateDownload *self)
 {
+  g_clear_handle_id (&self->again, g_source_remove);
   g_clear_object (&self->message);
   g_clear_object (&self->in);
   /* a file's stream closes as it goes: the .part file is removed with the directory */
@@ -1049,6 +1053,33 @@ install (DictateDownload *self)
 
 static void next_file (DictateDownload *self);
 static void read_piece (DictateDownload *self);
+static void send_message (DictateDownload *self);
+
+static gboolean
+on_again (gpointer data)
+{
+  DictateDownload *self = data;
+
+  self->again = 0;
+  g_debug ("download: goes on at %" G_GUINT64_FORMAT, self->file_received);
+  send_message (self);
+  return G_SOURCE_REMOVE;
+}
+
+/* The connection broke in the middle of a file (a phone changes from one Wi-Fi to another, or walks out of it): what
+ * came is kept, and the rest asked for after a moment. FALSE where that does not help: nothing of it had come, it was
+ * tried often enough, or it was cancelled */
+static gboolean
+go_on (DictateDownload *self)
+{
+  if (self->state != DICTATE_DOWNLOAD_FETCHING || !self->file_received || self->tries >= TRIES)
+    return FALSE;
+  g_clear_object (&self->message);
+  g_clear_object (&self->in);
+  g_debug ("download: the connection broke (%u)", self->tries);
+  self->again = g_timeout_add_seconds (MIN (TRY_AGAIN_S << self->tries++, 60), on_again, self);
+  return TRUE;
+}
 
 static const DictateFile *
 current_file (DictateDownload *self)
@@ -1135,6 +1166,13 @@ on_read (GObject *source, GAsyncResult *result, gpointer data)
   gsize length;
   const guchar *bytes;
 
+  /* (an end before the file's is a connection that broke, too) */
+  if (((error && !g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
+       || (piece && !g_bytes_get_size (piece) && self->file_received < current_file (self)->size)) && go_on (self))
+    {
+      g_object_unref (self);
+      return;
+    }
   if (stopped (self, error))
     {
       g_object_unref (self);
@@ -1158,6 +1196,7 @@ on_read (GObject *source, GAsyncResult *result, gpointer data)
   g_checksum_update (self->sum, bytes, length);
   self->file_received += length;
   self->received += length;
+  self->tries = 0;
   emit_progress (self, FALSE);
   self->piece = g_steal_pointer (&piece);
   g_output_stream_write_all_async (self->out, bytes, length, G_PRIORITY_DEFAULT, self->cancellable, on_written,
@@ -1197,8 +1236,13 @@ on_sent (GObject *source, GAsyncResult *result, gpointer data)
   const DictateFile *file;
   guint status;
   GUri *uri;
-  goffset length;
+  goffset length, start = 0, end, all;
 
+  if (error && !g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED) && go_on (self))
+    {
+      g_object_unref (self);
+      return;
+    }
   if (stopped (self, error))
     {
       g_clear_object (&in);
@@ -1210,7 +1254,13 @@ on_sent (GObject *source, GAsyncResult *result, gpointer data)
   status = soup_message_get_status (self->message);
   uri = soup_message_get_uri (self->message);
   length = soup_message_headers_get_content_length (soup_message_get_response_headers (self->message));
-  if (status != SOUP_STATUS_OK)
+  /* the rest of a file: from where it broke off, or not at all */
+  if (self->file_received && status == SOUP_STATUS_PARTIAL_CONTENT
+      && soup_message_headers_get_content_range (soup_message_get_response_headers (self->message), &start, &end, &all)
+      && (guint64) start == self->file_received && (guint64) all == file->size
+      && g_strcmp0 (g_uri_get_scheme (uri), "https") == 0)
+    read_piece (self);
+  else if (status != SOUP_STATUS_OK || self->file_received)
     /* TRANSLATORS: %s is a file's name, %u and the last %s the server's answer (404, Not Found) */
     fail (self, g_strdup_printf (_("The server did not give %s: %u %s"), file->name, status,
                                  soup_message_get_reason_phrase (self->message)));
@@ -1232,11 +1282,32 @@ on_sent (GObject *source, GAsyncResult *result, gpointer data)
   g_object_unref (self);
 }
 
+/* the file coming asked for, or what is left of it */
+static void
+send_message (DictateDownload *self)
+{
+  g_autofree char *url = file_url (pack_at (self, self->pack), current_file (self));
+  SoupMessageHeaders *headers;
+
+  self->message = soup_message_new (SOUP_METHOD_GET, url);
+  if (!self->message)
+    {
+      fail (self, g_strdup_printf (_("The download failed: %s"), url));
+      return;
+    }
+  headers = soup_message_get_request_headers (self->message);
+  /* the bytes as the server has them, not unpacked on the way: their size and sum are pinned */
+  soup_message_headers_replace (headers, "Accept-Encoding", "identity");
+  if (self->file_received)
+    soup_message_headers_set_range (headers, self->file_received, -1);
+  soup_session_send_async (self->session, self->message, G_PRIORITY_DEFAULT, self->cancellable, on_sent,
+                           g_object_ref (self));
+}
+
 static void
 next_file (DictateDownload *self)
 {
-  const DictatePack *pack;
-  g_autofree char *url = NULL, *dir = NULL;
+  g_autofree char *dir = NULL;
 
   if (self->state != DICTATE_DOWNLOAD_FETCHING)
     return;
@@ -1247,7 +1318,6 @@ next_file (DictateDownload *self)
       install (self);
       return;
     }
-  pack = pack_at (self, self->pack);
   dir = pack_dir (self->dir, self->pack);
   if (g_mkdir_with_parents (dir, 0700) != 0)
     {
@@ -1255,20 +1325,11 @@ next_file (DictateDownload *self)
       fail (self, g_strdup_printf (_("The download failed: %s"), g_strerror (saved)));
       return;
     }
-  url = file_url (pack, current_file (self));
-  self->message = soup_message_new (SOUP_METHOD_GET, url);
-  if (!self->message)
-    {
-      fail (self, g_strdup_printf (_("The download failed: %s"), url));
-      return;
-    }
-  /* the bytes as the server has them, not unpacked on the way: their size and sum are pinned */
-  soup_message_headers_replace (soup_message_get_request_headers (self->message), "Accept-Encoding", "identity");
   self->sum = g_checksum_new (G_CHECKSUM_SHA256);
   self->file_received = 0;
+  self->tries = 0;
   emit_progress (self, TRUE);
-  soup_session_send_async (self->session, self->message, G_PRIORITY_DEFAULT, self->cancellable, on_sent,
-                           g_object_ref (self));
+  send_message (self);
 }
 
 /* --- the object */
@@ -1339,6 +1400,12 @@ dictate_download_cancel (DictateDownload *self)
   if (self->state != DICTATE_DOWNLOAD_FETCHING)
     return;
   self->state = DICTATE_DOWNLOAD_CANCELLED;
+  /* waiting to make a broken connection again: nothing is going on */
+  if (self->again)
+    {
+      finish (self);
+      return;
+    }
   /* the operation going on ends with its "cancelled", and the download finishes then (stopped ()) */
   g_cancellable_cancel (self->cancellable);
 }

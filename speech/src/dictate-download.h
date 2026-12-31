@@ -10,6 +10,8 @@
  * here, with its size and SHA-256.
  * Only data comes this way: a recogniser's library (dictate-recogniser.h) is code, and comes from its package.
  *
+ * A connection that breaks in the middle of a file is made again, and the rest of it asked for.
+ *
  * A download has a directory of its own in vibeos-dictate/.downloads under the user's data directory. Each file comes
  * into NAME.part, its sum taken as it comes, and is renamed NAME once its size and sum are right; a zip is then
  * unpacked there, only its directories and plain files, each inside its one top directory. Only once every file is
