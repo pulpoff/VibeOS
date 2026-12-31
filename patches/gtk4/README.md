@@ -7,8 +7,11 @@ grid, and the answer is 1 for all of its pixels. On an Adreno 618 this took 60 %
 | Patch | What it does |
 | --- | --- |
 | `0001-gsk-gpu-decide-once-per-rect-whether-its-edges-need-antialiasing.patch` | the vertex program decides it for the whole rectangle, where positions are device pixels and its edges on the grid; the pixel program compares one number. Turned and tilted drawing keeps its smooth edges |
+| `0002-frame-clock-paint-what-comes-after-an-empty-cycle-in-the-same-refresh.patch` | the frame clock paints a picture that comes after a cycle with nothing to paint at once, not a refresh later |
 
 It belongs in GTK itself: nothing in it is VibeOS's or a phone's. It has not been offered there yet.
+
+0002 needs GTK built: the part below is about 0001 only.
 
 ## Without building GTK
 
@@ -39,3 +42,19 @@ The last row has not changed: there the time goes into the hundreds of small thi
 degrees, mirrored, tilted and in perspective, at five scales and three offsets from the pixel grid. `test/compare.py`
 compares two runs: with the patch no value of any pixel is off by more than 2 of 255 (the old arithmetic often gave
 0.9999 for 1). OpenGL uses the same source; it has not been measured with the patch.
+
+## What 0002 does for the Browser
+
+The Browser's page under a slow finger on a POCO X3 NFC (120 Hz), 2026-12-31, each picture followed from the finger's
+report to the panel; six starts of the Browser with each GTK in mixed order, three times two drags each. The desktop
+draws the Browser the old way here (`MUTTER_TOUCH_ONE_REFRESH_NOT`, patches/mutter):
+
+| | GTK 4.24.1 | with 0002 |
+| --- | --- | --- |
+| finger to panel, median of the 18 | 25.1 ms | 17.6 ms |
+| lowest and highest | 16.7 to 27.3 ms | 16.7 to 20.4 ms |
+| refreshes with nothing new, of about 348 | 39 (3 to 97) | 52 (8 to 97) |
+| pictures a second in a fling | 117 to 120 | 116 to 119 |
+
+With the desktop's one refresh it does not help: page, window and desktop take 9.9 ms one after the other, a refresh has
+8.3, and every second picture is late with both.
