@@ -23,7 +23,10 @@ finger under it, each only where the device asks for it.
 | `0012-touch-app-and-compositor-share-one-refresh-while-a-finger-is-down.patch` | frame clock, Wayland: with `MUTTER_TOUCH_ONE_REFRESH=1`, while a finger is down, an app's frame is drawn and shown within one refresh instead of three |
 | `0013-seat-impl-show-a-finger-where-it-will-be-when-the-frame-is-on-the-panel.patch` | seat (native): with `MUTTER_TOUCH_PREDICT=1` a finger is shown where it will be when the frame drawn for it is on the panel. Needs 0012 |
 
-`series` lists them in order. The build scripts take `0*.patch` from this folder in name order.
+`series` lists them in order. The build scripts take `0*.patch` from this folder in name order, but for
+`mobile-only`: 0012 and 0013 are for mutter-mobile alone (they change `src/wayland/meta-wayland.c` where it differs from
+Debian's 51.0-3), so `image/build-mutter.sh` leaves them out of Debian's mutter and `image/test/mutter-close-test.sh`
+applies them to mutter-mobile only.
 
 0006 to 0013 are in neither build below yet. The next `/opt/gnome-mobile` takes them as they are (0006 and
 0008 apply 159 lines further down; 0007's file is the same in both mutters). A Debian mutter build with them needs a version after

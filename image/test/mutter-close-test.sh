@@ -1,5 +1,6 @@
 #!/bin/sh
-# mutter-close-test.sh: patches/mutter applies to mutter-mobile 51.1.mobile.22 and to Debian's mutter 51.0-3, and
+# mutter-close-test.sh: patches/mutter applies to mutter-mobile 51.1.mobile.22 and, but for the patches mobile-only
+# names (mutter-mobile's alone), to Debian's mutter 51.0-3, and
 # with 0009 the size-changed handler 0005 adds does nothing once the window actor is destroyed. Without 0009 it asked
 # the window for its display while the window actor was torn down, after meta_window_actor_dispose() had dropped the
 # window, and GNOME Shell crashed when an app closed its window. The checks first run with 0001-0008 and must fail
@@ -44,6 +45,10 @@ awk '/^Checksums-Sha256:/ { s = 1; next } /^[^ ]/ { s = 0 } s { print $1 "  " C 
 grep -q -x -F "$FIX" "$P/series" || { echo "FAIL: series has no $FIX"; exit 1; }
 BEFORE=$(awk -v f="$FIX" '$0 == f { exit } { print }' "$P/series")
 AFTER=$(awk -v f="$FIX" 's { print } $0 == f { s = 1 }' "$P/series")
+# mutter-mobile's alone (patches/mutter/mobile-only): every name there a patch of series, and after 0009
+MOBONLY=$(grep -v '^#' "$P/mobile-only" 2> /dev/null || true)
+for m in $MOBONLY; do printf '%s\n' "$AFTER" | grep -qxF "$m" || { echo "FAIL: mobile-only names $m, not a patch after 0009 in series"; FAILS=$((FAILS + 1)); }; done
+AFTER_DEBIAN=$(printf '%s\n' "$AFTER" | grep -vxF "$(printf '%s\n' $MOBONLY)" || true)
 
 # unpack NAME DIR: mutter-mobile or Debian's 51.0-3 with Debian's own patches, into DIR
 unpack() {
@@ -105,9 +110,10 @@ for src in mobile debian; do
 	apply "$S" "$FIX" || { FAILS=$((FAILS + 1)); continue; }
 	echo "  ok: 0009 applies on top"
 	check "with 0009 the handler returns before that once the window actor is destroyed" guarded
-	[ -n "$AFTER" ] || continue
-	apply "$S" $AFTER || { FAILS=$((FAILS + 1)); continue; }
-	echo "  ok: the patches after 0009 apply on top"
+	after=$AFTER; [ $src = mobile ] || after=$AFTER_DEBIAN
+	[ -n "$after" ] || continue
+	apply "$S" $after || { FAILS=$((FAILS + 1)); continue; }
+	[ $src = mobile ] && echo "  ok: the patches after 0009 apply on top" || echo "  ok: the patches after 0009 apply on top, but mobile-only's ($(printf '%s\n' $MOBONLY | cut -c1-4 | tr '\n' ' '| sed 's/ $//'))"
 	check "with them it still does" guarded
 done
 [ $FAILS = 0 ] && echo "all ok" || { echo "$FAILS failed"; exit 1; }

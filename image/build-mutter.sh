@@ -1,6 +1,7 @@
 #!/bin/sh
 # build-mutter.sh OUTDIR: mutter 51.0-3+gp1, the MUTTER of build-system.sh: Debian's mutter 51.0-3, unchanged but
-# for this repository's patches/mutter (0001-0013, as debian/patches/vibeos/) and the two symbols patch 0004
+# for this repository's patches/mutter (0001-0011, as debian/patches/vibeos/: every patch but those patches/mutter/
+# mobile-only names, which are for mutter-mobile alone) and the two symbols patch 0004
 # exports (in debian/libmutter-51-0.symbols), built for arm64 in the build chroot (build-chroot.sh; qemu-user on a
 # PC). The .debs, .buildinfo and .changes go to OUTDIR (new). libmutter-51-0 has /usr/share/vibeos/mutter-patches, the
 # list of the patches applied (mutter-patches-marker.sh): the shell turns Android apps' orientation tags on only with a
@@ -22,9 +23,10 @@ JOBS=${JOBS:-8}
 DV=${MUTTER_DEBIAN_VERSION:-51.0-3}
 V=$DV+gp1
 CDATE=${MUTTER_CHANGELOG_DATE:-Wed, 11 Nov 2026 06:56:22 +0100}
-PD=$T/../patches/mutter
+PA=$T/../patches/mutter
 [ ! -e "$OUTD" ] || { echo "$OUTD exists" >&2; exit 1; }
-ls "$PD"/0*.patch > /dev/null || { echo "no patches in $PD" >&2; exit 1; }
+ls "$PA"/0*.patch > /dev/null || { echo "no patches in $PA" >&2; exit 1; }
+[ -s "$PA/mobile-only" ] || { echo "no $PA/mobile-only" >&2; exit 1; }
 [ -d "$CHROOT" ] || "$T/build-chroot.sh" "$CHROOT"
 [ -f "$CHROOT/build-chroot-stamp" ] || { echo "$CHROOT: not a build-chroot.sh chroot" >&2; exit 1; }
 # every mount below is this build's own (a private mount namespace): two builds can share the chroot, and nothing
@@ -35,6 +37,10 @@ STAMP=$(date +%Y%m%d-%H%M%S)
 W=$O/work/mutter-$STAMP; L=$O/logs/mutter-$STAMP
 mkdir -p "$W" "$L" "$CHROOT/build"
 log() { echo "build-mutter: $*" | tee -a "$L/build.txt"; }
+# the patches for Debian's mutter: patches/mutter's, but those mobile-only names (mutter-mobile's alone)
+PD=$W/patches-mutter; mkdir "$PD"
+for p in "$PA"/0*.patch; do grep -v '^#' "$PA/mobile-only" | grep -qxF "${p##*/}" || cp "$p" "$PD/"; done
+log "patches for Debian's mutter: $(ls "$PD" | grep -c '^0.*\.patch$'); left out (mobile-only): $(grep -v '^#' "$PA/mobile-only" | cut -c1-4 | tr '\n' ' ')"
 mount --bind "$W" "$CHROOT/build"
 mount -t proc proc "$CHROOT/proc"; mount -t sysfs sys "$CHROOT/sys"
 mount --bind /dev "$CHROOT/dev"; mount --bind /dev/pts "$CHROOT/dev/pts"
@@ -59,7 +65,7 @@ for p in "$PD"/0*.patch; do
 done
 MAINT=$(dpkg-parsechangelog -l "$T/../debian/changelog" -S Maintainer)
 { printf 'mutter (%s) unstable; urgency=medium\n\n' "$V"
-  printf '  * VibeOS: patches 0001-0013 (keep outputs on, phone logical size,\n    orientation inhibit export, blur buffers, resize resync, a maximized\n    window leaving fullscreen fits the work area, no crash on a tag for a\n    toplevel without a window, no raise of a window not shown yet as it\n    goes fullscreen, no crash when a window closes,\n    a redraw'\''s bounding box on Adreno, an 8 bpc screen buffer on request)\n'
+  printf '  * VibeOS: patches 0001-0011 (keep outputs on, phone logical size,\n    orientation inhibit export, blur buffers, resize resync, a maximized\n    window leaving fullscreen fits the work area, no crash on a tag for a\n    toplevel without a window, no raise of a window not shown yet as it\n    goes fullscreen, no crash when a window closes,\n    a redraw'\''s bounding box on Adreno, an 8 bpc screen buffer on request)\n'
   printf '  * VibeOS: the list of them in libmutter-51-0, /usr/share/vibeos/mutter-patches\n\n'
   printf ' -- %s  %s\n\n' "$MAINT" "$CDATE"
   cat "$S/debian/changelog"; } > "$S/debian/changelog.new"
