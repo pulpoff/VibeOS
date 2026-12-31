@@ -1,7 +1,7 @@
 /* vibeos-ripple: the touch ripple, a soft-edged disc that grows from the finger, for any widget to draw.
  *
  * A widget keeps a VibeosRipple, calls vibeos_ripple_press () where the finger lands and vibeos_ripple_release () when it
- * lifts or the touch is taken away, and draws it from its snapshot with vibeos_ripple_snapshot (), clipped to its own
+ * lifts, vibeos_ripple_lose () when the touch is taken away, and draws it from its snapshot with vibeos_ripple_snapshot (), clipped to its own
  * shape. VibeosPressable does all of this for a widget that is just "a thing you tap".
  *
  * The motion:
@@ -12,7 +12,7 @@
  *   centre       slides from the touch point to the middle of the bounds by p = 0.5
  *   radius       2.3 x half the bounds' diagonal x p, with a soft edge: solid out to half the radius, gone at 1.5x
  *
- * so a quick tap still plays the full 825 ms. Several waves can be on screen at once: each press starts a new one. */
+ * so a quick tap still plays the full 825 ms. A press that a scroll takes away fades within 60 ms. Several waves can be on screen at once: each press starts a new one. */
 #pragma once
 
 #include <gtk/gtk.h>
@@ -24,7 +24,7 @@ G_BEGIN_DECLS
 typedef struct {
   double  x, y;                 /* the touch point, in the bounds' coordinates */
   gint64  pressed_us;           /* 0: a free slot */
-  gint64  released_us;          /* 0 while the finger is down */
+  gint64  released_us;          /* 0 while the finger is down; when a scroll took the touch, less 0 */
 } VibeosRippleWave;
 
 typedef struct {
@@ -38,6 +38,9 @@ void     vibeos_ripple_init     (VibeosRipple *ripple, GtkWidget *widget);
 void     vibeos_ripple_clear    (VibeosRipple *ripple);
 void     vibeos_ripple_press    (VibeosRipple *ripple, double x, double y);
 void     vibeos_ripple_release  (VibeosRipple *ripple);
+/* the touch is a scroll's now: every wave is gone within 60 ms, instead of playing to its end in each of the scroll's
+ * frames */
+void     vibeos_ripple_lose     (VibeosRipple *ripple);
 gboolean vibeos_ripple_is_active (VibeosRipple *ripple);
 
 /* Draws the waves over `bounds` (their centre is where a wave ends up, their half diagonal its size), in `color`

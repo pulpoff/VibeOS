@@ -316,7 +316,7 @@ on_list_released (GtkGestureClick *gesture, int n, double x, double y, CalAgenda
 static void
 on_list_cancel (GtkGesture *gesture, GdkEventSequence *sequence, CalAgendaList *self)
 {
-  vibeos_ripple_release (&self->ripple);
+  vibeos_ripple_lose (&self->ripple);
 }
 
 static void
