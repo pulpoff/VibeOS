@@ -71,6 +71,13 @@ from 3800 px/s to nothing within one report, which a script can do and a hand ca
 80 ms later. At two turns a second it stays within some 14 px, with single frames at 35 as it sets off again. Closing the app drawer and going home lose up to about 5 frames a second of 117.
 One drag of 13 with this design (none of the four with the patches as they are here) stayed at two refreshes, 20 ms.
 
+The Browser is left out (`MUTTER_TOUCH_ONE_REFRESH_NOT`). Its page is drawn by another process, some 4 ms after its
+window's frame began, and a window that had nothing to show is not drawn again for a whole refresh: of about 347
+refreshes of a slow drag 119 to 171 showed nothing new, with it left out 25 to 77. Followed picture by picture, a page is
+on the panel 23 to 27 ms after the finger's report then, as before these patches (25 to 35). Any other app whose picture
+is made by a second process should be looked at the same way before it is trusted here; Android's Settings in Waydroid
+kept 311 to 342 of about 350.
+
 ## What 0010 and 0011 save
 
 A POCO X3 NFC (Adreno 618, 1080x2400 at 120 Hz), its own session, GNOME Shell's GPU time a frame, times the clock it
