@@ -1,8 +1,10 @@
 /* dictate-models-page: see dictate-models-page.h. The rows are made again on each refresh, from the catalogue as the
  * phone has it then: what a download, a removal or a package installed elsewhere changed shows when the page comes
- * back into view. */
+ * back into view. A model for the phone's own chip comes while the page, and the rest of Vibe, can be used: its row
+ * says how far it is. */
 #include "dictate-models-page.h"
 #include "dictate-catalogue.h"
+#include "dictate-chip-dialog.h"
 #include "dictate-download-dialog.h"
 #include "dictate-models.h"
 #include "dictate-settings-rows.h"
@@ -22,6 +24,11 @@ typedef struct {
   char *focus_id;
   guint focus_index;
   const char *focus_said;
+  /* the models of the phone's own chip for this language: one that hears, one that speaks */
+  DictateChip *chip;
+  gulong chip_changed, chip_failed;
+  DictateChipState chip_states[2];
+  GtkWidget *chip_rows[2];      /* while it is not there yet */
 } Page;
 
 /* what a row is: its option's kind and id, on the row and on its button */
@@ -79,6 +86,9 @@ summary_of (const DictateOption *option)
       /* TRANSLATORS: a speech model in Vibe's settings that comes as a package of the system's: a tap installs it;
        * %s is about its size, 200 MB */
       state = size ? g_strdup_printf (_("Package, about %s"), size) : g_strdup (_("Install"));
+      break;
+    case DICTATE_OPTION_CHIP:
+      state = dictate_chip_describe (dictate_chip_get_default (), option->id);
       break;
     }
   /* (one no table has is named by its id, which says it) */
@@ -155,6 +165,86 @@ get (Page *p, DictateOptionKind kind, const char *id)
   dictate_download_ensure_option (p->window, p->language, kind, id, on_ready, r, ready_free);
 }
 
+/* ---------------- the phone's own chip ---------------- */
+
+static const char *
+chip_id (Page *p, guint kind)
+{
+  return dictate_npu_chip_id (p->language, kind == DICTATE_OPTION_VOICE);
+}
+
+static void
+on_chip_response (VibeosDialog *dialog, int response, gpointer data)
+{
+  GtkWidget *page = g_object_get_data (G_OBJECT (dialog), "dictate-page");
+  Page *p = page ? g_object_get_data (G_OBJECT (page), "dictate-models") : NULL;
+
+  /* it is what this language uses as soon as it is there: a choice of what is not on the phone yet is the automatic
+   * one until then */
+  if (response == VIBEOS_RESPONSE_OK && p)
+    dictate_catalogue_choose (p->hooks.settings, p->language, tag_kind (dialog), dictate_chip_dialog_id (dialog));
+  dictate_chip_dialog_answer (dialog, response, NULL);
+}
+
+static void
+chip_tapped (Page *p, const DictateOption *option)
+{
+  VibeosDialog *dialog;
+
+  if (dictate_chip_get_state (p->chip, option->id) == DICTATE_CHIP_FAILED)
+    {
+      dictate_chip_retry (p->chip);
+      return;
+    }
+  dialog = dictate_chip_dialog_new (option->id);
+  tag (GTK_WIDGET (dialog), option->kind, option->id);
+  /* (the page may have gone by the answer) */
+  g_object_set_data_full (G_OBJECT (dialog), "dictate-page", g_object_ref (p->page), g_object_unref);
+  g_signal_connect (dialog, "response", G_CALLBACK (on_chip_response), NULL);
+  vibeos_dialog_present (dialog, p->window);
+}
+
+/* the numbers of a download go up in their row; another state makes the rows anew */
+static void
+on_chip_changed (DictateChip *chip, Page *p)
+{
+  gboolean same = TRUE;
+
+  for (guint i = 0; i < 2; i++)
+    {
+      const char *id = chip_id (p, i);
+      DictateChipState state = id ? dictate_chip_get_state (chip, id) : DICTATE_CHIP_UNKNOWN;
+
+      same = same && state == p->chip_states[i];
+      /* there, for what it was fetched for: said, and the focus on it, as after a tap */
+      if (state == DICTATE_CHIP_READY && p->chip_states[i] == DICTATE_CHIP_PREPARING)
+        focus_next (p, i, id, 0, _("Chosen"));
+      p->chip_states[i] = state;
+    }
+  if (!same)
+    schedule_refresh (p);
+  for (guint i = 0; same && i < 2; i++)
+    if (p->chip_rows[i])
+      {
+        g_autoptr (DictateOption) option = dictate_catalogue_find (p->language, i, chip_id (p, i));
+        g_autofree char *summary = option ? summary_of (option) : NULL;
+
+        if (summary)
+          vibeos_list_row_set_summary (VIBEOS_LIST_ROW (p->chip_rows[i]), summary);
+      }
+}
+
+static void
+on_chip_failed (DictateChip *chip, const char *id, const char *why, Page *p)
+{
+  g_autofree char *title = NULL;
+
+  if (g_strcmp0 (id, chip_id (p, 0)) != 0 && g_strcmp0 (id, chip_id (p, 1)) != 0)
+    return;
+  title = g_strdup_printf (C_("model or voice", "%s was not downloaded"), dictate_chip_pack (id)->title);
+  dictate_settings_failed (p->window, title, why);
+}
+
 static void
 on_row (VibeosListRow *row, Page *p)
 {
@@ -169,6 +259,8 @@ on_row (VibeosListRow *row, Page *p)
       focus_next (p, option->kind, option->id, 0, _("Chosen"));
       schedule_refresh (p);
     }
+  else if (option->state == DICTATE_OPTION_CHIP)
+    chip_tapped (p, option);
   else
     get (p, option->kind, option->id);
 }
@@ -204,6 +296,8 @@ on_remove_response (VibeosDialog *dialog, int response, gpointer data)
       chosen = dictate_catalogue_chosen (p->hooks.settings, p->language, option->kind);
       if (g_strcmp0 (chosen, option->id) == 0)
         dictate_catalogue_choose (p->hooks.settings, p->language, option->kind, NULL);
+      /* (one of the chip's can be fetched again: the service says so) */
+      dictate_chip_refresh (p->chip);
       if (p->hooks.removed)
         p->hooks.removed (p->language, p->hooks.data);
       /* the focus stays where the row was, and a reader hears it went (normal-r1 P2-19) */
@@ -377,6 +471,8 @@ add_group (Page *p, DictateOptionKind kind, const char *header, const char *none
 
       vibeos_card_list_append (VIBEOS_CARD_LIST (p->cards), row);
       g_ptr_array_add (rows, row);
+      if (option->state == DICTATE_OPTION_CHIP)
+        p->chip_rows[kind] = row;
       if (p->focus_id && option->kind == p->focus_kind && !g_strcmp0 (option->id, p->focus_id))
         focus = row;
     }
@@ -407,6 +503,7 @@ static void
 refresh (Page *p)
 {
   vibeos_card_list_remove_all (VIBEOS_CARD_LIST (p->cards));
+  memset (p->chip_rows, 0, sizeof p->chip_rows);
   /* TRANSLATORS: a group's header in Settings › Language › a language's models: the models that hear it */
   add_group (p, DICTATE_OPTION_RECOGNISER, _("Speech recognition"),
              /* TRANSLATORS: the only row under "Speech recognition" where no model can hear the language */
@@ -467,6 +564,8 @@ page_free (gpointer data)
   Page *p = data;
 
   g_clear_handle_id (&p->refreshing, g_source_remove);
+  g_clear_signal_handler (&p->chip_changed, p->chip);
+  g_clear_signal_handler (&p->chip_failed, p->chip);
   g_signal_handlers_disconnect_by_data (p->hooks.settings, p);
   g_clear_object (&p->hooks.settings);
   g_clear_object (&p->hooks.talk);
@@ -491,6 +590,10 @@ dictate_models_page_new (GtkWidget *window, const DictateSettingsHooks *hooks, c
   g_object_set_data_full (G_OBJECT (p->page), "dictate-models", p, page_free);
   g_signal_connect (p->hooks.settings, "changed", G_CALLBACK (on_choice_changed), p);
   g_signal_connect (p->page, "map", G_CALLBACK (on_map), p);
+  p->chip = dictate_chip_get_default ();
+  p->chip_changed = g_signal_connect (p->chip, "changed", G_CALLBACK (on_chip_changed), p);
+  p->chip_failed = g_signal_connect (p->chip, "failed", G_CALLBACK (on_chip_failed), p);
   refresh (p);
+  dictate_chip_refresh (p->chip);
   return p->page;
 }

@@ -191,6 +191,23 @@ scan (const char *only)
           g_ptr_array_add (found, f);
         }
     }
+  /* the phone's own chip: one model, for every language it knows */
+  for (guint i = 0; i < G_N_ELEMENTS (LANGUAGES); i++)
+    {
+      char *dir = only && !g_str_equal (LANGUAGES[i].code, only) ? NULL : dictate_npu_chip (LANGUAGES[i].code, FALSE);
+      Found *f;
+
+      if (!dir)
+        continue;
+      f = g_new0 (Found, 1);
+      f->model.kind = DICTATE_GIGAAM;
+      f->model.language = g_strdup (LANGUAGES[i].code);
+      f->model.dir = dir;
+      f->name = g_path_get_basename (dir);
+      f->rank = NPU_RANK;
+      f->order = found->len;
+      g_ptr_array_add (found, f);
+    }
   g_ptr_array_sort (found, compare_found);
   return found;
 }

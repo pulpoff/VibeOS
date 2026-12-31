@@ -47,6 +47,18 @@ about a photo is answered in 4 to 7 seconds.
 Both are under the LFM Open License 1.0: free, for companies with yearly revenue below 10 million US dollars. To take
 one off the phone again, tap it and then **Remove**.
 
+## Hearing and speaking on the same chip
+
+The chip can hear and speak for Vibe too, whoever writes the answers. Open **Settings**, **Language**, a language, and tap **Neural processor**:
+
+<img src="screenshots/vibe-speech-chip.png" width="240" alt="A language's models in Vibe's settings: speech recognition and voice, Neural processor chosen for both">
+
+- **Speech recognition**: 461 MB to download, 114 MB on the phone afterwards. One model for German, English, Spanish, French, Italian, Russian and
+  Ukrainian, with capitals and punctuation; once it is there it serves all of them, unless you choose another.
+- **Voice**: Russian (34 MB) and English (21 MB), a man's or a woman's.
+
+Both take less than half a minute to get ready. What you say stays on the phone, and its processor is free for the rest.
+
 ## Ask about a photo
 
 <img src="screenshots/vibe-photo.png" width="240" alt="A photo of planets with the question What is in this picture, and Vibe's answer">

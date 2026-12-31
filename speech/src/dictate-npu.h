@@ -10,6 +10,10 @@
  *     "model": "lfm3-1.7b" }                     a chat model's: its name there
  * Only an address on the phone is taken: no such file can send the microphone anywhere else.
  *
+ * The models of the phone's own chip that the service vibeos-npu runs (dictate-chip.h, which downloads them) need no
+ * npu.json: they lie in vibeos-dictate/npu/ID, for every language they know, from the moment the service has put them
+ * into the chip's form (dictate_npu_chip ()); their service is on the session's socket, not at an address.
+ *
  * The service starts with the first request, which then takes some seconds, and ends when nobody asks for a while.
  * Every call blocks: they are for the engine's and the voice's own threads. */
 #pragma once
@@ -27,7 +31,23 @@ typedef struct {
   char **voices;        /* who speaks: "F", "M"; NULL for a recogniser */
 } DictateNpu;
 
-/* npu.json is in `dir` */
+/* the service vibeos-npu's API, for libsoup: a name nobody resolves, since the session connects to its socket,
+ * dictate_npu_address () ("remote-connectable") */
+#define DICTATE_NPU_CHIP_URL "http://vibeos-npu/v1"
+GSocketConnectable *dictate_npu_address (void);
+
+/* the ids of the chip's models that hear and speak: their directories' names in vibeos-dictate/npu */
+#define DICTATE_NPU_HEARING "fastconformer"
+#define DICTATE_NPU_RUSSIAN "tiny-voca-ru"
+#define DICTATE_NPU_ENGLISH "tiny-voca-en"
+/* the id of the one that hears `language` (`voice`: speaks it), on the phone or not; NULL where there is none */
+const char  *dictate_npu_chip_id (const char *language, gboolean voice);
+/* its directory once it can be used, NULL before */
+char        *dictate_npu_chip    (const char *language, gboolean voice);
+/* the file in a chip's voice's directory that is there once it can be used: what dictate_voice_load () takes */
+#define DICTATE_NPU_VOICE_FILE "voice.bin"
+
+/* npu.json is in `dir`, or it is a model of the chip's that can be used */
 gboolean     dictate_npu_in    (const char *dir);
 /* what it says; NULL with `error` when it cannot be read, or names an address that is not the phone's own */
 DictateNpu  *dictate_npu_read  (const char *dir, GError **error);
@@ -35,8 +55,10 @@ void         dictate_npu_free  (DictateNpu *self);
 
 /* the service started, if it sleeps, without waiting for it: the connection, to be dropped later; NULL for none */
 GIOStream   *dictate_npu_wake  (const DictateNpu *self);
-/* the words of `n` samples (16 kHz, mono, -1..1), trimmed, "" for none; NULL with `error` */
-char        *dictate_npu_hear  (const DictateNpu *self, const float *samples, guint n, GError **error);
+/* the words of `n` samples (16 kHz, mono, -1..1), trimmed, "" for none; NULL with `error`. `language` (a code, or NULL):
+ * what is spoken, for the chip's model, which knows many and writes with the letters of that one then */
+char        *dictate_npu_hear  (const DictateNpu *self, const char *language, const float *samples, guint n,
+                                GError **error);
 /* the tokens `ids` (gint64) with their `stress` (gint64) spoken by `speaker`; the samples (24 kHz, -1..1) appended to
  * `out` (float); G_IO_ERROR_MESSAGE_TOO_LARGE when they are too many, or last too long, for one utterance */
 gboolean     dictate_npu_speak (const DictateNpu *self, gint64 speaker, GArray *ids, GArray *stress, double speed,

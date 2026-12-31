@@ -170,7 +170,7 @@ ask (gpointer data)
   g_autoptr (GIOStream) awake = dictate_npu_wake (&asked->service->npu);
 
   asked->woken = awake != NULL;
-  asked->text = dictate_npu_hear (&asked->service->npu, HEARD, 3, NULL);
+  asked->text = dictate_npu_hear (&asked->service->npu, "ru", HEARD, 3, NULL);
   g_array_append_vals (ids, numbers, 3);
   g_array_append_vals (stress, numbers + 3, 3);
   asked->spoke = dictate_npu_speak (&asked->service->npu, 1, ids, stress, 1.5, asked->sound, NULL);

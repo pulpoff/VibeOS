@@ -8,7 +8,7 @@
  * what the directory holds. Where a language has several, the one used is the one the user chose
  * (vibeos.Dictate's speech-models, from Vibe's Settings › Language › Models: dictate-catalogue.h) while it is on the
  * phone; else, automatically, the first of: a model on the phone's neural processor (a directory with npu.json:
- * dictate-npu.h), Moonshine's tiny, small, base and medium streaming models, then a GigaAM
+ * dictate-npu.h) or its own chip (vibeos-dictate/npu/fastconformer, one for many languages), Moonshine's tiny, small, base and medium streaming models, then a GigaAM
  * model, then Vosk's; the user's before the system's. */
 #pragma once
 

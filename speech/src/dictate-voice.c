@@ -582,7 +582,14 @@ load_tiny_voca (DictateVoice *self, const char *model, const char *config, GErro
   return TRUE;
 }
 
-/* tiny-voca on the neural processor: npu.json (`description`) says where; its text becomes tokens here, for Russian by
+/* a voice on the neural processor or the phone's own chip: what dictate_voice_load () was given is no model */
+static gboolean
+on_npu (const char *name)
+{
+  return g_str_equal (name, "npu.json") || g_str_equal (name, DICTATE_NPU_VOICE_FILE);
+}
+
+/* tiny-voca on the neural processor: npu.json (`description`), or its place among the chip's, says where; its text becomes tokens here, for Russian by
  * the front end's files beside it, for English by espeak-ng */
 static gboolean
 load_npu (DictateVoice *self, const char *description, GError **error)
@@ -630,13 +637,13 @@ dictate_voice_load (const char *model, const char *voice, int threads, GError **
 
   dictate_release_prepare ();
   self->ids = g_hash_table_new (NULL, NULL);
-  /* npu.json: a voice on the neural processor; MODEL.json beside it: Piper's; model.json: tiny-voca's; vocab.json:
+  /* npu.json, voice.bin: a voice on the neural processor; MODEL.json beside it: Piper's; model.json: tiny-voca's; vocab.json:
    * Chotu's; else Kokoro's directory */
-  self->kind = g_str_equal (name, "npu.json") ? TINY_VOCA
+  self->kind = on_npu (name) ? TINY_VOCA
              : g_file_test (config, G_FILE_TEST_EXISTS) ? PIPER
              : g_file_test (tiny_voca, G_FILE_TEST_EXISTS) ? TINY_VOCA
              : g_file_test (chotu, G_FILE_TEST_EXISTS) ? CHOTU : KOKORO;
-  if (g_str_equal (name, "npu.json"))
+  if (on_npu (name))
     ok = load_npu (self, model, error);
   else
     ok = open_session (self, model, threads, error) &&

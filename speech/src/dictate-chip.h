@@ -15,19 +15,19 @@
 #pragma once
 
 #include "dictate-download.h"
+#include "dictate-npu.h"
 
 #include <gio/gio.h>
 
 G_BEGIN_DECLS
 
-/* the service's API, for libsoup: a name nobody resolves, since the session connects to dictate_chip_address ()
- * ("remote-connectable") */
-#define DICTATE_CHIP_URL   "http://vibeos-npu/v1"
-/* the models' ids */
+/* the service's API: dictate-npu.h's, which hears and speaks through it */
+#define DICTATE_CHIP_URL     DICTATE_NPU_CHIP_URL
+#define dictate_chip_address dictate_npu_address
+/* the models' ids; those that hear and speak (DICTATE_NPU_HEARING, …) belong to the languages they know:
+ * dictate_npu_chip_id () */
 #define DICTATE_CHIP_WORDS "lfm3"       /* a language model with tools */
 #define DICTATE_CHIP_EYES  "lfm3-vl"    /* one that looks at pictures */
-
-GSocketConnectable *dictate_chip_address (void);
 
 typedef enum {
   DICTATE_CHIP_UNKNOWN,         /* not asked yet, or no such chip */

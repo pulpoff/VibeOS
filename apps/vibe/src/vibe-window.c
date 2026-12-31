@@ -5234,6 +5234,14 @@ static const VibeosAboutSection agent_legal[] = {
                    "<a href=\"https://huggingface.co/hexgrad/Kokoro-82M\">Kokoro-82M</a> (Apache License 2.0, "
                    "trained on permissive and synthetic audio, as its card says), speaking with its eight speakers' "
                    "voices, its sounds from eSpeak NG in Kokoro's notation." },
+  { "The phone's own chip", "Where the phone has a chip for it, what is chosen in Settings runs there instead. Hearing: "
+                 "<a href=\"https://huggingface.co/nvidia/stt_multilingual_fastconformer_hybrid_large_pc_blend_eu\">"
+                 "FastConformer</a> for ten languages (NVIDIA, CC BY 4.0; its CTC part, as "
+                 "<a href=\"https://github.com/k2-fsa/sherpa-onnx\">sherpa-onnx</a> exported it, its numbers made "
+                 "shorter on the phone). Voices: tiny-voca-ru and, for English, "
+                 "<a href=\"https://huggingface.co/n4ze3m/tiny-voca\">tiny-voca</a> (Apache License 2.0, both above). "
+                 "Replies and photos: <a href=\"https://huggingface.co/LiquidAI\">LFM3</a> (LiquidAI, LFM Open License "
+                 "1.0: no commercial use from 10 million US dollars of yearly revenue)." },
   { "Downloads", "A language that is not installed can be downloaded in the app, each file checked against its "
                  "SHA-256 before it is used: its model from Moonshine's server (download.moonshine.ai) or Vosk's "
                  "(alphacephei.com), and its voice from <a href=\"https://huggingface.co/rhasspy/piper-voices\">"

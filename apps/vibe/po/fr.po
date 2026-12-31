@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-dictate\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-31 22:56+0100\n"
+"POT-Creation-Date: 2027-01-01 00:25+0100\n"
 "PO-Revision-Date: 2026-11-24 16:47+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: French\n"
@@ -163,14 +163,15 @@ msgid "The change was not saved"
 msgstr "La modification n’a pas été enregistrée"
 
 # android: Framework kg_reordering_delete_drop_target_text (several translations, short)
-#: src/dictate-chat-page.c src/dictate-models-page.c
+#: src/dictate-chat-page.c src/dictate-chip-dialog.c src/dictate-models-page.c
 msgid "Remove"
 msgstr "Supprimer"
 
 # android: Framework cancel (short)
-#: src/dictate-chat-page.c src/dictate-debuglog-page.c src/dictate-dev-page.c
-#: src/dictate-models-page.c src/dictate-settings-rows.c
-#: src/dictate-voicematch-page.c src/vibe-lesson.c src/vibe-window.c
+#: src/dictate-chat-page.c src/dictate-chip-dialog.c
+#: src/dictate-debuglog-page.c src/dictate-dev-page.c src/dictate-models-page.c
+#: src/dictate-settings-rows.c src/dictate-voicematch-page.c src/vibe-lesson.c
+#: src/vibe-window.c
 msgid "Cancel"
 msgstr "Annuler"
 
@@ -289,60 +290,6 @@ msgstr "Le test a échoué."
 msgid "The model was not removed"
 msgstr "Le modèle n’a pas été supprimé"
 
-#. TRANSLATORS: a dialog's title; %s is a model's name (LFM3 1.7B)
-#: src/dictate-chat-page.c
-#, c-format
-msgctxt "model"
-msgid "Download %s?"
-msgstr "Télécharger %s ?"
-
-#: src/dictate-chat-page.c
-msgid ""
-"Vibe's answers are then made on this phone by its own chip, even without the "
-"internet. What you say stays on the phone; only a web search or the weather "
-"asks the internet. The model is small: it is good at doing things on the "
-"phone and at short answers, and it knows less than VibeOS's."
-msgstr ""
-"Les réponses de Vibe sont alors produites par la puce de ce téléphone, même "
-"sans Internet. Ce que vous dites reste sur le téléphone ; seules une "
-"recherche Web ou la météo interrogent Internet. Le modèle est petit : il "
-"sait bien agir sur le téléphone et répondre brièvement, mais il en sait "
-"moins que celui de VibeOS."
-
-#: src/dictate-chat-page.c
-msgid ""
-"With it, Vibe on this phone looks at photos and answers questions about them."
-msgstr ""
-"Avec lui, Vibe regarde des photos sur ce téléphone et répond aux questions à "
-"leur sujet."
-
-#. TRANSLATORS: in the dialog about a model: its size, its licence, and where it comes from: 1.3 GB · LFM Open
-#. * License 1.0 … · from huggingface.co
-#: src/dictate-chat-page.c
-#, c-format
-msgid "%s · %s · from %s"
-msgstr "%s · %s · depuis %s"
-
-#: src/dictate-chat-page.c
-msgid "Use Wi-Fi: it is large. You can go on using the phone while it comes."
-msgstr ""
-"Utilisez le Wi-Fi : le fichier est volumineux. Vous pouvez continuer à "
-"utiliser le téléphone pendant ce temps."
-
-#: src/dictate-chat-page.c
-msgid "Stop the download"
-msgstr "Arrêter le téléchargement"
-
-#: src/dictate-chat-page.c src/dictate-settings.c
-msgid "Close"
-msgstr "Fermer"
-
-#. TRANSLATORS: a speech model or voice in Vibe's settings, not on the phone, its size not known: a tap
-#. * downloads it; also the button at its row's end
-#: src/dictate-chat-page.c src/dictate-models-page.c
-msgid "Download"
-msgstr "Télécharger"
-
 #: src/dictate-chat-page.c
 msgid "Works without the internet, and what you say stays on the phone"
 msgstr "Fonctionne sans Internet, et ce que vous dites reste sur le téléphone"
@@ -354,7 +301,7 @@ msgid "Works without the internet. %s"
 msgstr "Fonctionne sans Internet. %s"
 
 #. TRANSLATORS: a dialog's title; %s is a model's name (LFM3 1.7B)
-#: src/dictate-chat-page.c
+#: src/dictate-chat-page.c src/dictate-models-page.c
 #, c-format
 msgctxt "model or voice"
 msgid "%s was not downloaded"
@@ -445,6 +392,82 @@ msgstr "Vibe discute avec"
 #: src/dictate-chat-page.c src/dictate-settings.c
 msgid "Chat model"
 msgstr "Modèle de discussion"
+
+#: src/dictate-chip-dialog.c
+msgid ""
+"Vibe's answers are then made on this phone by its own chip, even without the "
+"internet. What you say stays on the phone; only a web search or the weather "
+"asks the internet. The model is small: it is good at doing things on the "
+"phone and at short answers, and it knows less than VibeOS's."
+msgstr ""
+"Les réponses de Vibe sont alors produites par la puce de ce téléphone, même "
+"sans Internet. Ce que vous dites reste sur le téléphone ; seules une "
+"recherche Web ou la météo interrogent Internet. Le modèle est petit : il "
+"sait bien agir sur le téléphone et répondre brièvement, mais il en sait "
+"moins que celui de VibeOS."
+
+#: src/dictate-chip-dialog.c
+msgid ""
+"With it, Vibe on this phone looks at photos and answers questions about them."
+msgstr ""
+"Avec lui, Vibe regarde des photos sur ce téléphone et répond aux questions à "
+"leur sujet."
+
+#. TRANSLATORS: about a speech recognition model that runs on the phone's own chip; the languages are those of
+#. * VibeOS it knows
+#: src/dictate-chip-dialog.c
+msgid ""
+"Speech becomes text on the phone's own chip, with capitals and punctuation, "
+"without the internet. One model for German, English, Spanish, French, "
+"Italian, Russian and Ukrainian: it is there for each of them."
+msgstr ""
+"La parole devient du texte sur la puce du téléphone, avec majuscules et "
+"ponctuation, sans Internet. Un seul modèle pour l’allemand, l’anglais, "
+"l’espagnol, le français, l’italien, le russe et l’ukrainien : il sert pour "
+"chacune de ces langues."
+
+#. TRANSLATORS: about a voice that runs on the phone's own chip
+#: src/dictate-chip-dialog.c
+msgid ""
+"The voice runs on the phone's own chip, without the internet, and begins to "
+"speak at once."
+msgstr ""
+"La voix fonctionne sur la puce du téléphone, sans Internet, et commence à "
+"parler aussitôt."
+
+#. TRANSLATORS: a dialog's title; %s is a model's name (LFM3 1.7B)
+#: src/dictate-chip-dialog.c
+#, c-format
+msgctxt "model"
+msgid "Download %s?"
+msgstr "Télécharger %s ?"
+
+#. TRANSLATORS: in the dialog about a model: its size, its licence, and where it comes from: 1.3 GB · LFM Open
+#. * License 1.0 … · from huggingface.co
+#: src/dictate-chip-dialog.c
+#, c-format
+msgid "%s · %s · from %s"
+msgstr "%s · %s · depuis %s"
+
+#: src/dictate-chip-dialog.c
+msgid "Use Wi-Fi: it is large. You can go on using the phone while it comes."
+msgstr ""
+"Utilisez le Wi-Fi : le fichier est volumineux. Vous pouvez continuer à "
+"utiliser le téléphone pendant ce temps."
+
+#: src/dictate-chip-dialog.c
+msgid "Stop the download"
+msgstr "Arrêter le téléchargement"
+
+#: src/dictate-chip-dialog.c src/dictate-settings.c
+msgid "Close"
+msgstr "Fermer"
+
+#. TRANSLATORS: a speech model or voice in Vibe's settings, not on the phone, its size not known: a tap
+#. * downloads it; also the button at its row's end
+#: src/dictate-chip-dialog.c src/dictate-models-page.c
+msgid "Download"
+msgstr "Télécharger"
 
 #: src/dictate-check.c
 msgid "This phone's own chip"

@@ -115,7 +115,8 @@ choice_schemas = custom_target('choice-schemas', input: '../apps/dictate/data/vi
                                output: 'gschemas.compiled', build_by_default: true,
                                command: [find_program('glib-compile-schemas'), '--strict', '--targetdir=@OUTDIR@',
                                          meson.current_source_dir() / '../apps/dictate/data'])
-test('catalogue', executable('test-catalogue', 'tests/test-catalogue.c', dependencies: speech_dep),
+test('catalogue', executable('test-catalogue', 'tests/test-catalogue.c',
+                             dependencies: [speech_dep, dependency('libsoup-3.0')]),
      depends: choice_schemas, env: ['GSETTINGS_SCHEMA_DIR=' + meson.current_build_dir(), 'GSETTINGS_BACKEND=memory'])
 # GigaAM's recogniser without a model: its frontends (GigaAM's and NeMo's, for Parakeet) against golden values, the
 # configurations it refuses, its CTC head's tokens and pieces; a whole utterance only where GIGAAM_TEST_MODEL,

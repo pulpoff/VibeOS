@@ -9,7 +9,7 @@ G_BEGIN_DECLS
 
 /* the voice for `language` (two letters) where the voices are kept, the downloaded ones (dictate-download.h) and the
  * packaged ones: vibeos-dictate/voices/LANGUAGE in the user's data directory, then in the system's. A voice on the
- * phone's neural processor (tiny-voca-npu/, dictate-npu.h) comes first. A language
+ * phone's own chip (dictate_npu_chip ()) comes first, then one on its neural processor (tiny-voca-npu/, dictate-npu.h). A language
  * tiny-voca speaks has only it, in tiny-voca/; another the first in each by name of a Piper voice (NAME.onnx with
  * NAME.onnx.json beside it) and a Kokoro directory. NULL when there is none */
 char     *dictate_voice_find        (const char *language);

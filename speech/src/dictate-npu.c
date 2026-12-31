@@ -1,19 +1,86 @@
 /* dictate-npu: see dictate-npu.h. */
 #include "dictate-npu.h"
 
+#include <gio/gunixsocketaddress.h>
 #include <json-glib/json-glib.h>
 #include <libsoup/soup.h>
 #include <string.h>
 
 #define DESCRIPTION     "npu.json"
-#define TIMEOUT         30      /* seconds: a start of the service (about 3) and the longest request */
+#define TIMEOUT         60      /* seconds: a start of the service (about 3) and the longest request, behind another */
+
+/* the chip's models that hear and speak: the languages, and the file that is there once the service has made it */
+static const struct {
+  const char *id, *file;
+  gboolean voice;
+  const char *title, *licence;
+  const char *const languages[11];
+} CHIP[] = {
+  { DICTATE_NPU_HEARING, "hear.bin", FALSE, "FastConformer, 10 languages", "CC BY 4.0",
+    { "be", "de", "en", "es", "fr", "hr", "it", "pl", "ru", "uk", NULL } },
+  { DICTATE_NPU_RUSSIAN, DICTATE_NPU_VOICE_FILE, TRUE, "tiny-voca-ru voice",
+    "Apache-2.0; stress data MIT; trained on synthetic speech (Qwen3-TTS), CC BY 4.0", { "ru", NULL } },
+  { DICTATE_NPU_ENGLISH, DICTATE_NPU_VOICE_FILE, TRUE, "tiny-voca voice", "Apache-2.0", { "en", NULL } },
+};
+
+GSocketConnectable *
+dictate_npu_address (void)
+{
+  g_autofree char *path = g_build_filename (g_get_user_runtime_dir (), "vibeos-npu", "api", NULL);
+
+  return G_SOCKET_CONNECTABLE (g_unix_socket_address_new (path));
+}
+
+static int
+chip_index (const char *language, gboolean voice)
+{
+  for (guint i = 0; language && i < G_N_ELEMENTS (CHIP); i++)
+    if (CHIP[i].voice == voice && g_strv_contains (CHIP[i].languages, language))
+      return i;
+  return -1;
+}
+
+const char *
+dictate_npu_chip_id (const char *language, gboolean voice)
+{
+  int i = chip_index (language, voice);
+
+  return i < 0 ? NULL : CHIP[i].id;
+}
+
+char *
+dictate_npu_chip (const char *language, gboolean voice)
+{
+  int i = chip_index (language, voice);
+  g_autofree char *dir = i < 0 ? NULL : g_build_filename (g_get_user_data_dir (), "vibeos-dictate", "npu", CHIP[i].id,
+                                                           NULL);
+  g_autofree char *file = dir ? g_build_filename (dir, CHIP[i].file, NULL) : NULL;
+
+  return file && g_file_test (file, G_FILE_TEST_IS_REGULAR) ? g_steal_pointer (&dir) : NULL;
+}
+
+/* `dir` is one of the chip's, ready: its place in the table, else -1 */
+static int
+chip_of (const char *dir)
+{
+  g_autofree char *id = g_path_get_basename (dir), *above = g_path_get_dirname (dir);
+  g_autofree char *kind = g_path_get_basename (above);
+
+  for (guint i = 0; g_str_equal (kind, "npu") && i < G_N_ELEMENTS (CHIP); i++)
+    if (g_str_equal (CHIP[i].id, id))
+      {
+        g_autofree char *file = g_build_filename (dir, CHIP[i].file, NULL);
+        return g_file_test (file, G_FILE_TEST_IS_REGULAR) ? (int) i : -1;
+      }
+  return -1;
+}
 
 gboolean
 dictate_npu_in (const char *dir)
 {
   g_autofree char *path = g_build_filename (dir, DESCRIPTION, NULL);
 
-  return g_file_test (path, G_FILE_TEST_IS_REGULAR);
+  return g_file_test (path, G_FILE_TEST_IS_REGULAR) || chip_of (dir) >= 0;
 }
 
 void
@@ -48,7 +115,19 @@ dictate_npu_read (const char *dir, GError **error)
   g_autoptr (DictateNpu) self = g_new0 (DictateNpu, 1);
   g_autofree char *url = NULL;
   JsonObject *o;
+  int chip = chip_of (dir);
 
+  if (chip >= 0)
+    {
+      static const char *const WHO[] = { "F", "M", NULL };
+
+      self->url = g_strdup (DICTATE_NPU_CHIP_URL);
+      self->title = g_strdup (CHIP[chip].title);
+      self->licence = g_strdup (CHIP[chip].licence);
+      self->voice = CHIP[chip].voice ? g_strdup (CHIP[chip].languages[0]) : NULL;
+      self->voices = CHIP[chip].voice ? g_strdupv ((char **) WHO) : NULL;
+      return g_steal_pointer (&self);
+    }
   if (!json_parser_load_from_file (parser, path, error))
     return NULL;
   if (!json_parser_get_root (parser) || !JSON_NODE_HOLDS_OBJECT (json_parser_get_root (parser)))
@@ -93,12 +172,16 @@ dictate_npu_wake (const DictateNpu *self)
   g_autoptr (GSocketClient) client = g_socket_client_new ();
   g_autoptr (GUri) uri = g_uri_parse (self->url, G_URI_FLAGS_NONE, NULL);
   g_autoptr (GSocketConnection) connection = NULL;
+  g_autoptr (GSocketConnectable) chip = g_str_equal (self->url, DICTATE_NPU_CHIP_URL) ? dictate_npu_address () : NULL;
   static const char ASK[] = "GET /v1/models HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n";
 
   /* systemd holds the socket and takes the connection at once; the service answers when it is there */
   g_socket_client_set_enable_proxy (client, FALSE);
   g_socket_client_set_timeout (client, 2);
-  connection = uri ? g_socket_client_connect_to_host (client, "127.0.0.1", g_uri_get_port (uri), NULL, NULL) : NULL;
+  if (chip)
+    connection = g_socket_client_connect (client, chip, NULL, NULL);
+  else
+    connection = uri ? g_socket_client_connect_to_host (client, "127.0.0.1", g_uri_get_port (uri), NULL, NULL) : NULL;
   if (connection)
     g_output_stream_write_all (g_io_stream_get_output_stream (G_IO_STREAM (connection)), ASK, strlen (ASK), NULL, NULL,
                                NULL);
@@ -111,6 +194,7 @@ post (const DictateNpu *self, const char *path, const char *type, GBytes *body, 
 {
   g_autofree char *url = g_strdup_printf ("%s/%s", self->url, path);
   g_autoptr (GMainContext) context = g_main_context_new ();
+  g_autoptr (GSocketConnectable) chip = NULL;
   g_autoptr (SoupSession) session = NULL;
   g_autoptr (SoupMessage) message = soup_message_new (SOUP_METHOD_POST, url);
   g_autoptr (GBytes) answer = NULL;
@@ -122,7 +206,9 @@ post (const DictateNpu *self, const char *path, const char *type, GBytes *body, 
     }
   /* a session of this thread's: the engine's and the voice's are not the main one. No proxy: it is the phone itself */
   g_main_context_push_thread_default (context);
-  session = soup_session_new_with_options ("timeout", TIMEOUT, "proxy-resolver", NULL, NULL);
+  chip = g_str_equal (self->url, DICTATE_NPU_CHIP_URL) ? dictate_npu_address () : NULL;
+  session = soup_session_new_with_options ("timeout", TIMEOUT, "proxy-resolver", NULL, "remote-connectable", chip,
+                                           NULL);
   soup_message_set_request_body_from_bytes (message, type, body);
   soup_message_add_flags (message, SOUP_MESSAGE_NO_REDIRECT);
   answer = soup_session_send_and_read (session, message, NULL, error);
@@ -140,8 +226,12 @@ post (const DictateNpu *self, const char *path, const char *type, GBytes *body, 
 }
 
 char *
-dictate_npu_hear (const DictateNpu *self, const float *samples, guint n, GError **error)
+dictate_npu_hear (const DictateNpu *self, const char *language, const float *samples, guint n, GError **error)
 {
+  /* (another service is not asked for what it may not know) */
+  g_autofree char *path = language && g_str_equal (self->url, DICTATE_NPU_CHIP_URL)
+                          ? g_strconcat ("audio/transcriptions?language=", language, NULL)
+                          : g_strdup ("audio/transcriptions");
   gint16 *pcm = g_new (gint16, MAX (n, 1));
   g_autoptr (GBytes) body = NULL;
   g_autoptr (GBytes) answer = NULL;
@@ -152,7 +242,7 @@ dictate_npu_hear (const DictateNpu *self, const float *samples, guint n, GError 
   for (guint i = 0; i < n; i++)
     pcm[i] = GINT16_TO_LE ((gint16) CLAMP (samples[i] * 32768.0f, -32768.0f, 32767.0f));
   body = g_bytes_new_take (pcm, n * sizeof *pcm);
-  answer = post (self, "audio/transcriptions", "audio/L16;rate=16000;channels=1", body, error);
+  answer = post (self, path, "audio/L16;rate=16000;channels=1", body, error);
   if (!answer ||
       !json_parser_load_from_data (parser, g_bytes_get_data (answer, NULL), g_bytes_get_size (answer), error))
     return NULL;

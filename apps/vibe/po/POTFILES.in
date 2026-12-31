@@ -3,6 +3,7 @@ data/vibeos.Agent.desktop.in
 src/dictate-access.c
 src/dictate-agent-page.c
 src/dictate-chat-page.c
+src/dictate-chip-dialog.c
 src/dictate-check.c
 src/dictate-debuglog-page.c
 src/dictate-dev-page.c

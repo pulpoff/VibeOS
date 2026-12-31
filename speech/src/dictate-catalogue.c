@@ -3,6 +3,7 @@
  * Nothing is kept: each call looks at the tables and the data directories again, which is a few directory listings,
  * so that a list is never older than the phone's files (a download in another app, a package installed meanwhile). */
 #include "dictate-catalogue.h"
+#include "dictate-chip.h"
 #include "dictate-models.h"
 #include "dictate-npu.h"
 #include "dictate-voice.h"
@@ -150,7 +151,7 @@ option_new (const char *language, DictateOptionKind kind, const char *id, Dictat
   return option;
 }
 
-/* a model or voice on the neural processor says itself what it is: npu.json in `dir` */
+/* a model or voice on the neural processor says itself what it is (dictate-npu.h); one of the chip's own has a pack */
 static void
 name_npu (DictateOption *option, const char *dir)
 {
@@ -158,6 +159,8 @@ name_npu (DictateOption *option, const char *dir)
 
   if (!npu)
     return;
+  if (!option->pack)
+    option->pack = dictate_chip_pack (option->id);
   g_free (option->name);
   /* TRANSLATORS: where a speech model or a voice runs, in the list of a language's: on the phone's neural processor
    * (NPU), a chip made for such work */
@@ -172,6 +175,25 @@ name_npu (DictateOption *option, const char *dir)
       g_free (option->licence);
       option->licence = g_strdup (npu->licence);
     }
+}
+
+/* the model of the phone's chip for `language`, while the chip cannot use it yet */
+static void
+list_chip (GPtrArray *options, const char *language, DictateOptionKind kind)
+{
+  DictateChip *chip = dictate_chip_get_default ();
+  const char *id = dictate_npu_chip_id (language, kind == DICTATE_OPTION_VOICE);
+  const DictatePack *pack = dictate_chip_pack (id);
+  DictateOption *option;
+
+  if (!pack || listed (options, id) || !dictate_chip_is_here (chip)
+      || dictate_chip_get_state (chip, id) == DICTATE_CHIP_UNKNOWN)
+    return;
+  option = option_new (language, kind, id, DICTATE_OPTION_CHIP, pack, NULL);
+  g_free (option->name);
+  option->name = g_strdup (_("Neural processor"));
+  option->size = dictate_pack_size (pack);
+  g_ptr_array_insert (options, 0, option);
 }
 
 /* a pack's own option on the phone, downloaded: what removing it frees is its files (and those of the voice it
@@ -208,7 +230,7 @@ list_recognisers (GPtrArray *options, const char *language)
                            pack ? NULL : package_of (language, id));
       option->path = g_strdup (model->dir);
       name_npu (option, model->dir);
-      option->size = own_download (option) ? dictate_download_pack_size_downloaded (pack)
+      option->size = own_download (option) ? dictate_download_pack_size_downloaded (option->pack)
                                            : dictate_download_tree_size (model->dir);
       g_ptr_array_add (options, option);
     }
@@ -330,6 +352,7 @@ dictate_catalogue_list (const char *language, DictateOptionKind kind)
     list_recognisers (options, language);
   else
     list_voices (options, language);
+  list_chip (options, language, kind);
   return options;
 }
 

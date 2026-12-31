@@ -7,10 +7,13 @@
  * test's own data directories, the user's and a system's (G_TEST_OPTION_ISOLATE_DIRS); the settings are the schema
  * the library reads, compiled in the build directory (GSETTINGS_SCHEMA_DIR), on a memory backend. */
 #include "dictate-catalogue.h"
+#include "dictate-chip.h"
 #include "dictate-models.h"
 #include "dictate-voice.h"
 
+#include <gio/gunixsocketaddress.h>
 #include <glib/gstdio.h>
+#include <libsoup/soup.h>
 #include <string.h>
 
 static GSettings *settings;
@@ -581,6 +584,134 @@ test_npu (void)
   dictate_voice_free (speaking);
 }
 
+/* ---------------- the phone's own chip ---------------- */
+
+/* the service vibeos-npu's stand-in, on the session's socket */
+static void
+chip_answers (SoupServer *server, SoupServerMessage *message, const char *path, GHashTable *query, gpointer data)
+{
+  static const char MODELS[] = "{\"chip\": \"DSP\", \"data\": [{\"id\": \"fastconformer\", \"state\": \"absent\"},"
+                               " {\"id\": \"tiny-voca-ru\", \"state\": \"preparing\"},"
+                               " {\"id\": \"nobody-knows-it\", \"state\": \"ready\"}]}";
+  static const char HEARD[] = "{\"text\": \"Guten Tag.\"}";
+  gboolean hears = g_str_equal (path, "/v1/audio/transcriptions");
+
+  if (hears)
+    g_string_assign (data, query ? g_hash_table_lookup (query, "language") : "");
+  soup_server_message_set_response (message, "application/json", SOUP_MEMORY_STATIC, hears ? HEARD : MODELS,
+                                    strlen (hears ? HEARD : MODELS));
+  soup_server_message_set_status (message, SOUP_STATUS_OK, NULL);
+}
+
+static gpointer
+hear_german (gpointer loop)
+{
+  g_autofree char *dir = dictate_npu_chip ("de", FALSE);
+  g_autoptr (DictateNpu) npu = dictate_npu_read (dir, NULL);
+  static const float SOUND[160];
+  char *text = npu ? dictate_npu_hear (npu, "de", SOUND, G_N_ELEMENTS (SOUND), NULL) : NULL;
+
+  g_main_loop_quit (loop);
+  return text;
+}
+
+/* a model of the phone's own chip is offered for each language it knows while it is not there, and is what they use
+ * once the service has put it into the chip's form */
+static void
+test_chip (void)
+{
+  g_autofree char *path = g_build_filename (g_get_user_runtime_dir (), "vibeos-npu", "api", NULL);
+  g_autofree char *above = g_path_get_dirname (path), *file = NULL, *in_use = NULL, *voice = NULL, *text = NULL;
+  g_autofree char *other = put_model (TRUE, "vosk-model-small-de-0.15"), *dir = NULL;
+  g_autoptr (SoupServer) server = soup_server_new (NULL, NULL);
+  g_autoptr (GSocketAddress) address = g_unix_socket_address_new (path);
+  g_autoptr (GMainLoop) loop = g_main_loop_new (NULL, FALSE);
+  g_autoptr (GString) asked = g_string_new (NULL);
+  g_autoptr (GError) error = NULL;
+  g_autoptr (DictateOption) option = NULL;
+  g_autoptr (GPtrArray) german = NULL;
+  DictateChip *chip = dictate_chip_get_default ();
+  gulong changed;
+
+  reset ();
+  g_assert_null (dictate_catalogue_find ("de", DICTATE_OPTION_RECOGNISER, DICTATE_NPU_HEARING));
+  g_assert_cmpint (g_mkdir_with_parents (above, 0700), ==, 0);
+  soup_server_add_handler (server, NULL, chip_answers, asked, NULL);
+  g_assert_true (soup_server_listen (server, address, 0, &error));
+  changed = g_signal_connect_swapped (chip, "changed", G_CALLBACK (g_main_loop_quit), loop);
+  dictate_chip_refresh (chip);
+  g_main_loop_run (loop);
+  g_signal_handler_disconnect (chip, changed);
+  g_assert_true (dictate_chip_is_here (chip));
+
+  /* to download: first of all, but not what is used */
+  german = dictate_catalogue_list ("de", DICTATE_OPTION_RECOGNISER);
+  {
+    const DictateOption *first = german->pdata[0];
+
+    g_assert_cmpstr (first->id, ==, DICTATE_NPU_HEARING);
+    g_assert_cmpint (first->state, ==, DICTATE_OPTION_CHIP);
+    g_assert_false (dictate_option_present (first));
+    g_assert_cmpstr (first->name, ==, "Neural processor");
+    g_assert_cmpuint (first->size, >, 400000000);
+  }
+  in_use = dictate_catalogue_in_use (settings, "de", DICTATE_OPTION_RECOGNISER);
+  g_assert_cmpstr (in_use, ==, "vosk-model-small-de-0.15");
+  g_clear_pointer (&in_use, g_free);
+  /* Hebrew it does not know; Russian's voice is being made ready */
+  g_assert_null (dictate_catalogue_find ("he", DICTATE_OPTION_RECOGNISER, DICTATE_NPU_HEARING));
+  g_assert_cmpint (dictate_chip_get_state (chip, DICTATE_NPU_RUSSIAN), ==, DICTATE_CHIP_PREPARING);
+  option = dictate_catalogue_find ("ru", DICTATE_OPTION_VOICE, DICTATE_NPU_RUSSIAN);
+  g_assert_nonnull (option);
+  g_assert_cmpint (option->state, ==, DICTATE_OPTION_CHIP);
+  g_clear_pointer (&option, dictate_option_free);
+
+  /* ready: what German, and each of the others, uses, unless another is chosen */
+  file = put (TRUE, "npu/" DICTATE_NPU_HEARING "/hear.bin", 100);
+  dir = g_path_get_dirname (file);
+  option = dictate_catalogue_find ("de", DICTATE_OPTION_RECOGNISER, DICTATE_NPU_HEARING);
+  g_assert_nonnull (option);
+  g_assert_cmpint (option->state, ==, DICTATE_OPTION_DOWNLOADED);
+  g_assert_cmpstr (option->path, ==, dir);
+  g_assert_cmpstr (option->licence, ==, "CC BY 4.0");
+  g_assert_cmpuint (option->size, ==, 100);
+  in_use = dictate_catalogue_in_use (settings, "de", DICTATE_OPTION_RECOGNISER);
+  g_assert_cmpstr (in_use, ==, DICTATE_NPU_HEARING);
+  g_clear_pointer (&in_use, g_free);
+  dictate_catalogue_choose (settings, "de", DICTATE_OPTION_RECOGNISER, "vosk-model-small-de-0.15");
+  in_use = dictate_catalogue_in_use (settings, "de", DICTATE_OPTION_RECOGNISER);
+  g_assert_cmpstr (in_use, ==, "vosk-model-small-de-0.15");
+  dictate_catalogue_choose (settings, "de", DICTATE_OPTION_RECOGNISER, NULL);
+  {
+    g_autoptr (DictateModel) spanish = dictate_model_find ("es");
+
+    g_assert_nonnull (spanish);
+    g_assert_cmpstr (spanish->dir, ==, dir);
+    g_assert_cmpstr (spanish->language, ==, "es");
+  }
+
+  /* it hears through the socket, told what is spoken */
+  {
+    GThread *thread = g_thread_new ("hear", hear_german, loop);
+
+    g_main_loop_run (loop);
+    text = g_thread_join (thread);
+  }
+  g_assert_cmpstr (text, ==, "Guten Tag.");
+  g_assert_cmpstr (asked->str, ==, "de");
+
+  /* English's voice, a woman's and a man's; removed, it is gone, and everything of it */
+  g_assert_false (dictate_voice_has_genders ("en"));
+  g_free (put (TRUE, "npu/" DICTATE_NPU_ENGLISH "/" DICTATE_NPU_VOICE_FILE, 10));
+  voice = dictate_voice_find ("en");
+  g_assert_true (g_str_has_suffix (voice, "/npu/" DICTATE_NPU_ENGLISH "/" DICTATE_NPU_VOICE_FILE));
+  g_assert_true (dictate_voice_has_genders ("en"));
+  g_assert_true (dictate_catalogue_remove (option, &error));
+  g_assert_no_error (error);
+  g_assert_false (g_file_test (dir, G_FILE_TEST_EXISTS));
+  g_assert_null (dictate_npu_chip ("de", FALSE));
+}
+
 int
 main (int argc, char **argv)
 {
@@ -596,6 +727,7 @@ main (int argc, char **argv)
   g_test_add_func ("/catalogue/russian", test_russian);
   g_test_add_func ("/catalogue/names", test_names);
   g_test_add_func ("/catalogue/npu", test_npu);
+  g_test_add_func ("/catalogue/chip", test_chip);
   status = g_test_run ();
   g_object_unref (settings);
   return status;

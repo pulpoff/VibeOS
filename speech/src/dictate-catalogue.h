@@ -5,7 +5,8 @@
  * no code: the packs that can be downloaded (dictate-download.h, several of each kind a language may have), the models
  * that are Debian packages of their own (DictateModelPackage), and what is on the phone, in vibeos-dictate/models and
  * vibeos-dictate/voices/LANGUAGE under the user's data directory and the system's, which no table has to know (a model
- * a language package installed). An option's id is its directory's name under models (tiny-streaming-en,
+ * a language package installed). A phone whose own chip can hear or speak the language (dictate-chip.h, once it has been
+ * asked) has that model too, first of all. An option's id is its directory's name under models (tiny-streaming-en,
  * vosk-model-small-ru-0.22, gigaam-fast-uk), or under voices/LANGUAGE its Piper model's name without .onnx
  * (en_US-lessac-medium) or its directory's (tiny-voca, chotu-tts).
  *
@@ -46,6 +47,8 @@ typedef enum {
   DICTATE_OPTION_DOWNLOADED,    /* on the phone, downloaded into the user's data directory: it can be removed */
   DICTATE_OPTION_DOWNLOAD,      /* not on the phone, a pack to download */
   DICTATE_OPTION_PACKAGE,       /* not on the phone, a package to install */
+  DICTATE_OPTION_CHIP,          /* one for the phone's own chip that it cannot use yet: DictateChip has it (dictate-chip.h:
+                                 * to download, coming, being made ready), by the option's id */
 } DictateOptionState;
 
 typedef struct {

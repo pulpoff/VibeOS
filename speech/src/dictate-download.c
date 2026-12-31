@@ -326,7 +326,7 @@ dictate_voice_title (const char *model)
     return NULL;
   base = g_path_get_basename (model);
   /* a model in a directory of its own (Kokoro's, tiny-voca's): that directory's name */
-  if (g_str_has_prefix (base, "model"))
+  if (g_str_has_prefix (base, "model") || g_str_equal (base, "voice.bin") || g_str_equal (base, "npu.json"))
     {
       g_autofree char *dir = g_path_get_dirname (model);
       return g_path_get_basename (dir);

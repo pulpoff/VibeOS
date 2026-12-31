@@ -1,6 +1,7 @@
 /* dictate-chat-page: see dictate-chat-page.h. */
 #include "dictate-chat-page.h"
 #include "dictate-check.h"
+#include "dictate-chip-dialog.h"
 #include "dictate-chip.h"
 #include "dictate-download-dialog.h"
 #include "dictate-provider.h"
@@ -10,7 +11,6 @@
 #include <string.h>
 
 #define REMOVE        200
-#define STOP          201
 #define FIRST_CHOICE  100
 
 typedef struct {
@@ -585,80 +585,27 @@ chip_id_of (gpointer object)
 static void
 on_chip_response (VibeosDialog *dialog, int response, gpointer data)
 {
-  const char *id = chip_id_of (dialog);
+  const char *id = dictate_chip_dialog_id (dialog);
   Page *p = dialog_page (dialog);
   g_autoptr (GError) error = NULL;
 
-  if (response == VIBEOS_RESPONSE_OK)
+  if (response == VIBEOS_RESPONSE_OK && p && g_object_get_data (G_OBJECT (dialog), "dictate-choose"))
+    p->choose_chip = TRUE;
+  if (!dictate_chip_dialog_answer (dialog, response, &error))
     {
-      /* (the download goes on without the page) */
-      if (p && g_object_get_data (G_OBJECT (dialog), "dictate-choose"))
-        p->choose_chip = TRUE;
-      dictate_chip_download (dictate_chip_get_default (), id);
+      if (p)
+        dictate_settings_failed (p->window, _("The model was not removed"), error->message);
     }
-  else if (response == STOP)
-    /* (nothing, if it is all there by now) */
-    dictate_chip_cancel (dictate_chip_get_default (), id);
-  else if (response == REMOVE && !dictate_chip_remove (dictate_chip_get_default (), id, &error) && p)
-    dictate_settings_failed (p->window, _("The model was not removed"), error->message);
-  else if (response == REMOVE && p && g_str_equal (id, DICTATE_CHIP_WORDS)
+  else if (response == DICTATE_CHIP_RESPONSE_REMOVE && p && g_str_equal (id, DICTATE_CHIP_WORDS)
            && dictate_provider_chosen () && dictate_provider_chosen ()->chip)
     /* nothing left to answer with: back to VibeOS */
     choose (p, NULL);
 }
 
-/* what the model is, where it comes from, and what can be done with it as it is */
-static VibeosDialog *
-chip_dialog_new (const char *id)
-{
-  const DictatePack *pack = dictate_chip_pack (id);
-  DictateChipState state = dictate_chip_get_state (dictate_chip_get_default (), id);
-  gboolean words = g_str_equal (id, DICTATE_CHIP_WORDS);
-  g_autofree char *size = g_format_size (dictate_pack_size (pack)), *host = dictate_pack_host (pack);
-  /* TRANSLATORS: a dialog's title; %s is a model's name (LFM3 1.7B) */
-  g_autofree char *title = state == DICTATE_CHIP_ABSENT ? g_strdup_printf (C_("model", "Download %s?"), pack->title)
-                                                        : g_strdup (pack->title);
-  const char *what = words ? _("Vibe's answers are then made on this phone by its own chip, even without the internet. "
-                               "What you say stays on the phone; only a web search or the weather asks the "
-                               "internet. The model is small: it is good at doing things on the phone and at short "
-                               "answers, and it knows less than VibeOS's.")
-                           : _("With it, Vibe on this phone looks at photos and answers questions about them.");
-  /* TRANSLATORS: in the dialog about a model: its size, its licence, and where it comes from: 1.3 GB · LFM Open
-   * License 1.0 … · from huggingface.co */
-  g_autofree char *facts = g_strdup_printf (_("%s · %s · from %s"), size, dictate_chip_licence (id), host);
-  g_autofree char *message = NULL;
-  VibeosDialog *dialog = vibeos_dialog_new (title);
-
-  if (state == DICTATE_CHIP_ABSENT)
-    message = g_strdup_printf ("%s\n\n%s\n\n%s", what, _("Use Wi-Fi: it is large. You can go on using the phone while "
-                                                         "it comes."), facts);
-  else
-    message = g_strdup_printf ("%s\n\n%s", what, facts);
-  vibeos_dialog_set_message (dialog, message);
-  if (state == DICTATE_CHIP_DOWNLOADING)
-    {
-      vibeos_dialog_add_button (dialog, _("Stop the download"), STOP);
-      vibeos_dialog_add_button (dialog, _("Close"), VIBEOS_RESPONSE_CANCEL);
-    }
-  else if (state == DICTATE_CHIP_ABSENT)
-    {
-      vibeos_dialog_add_button (dialog, _("Cancel"), VIBEOS_RESPONSE_CANCEL);
-      vibeos_dialog_add_button (dialog, _("Download"), VIBEOS_RESPONSE_OK);
-    }
-  else
-    {
-      vibeos_dialog_add_button (dialog, _("Remove"), REMOVE);
-      vibeos_dialog_add_button (dialog, _("Close"), VIBEOS_RESPONSE_CANCEL);
-    }
-  g_object_set_data (G_OBJECT (dialog), "dictate-chip", (gpointer) id);
-  return dialog;
-}
-
 static void
 on_eyes_response (VibeosDialog *dialog, int response, gpointer data)
 {
-  if (response == VIBEOS_RESPONSE_OK)
-    dictate_chip_download (dictate_chip_get_default (), DICTATE_CHIP_EYES);
+  dictate_chip_dialog_answer (dialog, response, NULL);
 }
 
 void
@@ -668,7 +615,7 @@ dictate_chat_offer_eyes (GtkWidget *window)
 
   if (dictate_chip_get_state (dictate_chip_get_default (), DICTATE_CHIP_EYES) != DICTATE_CHIP_ABSENT)
     return;
-  dialog = chip_dialog_new (DICTATE_CHIP_EYES);
+  dialog = dictate_chip_dialog_new (DICTATE_CHIP_EYES);
   g_signal_connect (dialog, "response", G_CALLBACK (on_eyes_response), NULL);
   vibeos_dialog_present (dialog, window);
 }
@@ -677,7 +624,7 @@ dictate_chat_offer_eyes (GtkWidget *window)
 static void
 chip_dialog (Page *p, const char *id, gboolean choose_it)
 {
-  VibeosDialog *dialog = chip_dialog_new (id);
+  VibeosDialog *dialog = dictate_chip_dialog_new (id);
 
   dialog_for (dialog, p, NULL);
   g_object_set_data (G_OBJECT (dialog), "dictate-choose", GINT_TO_POINTER (choose_it));

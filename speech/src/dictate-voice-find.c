@@ -15,7 +15,12 @@ static const char *const TINY_VOCA_LANGUAGES[] = { "ru", NULL };
 gboolean
 dictate_voice_has_genders (const char *language)
 {
-  return language && g_strv_contains (TINY_VOCA_LANGUAGES, language);
+  g_autofree char *chip = NULL;
+
+  if (language && g_strv_contains (TINY_VOCA_LANGUAGES, language))
+    return TRUE;
+  /* (the chip's voices are a woman's and a man's too) */
+  return (chip = dictate_npu_chip (language, TRUE)) != NULL;
 }
 
 static gboolean
@@ -41,6 +46,17 @@ tiny_voca_whole (const char *dir)
   static const char *const FILES[] = { "model.onnx", "model.json", NULL };
 
   return has_files (dir, FILES) && has_files (dir, RUSSIAN_FILES);
+}
+
+/* `language`'s voice on the phone's own chip, whole: its file */
+static char *
+chip_whole (const char *language)
+{
+  g_autofree char *dir = dictate_npu_chip (language, TRUE);
+
+  if (!dir || (g_str_equal (language, "ru") && !has_files (dir, RUSSIAN_FILES)))
+    return NULL;
+  return g_build_filename (dir, DICTATE_NPU_VOICE_FILE, NULL);
 }
 
 /* a voice on the neural processor whole in `dir`, for `language`; its description's path */
@@ -142,6 +158,12 @@ dictate_voices_found (const char *language)
 
   if (!plain_language (language))
     return found;
+  {
+    char *chip = chip_whole (language);
+
+    if (chip)
+      add_found (found, dictate_npu_chip_id (language, TRUE), chip, TRUE);
+  }
   dirs = voice_dirs (language);
   for (guint i = 0; i < dirs->len; i++)
     {
@@ -212,9 +234,12 @@ char *
 dictate_voice_find (const char *language)
 {
   g_autoptr (GPtrArray) dirs = NULL;
+  char *chip;
 
   if (!plain_language (language))
     return NULL;
+  if ((chip = chip_whole (language)))
+    return chip;
   dirs = voice_dirs (language);
   for (guint i = 0; i < dirs->len; i++)
     {
@@ -230,7 +255,7 @@ dictate_voice_find (const char *language)
       g_autoptr (GPtrArray) names = g_ptr_array_new_with_free_func (g_free);
       const char *name;
 
-      if (dictate_voice_has_genders (language))
+      if (g_strv_contains (TINY_VOCA_LANGUAGES, language))
         {
           g_autofree char *tiny_voca = g_build_filename (dirs->pdata[i], TINY_VOCA_DIR, NULL);
           if (tiny_voca_whole (tiny_voca))

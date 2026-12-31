@@ -487,6 +487,7 @@ static const HeadClass HEADS[] = {
 
 struct _DictateRecogniser {
   DictateNpu *npu;      /* a model on the neural processor: nothing below is there */
+  char *language;       /* its, what is spoken */
   OrtSession *session;
   OrtMemoryInfo *memory;
   char *inputs[2];      /* the graph's: the features and their count (GigaAM's exports name them differently:
@@ -536,6 +537,7 @@ load (const DictateModel *model, char **error)
         }
       self = g_new0 (DictateRecogniser, 1);
       self->npu = npu;
+      self->language = g_strdup (model->language);
       return self;
     }
   if (!ort_init (error))
@@ -675,6 +677,7 @@ static void
 unload (DictateRecogniser *self)
 {
   dictate_npu_free (self->npu);
+  g_free (self->language);
   if (self->head)
     self->head_class->free (self->head);
   if (self->session)
@@ -751,7 +754,7 @@ pass (DictateStream *self, guint n)
     {
       g_autoptr (GError) npu_error = NULL;
 
-      text = dictate_npu_hear (model->npu, (const float *) self->audio->data, n, &npu_error);
+      text = dictate_npu_hear (model->npu, model->language, (const float *) self->audio->data, n, &npu_error);
       if (!text)
         g_warning ("the neural processor did not hear: %s", npu_error->message);
       self->pass_us = g_get_monotonic_time () - start;

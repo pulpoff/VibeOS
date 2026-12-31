@@ -1,7 +1,6 @@
 /* dictate-chip: see dictate-chip.h. */
 #include "dictate-chip.h"
 
-#include <gio/gunixsocketaddress.h>
 #include <glib/gi18n-lib.h>
 #include <gtk/gtk.h>
 #include <json-glib/json-glib.h>
@@ -32,6 +31,42 @@ static const DictateFile LFM3_VL[] = {
   { NULL }
 };
 
+/* NVIDIA's stt_multilingual_fastconformer_hybrid_large_pc_blend_eu (CC BY 4.0), as sherpa-onnx exported it, and
+ * tiny-voca's voices (Apache-2.0), Russian with its front end's stress data (dictate-download.c has the same): each at
+ * one revision. A model comes last: the service begins with it */
+#define HEARING "https://huggingface.co/csukuangfj/sherpa-onnx-nemo-fast-conformer-ctc-be-de-en-es-fr-hr-it-pl-ru-uk-20k" \
+                "/resolve/0ef311bd5a950818b5332b294aadb680f90a447f/"
+#define VOCA_RU "https://huggingface.co/egnch/tiny-voca-ru/resolve/406538817cc365e55b6571c12b81ca74e4cb878c/"
+#define VOCA_EN "https://huggingface.co/n4ze3m/tiny-voca/resolve/5fe06641d0afecb3c04bc9faca2cf64d9b2b1600/"
+#define VOCA_RU_DATA "https://raw.githubusercontent.com/yilbegan/tiny-voca-ru/" \
+                     "aa7086b3b6522f5a5d8cadb11cc5c8b3fde98784/src/tiny_voca_ru/frontend/data/"
+
+static const DictateFile FASTCONFORMER[] = {
+  { "tokens.txt", 24057, "bc7068b51c00a995dd9562385768b45a9f8ca41fffa5cb11137bdbcc04e7f6f0", HEARING "tokens.txt" },
+  { "model.onnx", 461313276, "b0e77792202b0113e8439b5cff88e24119016f861425940a45f57568137dec4b", HEARING "model.onnx" },
+  { NULL }
+};
+static const DictateFile TINY_VOCA_RU[] = {
+  { "NOTICE", 1167, "b4aa174906ece3851ad63e42f219e00ea289a30ffc37b8d11b812de15b60e3dd", VOCA_RU "NOTICE" },
+  { "LICENSE-ruaccent", 1584, "620b0f9b112f013b9856aabeac3a472f6531695ba7b76989951391da28515ea6",
+    VOCA_RU_DATA "LICENSE-ruaccent" },
+  { "stress.txt.gz", 1436313, "5db248f5131abe59bf7b20a6ee1ffec8f946bfeb7e5bb69cbe6c6a6a1735e539",
+    VOCA_RU_DATA "stress.txt.gz" },
+  { "omograph_vocab.txt.gz", 128594, "8c88fb8ff6a196a679f186d9a5e0820e170c8eae82f476a065dd0d7bb5f5bef5",
+    VOCA_RU_DATA "omograph_vocab.txt.gz" },
+  { "accent.onnx", 803402, "4e393144e45626f6f1062a0784ef06f921b97321a8e7b87ac2a09a892286500a",
+    VOCA_RU_DATA "accent.onnx" },
+  { "omograph.onnx", 10517401, "420bb1c83a5c3b5de01692fc7f73be333c6ffb181c30fe32b42294ebaa205b7d",
+    VOCA_RU "onnx/omograph.onnx" },
+  { "model.onnx", 21398935, "52427c7cba5cd0ae92634d93fd52ed7fb42935617bb3393f0d89a9d069210f42", VOCA_RU "onnx/model.onnx" },
+  { NULL }
+};
+static const DictateFile TINY_VOCA_EN[] = {
+  { "LICENSE", 11358, "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30", VOCA_EN "LICENSE" },
+  { "model.onnx", 21386372, "fe6d918791a15b82e37465981d7f27a070e46b46635e5a3482fc8dff87a1ae46", VOCA_EN "onnx/model.onnx" },
+  { NULL }
+};
+
 /* TRANSLATORS: a model's licence, in the dialog that downloads it */
 #define LFM_LICENCE N_("LFM Open License 1.0: free, for companies with yearly revenue below 10 million US dollars")
 
@@ -41,6 +76,13 @@ static const DictatePack PACKS[] = {
     NULL, LFM3, .number = 1 },
   { "chip", DICTATE_PACK_MODEL, 0, "LFM3-VL 2B", LFM_LICENCE, "https://huggingface.co", "npu/" DICTATE_CHIP_EYES,
     NULL, LFM3_VL, .number = 2 },
+  { "chip", DICTATE_PACK_MODEL, 0, "FastConformer, 10 languages", "CC BY 4.0", "https://huggingface.co",
+    "npu/" DICTATE_NPU_HEARING, NULL, FASTCONFORMER, .number = 3 },
+  { "chip", DICTATE_PACK_MODEL, 0, "tiny-voca-ru voice",
+    "Apache-2.0; stress data MIT; trained on synthetic speech (Qwen3-TTS), CC BY 4.0", "https://huggingface.co",
+    "npu/" DICTATE_NPU_RUSSIAN, NULL, TINY_VOCA_RU, .number = 4 },
+  { "chip", DICTATE_PACK_MODEL, 0, "tiny-voca voice", "Apache-2.0", "https://huggingface.co",
+    "npu/" DICTATE_NPU_ENGLISH, NULL, TINY_VOCA_EN, .number = 5 },
 };
 #define N_PACKS G_N_ELEMENTS (PACKS)
 
@@ -61,14 +103,6 @@ enum { SIGNAL_CHANGED, SIGNAL_FAILED, N_SIGNALS };
 static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE (DictateChip, dictate_chip, G_TYPE_OBJECT)
-
-GSocketConnectable *
-dictate_chip_address (void)
-{
-  g_autofree char *path = g_build_filename (g_get_user_runtime_dir (), "vibeos-npu", "api", NULL);
-
-  return G_SOCKET_CONNECTABLE (g_unix_socket_address_new (path));
-}
 
 static const char *
 id_at (guint i)
@@ -99,7 +133,7 @@ dictate_chip_licence (const char *id)
 {
   const DictatePack *pack = dictate_chip_pack (id);
 
-  return pack ? _(pack->licence) : NULL;
+  return pack && *pack->licence ? _(pack->licence) : NULL;
 }
 
 static void

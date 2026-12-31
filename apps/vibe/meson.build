@@ -74,7 +74,7 @@ vibe_sources = ['src/dictate-stage.c', 'src/vibe-photo.c', 'src/vibe-band.c', 's
                 'src/dictate-settings-rows.c', 'src/dictate-speech-page.c', 'src/dictate-language-page.c',
                 'src/dictate-models-page.c',
                 'src/dictate-dev-page.c', 'src/dictate-agent-page.c', 'src/dictate-projects-page.c',
-                'src/dictate-chat-page.c', 'src/dictate-check.c']
+                'src/dictate-chat-page.c', 'src/dictate-chip-dialog.c', 'src/dictate-check.c']
 
 vibeos_vibe = executable('vibeos-vibe', 'src/vibe-main.c', 'src/vibe-window.c', 'src/vibe-watchdog.c',
                          dictate / 'src/dictate-env.c',
