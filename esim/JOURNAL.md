@@ -303,3 +303,8 @@ S10e SAP findings:
 - The modem no longer has to be restarted after profile management; the earlier
   `failed / sim-missing` wall after bridge stop/start is avoided by never stopping the bridge
   for profile operations.
+
+- PR: https://github.com/pulpoff/VibeOS/pull/125 (branch `esim-app`).
+- Final hardware check after reboot: the `vibeos-esimd` user unit started the bridge at login,
+  the control socket was present, ModemManager saw the modem (`searching`), and the app showed
+  the enabled test profile and the running bridge.
