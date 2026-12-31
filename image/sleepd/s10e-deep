@@ -27,6 +27,9 @@
 #     mode 1, off while the SoC sleeps, the night of 2026-12-23 hung in its 11th deep sleep (03:18:57: no watchdog,
 #     no panic, pstore empty), and the other mode-1 sets of that night died at their first wake. The registers are
 #     read from the s2mps19's regmap in debugfs; when they cannot be read, not now either.
+#   - The neural processor is at work (exynos9820_npu, for npu/exynos9820). The one deep sleep begun like that hung
+#     (2026-12-31 22:57). With the driver loaded and the processor off, as it is two seconds after the last request, 10
+#     deep sleeps in 10 came back, and it calculated correctly after them (2027-01-01).
 #   - The charger or a USB cable is in. The max77705's interrupt (~3/s while charging) ends every deep sleep at once
 #     (errno 16, 2026-12-15), and on the cable there is no battery to save.
 #   - Wi-Fi came up (was loaded, reloaded or reset) less than WIFI_SETTLE s ago, or is being loaded or reloaded right
@@ -131,6 +134,7 @@ LOGLEVEL=${S10E_DEEP_LOGLEVEL:-7}
 PMTIMES=${S10E_DEEP_PM_TIMES:-0}
 REGMAP=$R/sys/kernel/debug/regmap
 MODULES=$R/proc/modules
+NPU_PM=$R/sys/bus/platform/devices/17900000.npu-direct/power/runtime_status
 KVER=$R/proc/sys/kernel/version
 BOOTID=$R/proc/sys/kernel/random/boot_id
 SLEEPD_BIN=$R/usr/local/sbin/s10e-sleepd
@@ -189,6 +193,9 @@ pmic_state() {
 
 # test_modules: the s2mps19 test modules loaded (s10e_pmic_sleep, _sleep2, _sleep3 of 2026-12-22/23)
 test_modules() { awk '$1 ~ /^s10e_pmic_sleep/ { printf "%s%s", s, $1; s = " " }' "$MODULES" 2>/dev/null; }
+
+# npu_works: the neural processor is powered for a program
+npu_works() { [ "$(cat "$NPU_PM" 2>/dev/null)" = active ]; }
 
 # setup_desc: what a deep sleep's setup is made of, on one line (its sha256's first 8 hex digits: the fingerprint)
 setup_desc() {
@@ -296,6 +303,10 @@ why_not() {
 	tm=$(test_modules)
 	if [ -n "$tm" ]; then
 		echo "a PMIC test module is loaded ($tm)"
+		return 1
+	fi
+	if npu_works; then
+		echo "the neural processor is at work"
 		return 1
 	fi
 	if ! pm=$(pmic_state); then

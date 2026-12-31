@@ -529,6 +529,15 @@ H prepare > "$T/why.txt"; st=$?
 check "a PMIC test module loaded: not now, the reason, nothing changed" sh -c "[ $st = 3 ] && grep -qx 'a PMIC test module is loaded (s10e_pmic_sleep3)' $T/why.txt"
 check "  and the settings as they were" armed_back
 echo 's10e_mif_sleep 12288 0 - Live 0xffff80007a630000 (O)' > "$R/proc/modules"
+mkdir -p "$R/sys/bus/platform/devices/17900000.npu-direct/power"
+echo active > "$R/sys/bus/platform/devices/17900000.npu-direct/power/runtime_status"
+H prepare > "$T/why.txt"; st=$?
+check "the neural processor at work: not now, the reason" sh -c "[ $st = 3 ] && grep -qx 'the neural processor is at work' $T/why.txt"
+check "  and the settings as they were" armed_back
+echo suspended > "$R/sys/bus/platform/devices/17900000.npu-direct/power/runtime_status"
+H status > "$T/status.txt"
+check "its driver loaded and the processor off: no reason against a deep sleep" sh -c "grep -q '^deep sleep: ' $T/status.txt && ! grep -q 'neural' $T/status.txt"
+echo 's10e_mif_sleep 12288 0 - Live 0xffff80007a630000 (O)' > "$R/proc/modules"
 pmic_regs 23=79 26=59
 H prepare > "$T/why.txt"; st=$?
 check "BUCK3M/BUCK4M at mode 1 (the 12-23 night's group 3): not now, the reason" sh -c "[ $st = 3 ] && grep -qx 'the PMIC is not at its deep-sleep baseline (modes 331133333333333 sel bf/ff; deep sleep only with modes 333333333333333 sel bf/ff)' $T/why.txt"
