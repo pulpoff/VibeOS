@@ -774,7 +774,9 @@ strip_draw (gpointer data)
   Strip *slot = &st->strips[0];
 
   st->draw_idle = 0;
-  if (!renderer || !st->page || st->wanted < 0 || strip_at (st, st->wanted))
+  /* a window in the background may have given its renderer's buffers back (libvibeos's vibeos-hidden.c): no strip is
+   * drawn then, and the next drawing of the view, with the renderer realized again, asks for it anew */
+  if (!renderer || !gsk_renderer_is_realized (renderer) || !st->page || st->wanted < 0 || strip_at (st, st->wanted))
     return G_SOURCE_REMOVE;
   /* a free place, or the one of the strip that is farthest away */
   for (int i = 0; i < N_STRIPS; i++) {
