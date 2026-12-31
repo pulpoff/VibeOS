@@ -89,7 +89,8 @@ void layernorm_s16(const s16 *x, int n, const s16 *g, const s32 *b, float eps, i
 {
 	s32 s = 0, hi = 0, lo = 0, mean; int r, t;
 	for (int i = 0; i < n; i++) s += x[i];
-	mean = (s + n / 2) >> __builtin_ctz(n);				/* n is a power of two */
+	mean = (s + n / 2) >> __builtin_ctz(n);				/* n is a power of two, or 3 times one */
+	if (n >> __builtin_ctz(n) == 3) mean = (mean * 10923 + 16384) >> 15;
 	for (int i = 0; i < n; i++) { s32 d = sat16(x[i] - mean), p = d * d; hi += p >> 15; lo += p & 32767; }	/* exact in two 32-bit sums */
 	t = split15(1024 * rsqrt(((float)hi * 32768 + (float)lo) * (1.0f / n) + eps), &r);	/* to unit variance in Q10 */
 	for (int i = 0; i < n; i++) y[i] = sat16(rshr(sat16(rshr(sat16(x[i] - mean) * r, t)) * g[i], sh) + b[i]);

@@ -4,8 +4,8 @@
  * It converts the model with the values there are, runs it, and writes what it saw; what ran into its limit is given four times the room.  Again, until
  * nothing changes: three or four rounds from nothing.  Then half as much room again stays free (unit_of() in convert/hear.c). */
 #define STT_TAP
-#include "../hear/engine.c"
-#include "../convert/hear.h"
+#include "../speech/hear.c"
+#include "../convert/convert.h"
 #include <fcntl.h>
 #include <math.h>
 #include <stdio.h>

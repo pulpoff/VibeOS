@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* engine.h: FastConformer speech recognition in integers. One thread, no locks, no allocation:
+/* hear.h: FastConformer speech recognition in integers. One thread, no locks, no allocation:
  * stt_plan says how much work memory a model needs, stt_open places everything in it once, stt_run only reuses it. */
 #pragma once
-#include "fmt.h"
+#include "hearfile.h"
 enum { OP_MEL, OP_SUB, OP_MATMUL, OP_REQUANT, OP_QUANT, OP_NORM, OP_SWISH, OP_ATT_MATMUL, OP_ATT_REQUANT, OP_ATT_PACK, OP_SOFTMAX, OP_DWCONV, OP_GLU, OP_ADD, OP_HEAD, OP_DECODE, OP_N };
 #define OP_NAMES { "log-mel", "subsampling", "matmul", "requant", "quant", "layernorm", "swish", "attention matmul", "attention requant", "attention pack", "softmax", "dwconv", "glu", "add", "ctc head", "transducer" }
 typedef unsigned long long u64;

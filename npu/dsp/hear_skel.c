@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* hear_skel.c: hearing on the DSP: ../hear/engine.c with the vector operations of ops_hvx.h */
-#include "../hear/ops.c"
+/* hear_skel.c: hearing on the DSP: ../speech/hear.c with the vector operations of ops_hvx.h */
+#include "../speech/ops.c"
 #pragma clang diagnostic ignored "-Wunused-function"
 #define pack8 v_pack8
 #define matmul_p8 v_matmul_p8
@@ -27,7 +27,7 @@
 #define fft256_s32 v_fft256_s32
 #define split_s32 v_split_s32
 #define mel_s32 v_mel_s32
-#include "../hear/engine.c"
+#include "../speech/hear.c"
 
 typedef union { struct { void *pv; u32 nLen; } buf; u64 h64; } remote_arg;
 extern int qurt_hvx_lock(int), qurt_hvx_unlock(void);

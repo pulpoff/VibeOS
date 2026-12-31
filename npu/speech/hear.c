@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-// engine.c: log-mel, subsampling by 8, conformer layers, CTC or transducer greedy decoding; see engine.h
-#include "engine.h"
+// hear.c: log-mel, subsampling by 8, conformer layers, CTC or transducer greedy decoding; see hear.h
+#include "hear.h"
 #include <string.h>
 #define DO(op, ...) do { u64 t0_ = stt_clock(); __VA_ARGS__; s->t[op] += stt_clock() - t0_; } while (0)
 #define LAYER ((int)(l - s->h->l))

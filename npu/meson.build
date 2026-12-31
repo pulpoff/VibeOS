@@ -2,7 +2,7 @@
 # each phone it knows and chooses when it starts.
 #   server/     the socket, the chat protocol, LFM3's own text, pictures
 #   engine/     the models in portable C, integers only
-#   hear/       hearing in portable C, integers only
+#   speech/     hearing and speaking in portable C, integers only
 #   dsp/        the POCO X3 NFC's compute DSP: the engine, and the programs that run on the DSP itself (clang's Hexagon target)
 #   convert/    the models as their makers publish them -> the engine's files, on the phone
 project('vibeos-npu', 'c', version: '0.1.0', license: 'GPL-3.0-or-later', meson_version: '>= 1.0',
@@ -19,13 +19,14 @@ add_project_arguments('-DPROGRAMS="@0@"'.format(programs), '-DTABLES="@0@"'.form
 executable('vibeos-npu', 'server/main.c', 'server/prompt.c', 'server/picture.c', 'dsp/engine.c', 'engine/tok.c',
            dependencies: [dependency('gdk-pixbuf-2.0'), libm], install: true, install_dir: libexec)
 # the same bits on every phone: no fused multiply-adds
-convert = executable('vibeos-npu-convert', 'convert/convert.c', 'convert/hear.c', dependencies: libm, c_args: '-ffp-contract=off', install: true, install_dir: libexec)
-install_data('convert/tables/classes.u32', 'convert/tables/order.i32', 'convert/tables/ranges.f64', 'convert/tables/mel.bin', 'convert/tables/hear.f32', install_dir: tables)
+convert = executable('vibeos-npu-convert', 'convert/convert.c', 'convert/hear.c', 'convert/say.c', dependencies: libm, c_args: '-ffp-contract=off', install: true, install_dir: libexec)
+install_data('convert/tables/classes.u32', 'convert/tables/order.i32', 'convert/tables/ranges.f64', 'convert/tables/mel.bin', 'convert/tables/hear.f32',
+             'convert/tables/say-ru.f64', 'convert/tables/say-en.f64', install_dir: tables)
 
 clang = find_program('clang')
 lld = find_program('ld.lld')
 python = find_program('python3')
-foreach name : ['llm', 'hear']
+foreach name : ['llm', 'hear', 'say']
   custom_target(name, output: 'lib@0@_skel.so'.format(name), depend_files: files('dsp/@0@_skel.c'.format(name)),
                 command: [files('dsp/program.sh'), clang, lld, python, meson.current_source_dir(), '@PRIVATE_DIR@', name, '@OUTPUT@'],
                 install: true, install_dir: programs)

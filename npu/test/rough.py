@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """rough.py PROGRAM_ROOT MODELS: the service when things go wrong.  PROGRAM_ROOT: where the package's files lie (DESTDIR/usr), MODELS: the converted models.
 Starts services of its own on a socket of its own, on the phone with the chip; FILES (ask.py) for a request with tools."""
-import http.client, json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time
+import array, http.client, json, os, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 root, models = sys.argv[1:3]; T = tempfile.mkdtemp(prefix='npu'); os.environ['XDG_RUNTIME_DIR'] = T
 import ask
 
@@ -39,6 +39,29 @@ except SystemExit as e: died = str(e)
 check('the chip gave up: said so', 'gave up' in died, died); check('and the next one is answered', say('Say yes.')); check('a path that is not there', get('/v1/nothing')[0] == 404)
 s = socket.socket(socket.AF_UNIX); s.connect(ask.API); s.send(b'POST /v1/chat/completions HTTP/1.1\r\nContent-Length: 99999999\r\n\r\n'); check('far too much', b'413' in s.recv(100)); s.close()
 s = socket.socket(socket.AF_UNIX); s.connect(ask.API); s.send(b'\x00\xff nonsense\r\n\r\n'); s.settimeout(3); check('nonsense', b'404' in s.recv(100)); s.close(); stop(p)
+
+# speaking and hearing: "The capital of Australia is Canberra, not Sydney." in the voice's own symbols
+SAY = {'voice': 'en', 'speaker': 0, 'speed': 1,
+       'tokens': [1, 26, 43, 3, 21, 51, 17, 47, 41, 74, 3, 52, 24, 3, 55, 27, 19, 36, 59, 35, 64, 3, 47, 28, 3, 21, 51, 33, 18, 50, 36, 43, 5, 33, 53, 19, 3, 27, 47, 20, 33, 48, 6, 2],
+       'stress': [0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0]}
+def post(path, body, some=None):
+    s = socket.socket(socket.AF_UNIX); s.connect(ask.API); c = http.client.HTTPConnection('phone'); c.sock = s; c.request('POST', '/v1/audio/' + path, body); r = c.getresponse()
+    return r.status, r.read(some) if some else r.read()
+def speak(**more): return post('speech', json.dumps(dict(SAY, **more)))
+def hear(pcm): a, b = post('transcriptions', pcm); return a, json.loads(b).get('text')
+def lower(pcm):		# 24 kHz -> 16 kHz
+    x = array.array('h', pcm); return array.array('h', [x[i * 3 // 2] if i % 2 == 0 else (x[i * 3 // 2] + x[min(i * 3 // 2 + 1, len(x) - 1)]) // 2 for i in range(len(x) * 2 // 3)]).tobytes()
+p = start(models, T + '/c'); a, sound = speak(); b, text = hear(lower(sound)); check('said and heard', a == b == 200 and 'capital of Australia' in text and 'Sydney' in text, text)
+check('no sound at all, one sample, half a one', [hear(x) for x in (b'', b'\0\0', b'\0')] == [(200, '')] * 3); check('silence is no words', hear(bytes(320000)) == (200, ''))
+long = lower(sound) + bytes(16000); long = (long * 40)[:1920000]; t = time.time(); a, text = hear(long); check('a minute, cut where it is quiet', a == 200 and text.count('Sydney') > 13, '%d times, %.1f s' % (text.count('Sydney'), time.time() - t))
+check('more than a minute: 413', post('transcriptions', long + b'\0\0')[0] == 413)
+check('wrong tokens, stress missing, nothing', [speak(tokens=[9999] * 3, stress=[0] * 3)[0], speak(stress=[0])[0], speak(tokens=[], stress=[])[0]] == [400] * 3)
+check('another speaker is not there', speak(speaker=7)[0] == 400); check('a voice that is not there: 503', speak(voice='xx')[0] == 503)
+check('too long for one breath', [speak(tokens=[30] * 600, stress=[0] * 600)[0], speak(tokens=[20, 30] * 200, stress=[1] * 400, speed=.25)[0]] == [413] * 2)
+for i in range(6): post('speech', json.dumps(dict(SAY, speed=.4)), 1000 * i + 1)
+t = time.time(); check('hung up while it speaks: the next one hears', speak()[1] == sound, '%.1f s' % (time.time() - t))
+m = [{'role': 'user', 'content': 'My cat is called Muffin. Say hello to her.'}]; m += [{'role': 'assistant', 'content': ''.join(x for k, x in ask.ask(m, 40) if k == 'text')}, {'role': 'user', 'content': 'What is she called?'}]
+speak(); hear(lower(sound)); check('a conversation goes on behind it', 'Muffin' in ''.join(x for k, x in ask.ask(m, 40) if k == 'text')); stop(p)
 
 os.makedirs(T + '/m/lfm3'); open(T + '/m/lfm3/LFM3-1.7B-QAD-Q4_0.gguf', 'wb').write(b'GGUF' + os.urandom(5000)); p = start(T + '/m', T + '/c')
 for _ in range(40):

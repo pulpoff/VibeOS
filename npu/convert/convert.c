@@ -5,13 +5,14 @@
  *   vibeos-npu-convert TABLES draft DRAFT.gguf OUT.draft    the small model that guesses ahead
  *   vibeos-npu-convert TABLES eye MMPROJ.gguf OUT.bin       the model's eye
  *   vibeos-npu-convert TABLES hear model.onnx OUT.bin       NVIDIA's FastConformer (hear.c), tokens.txt beside it
+ *   vibeos-npu-convert TABLES say-ru model.onnx OUT.bin     a tiny-voca voice (say.c), Russian or English (say-en)
  * TABLES: the directory with order.i32 (output column -> token, frequent ones first), classes.u32 (kinds of letters) and ranges.f64.
  * The files are mapped and written front to back; own memory: a few megabytes.  The same numbers, bit for bit, as ../export/ *.py make. */
 #include "../engine/llm.h"
 #include "../engine/ops.h"
 #include "../engine/draft.h"
 #include "../engine/eye.h"
-#include "hear.h"
+#include "convert.h"
 #include <fcntl.h>
 #include <math.h>
 #include <stdarg.h>
@@ -344,9 +345,9 @@ static void eye_file(const char *from, const char *to)
 }
 int main(int c, char **v)
 {
-	if (c < 5) die("usage: vibeos-npu-convert TABLES model|signs|draft|eye|hear FROM TO");
+	if (c < 5) die("usage: vibeos-npu-convert TABLES model|signs|draft|eye|hear|say-ru|say-en FROM TO");
 	snprintf(tables, sizeof tables, "%s", v[1]);
 	if (!strcmp(v[2], "model")) model(v[3], v[4]); else if (!strcmp(v[2], "signs")) signs(v[3], v[4]); else if (!strcmp(v[2], "draft")) drafter(v[3], v[4]); else if (!strcmp(v[2], "eye")) eye_file(v[3], v[4]);
-	else if (!strcmp(v[2], "hear")) hear_convert(tables, v[3], v[4]); else die("what is %s?", v[2]);
+	else if (!strcmp(v[2], "hear")) hear_convert(tables, v[3], v[4]); else if (!strncmp(v[2], "say-", 4)) say_convert(tables, v[2] + 4, v[3], v[4]); else die("what is %s?", v[2]);
 	return 0;
 }

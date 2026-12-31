@@ -16,6 +16,7 @@ enum {
 	E_WORDS = 1024 + 512,		/* tokens of one answer, a hidden thought included */
 	E_RULES = 8192,
 	E_ROWS = 320, E_WIDTH = 2048,	/* a picture's rows, and the numbers in one */
+	E_SAY = 512,			/* tokens spoken in one breath */
 	E_SOUND = 24000 * 40,		/* samples: 40 s at 24 kHz, a minute at 16 kHz */
 	E_TEXT = 16384,
 };
@@ -27,7 +28,7 @@ enum engine_job {
 	JOB_LOOK,	/* `patches`: down * across rows of 768 bytes (colour, line, column, each value - 128; the four patches of a 2 x 2 block follow
 			 * each other).  Its result, down * across / 4 rows, stands where JOB_WRITE's tokens are negative: token -1 - i is row i */
 	JOB_HEAR,	/* sound[0..n): 16 kHz, one channel, 16 bits -> text (UTF-8); `language` is a code, "" when nobody knows */
-	JOB_SAY,	/* tokens[0..n): the voice's own symbols, stress[0..n) -> sound at `rate`, a piece at a time */
+	JOB_SAY,	/* tokens[0..n): the own symbols of `voice` (a pack), stress[0..n) -> sound at `rate`, a piece at a time; rate 0: too long */
 	JOBS
 };
 enum { MODEL_WORDS, MODEL_SEES };	/* two language models: one for words and actions, one that sees */

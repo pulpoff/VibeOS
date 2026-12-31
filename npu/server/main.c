@@ -33,7 +33,7 @@
 #ifndef TABLES
 #define TABLES "/usr/share/vibeos-npu"
 #endif
-enum { CONNS = 8, IN = 6 << 20, OUT = 2 * sizeof(int16_t) * E_SOUND, SAID = 1 << 16, THOUGHT = 300, SWAP_BACK = 20000, STATES = 6 };
+enum { CONNS = 8, IN = 6 << 20, OUT = 2 * sizeof(int16_t) * E_SOUND + 4096, SAID = 1 << 16, THOUGHT = 300, SWAP_BACK = 20000, STATES = 6 };
 enum at { FREE, COMING, WAITING, SERVED, GOING };		/* a connection: nobody, its request comes in, waits its turn, is worked on, its answer goes out */
 static struct conn { enum at at; int fd, len, sent, outlen; unsigned turn, born; char *body; int nbody; char in[IN], out[OUT]; } conns[CONNS];
 static const struct engine *const engines[] = { &engine_sm7150 }, *engine_here;
@@ -347,6 +347,36 @@ static void hear_done(void)
 	whole(busy, "200 OK", said);
 }
 
+/* ---- speaking: {"voice": "ru", "speaker": 0, "speed": 1, "pitch": 0, "tokens": [...], "stress": [...]} -> 16-bit samples as they are made, until the end */
+static int said_;		/* samples passed on */
+static int numbers(const char *list, int max, void (*set)(int i, int v)) { int n = 0; for (const char *v = js_item(list); v; v = js_next(v)) { if (n == max) return -1; set(n++, atoi(v)); } return n; }
+static void set_token(int i, int v) { sh->tokens[i] = v; }
+static void set_stress(int i, int v) { sh->stress[i] = v < 0 || v > 2 ? 255 : v; }
+static float number(const char *o, const char *key, float or) { const char *v = js_member(o, key); return v ? strtof(v, NULL) : or; }
+static void say_begin(struct conn *c)
+{
+	char voice[16], id[40]; js_text(js_member(c->body, "voice"), voice, sizeof voice); snprintf(id, sizeof id, "tiny-voca-%s", voice);
+	if (!(engine_here->can >> JOB_SAY & 1) || !has(id)) { whole(c, "503 Service Unavailable", "{\"error\":{\"message\":\"The voice is not on this phone yet.\",\"code\":\"absent\"}}\n"); return; }
+	const int n = numbers(js_member(c->body, "tokens"), E_SAY, set_token), m = numbers(js_member(c->body, "stress"), E_SAY, set_stress);
+	if (n < 0 || m < 0) { whole(c, "413 Content Too Large", "{\"error\":{\"message\":\"Too much for one breath.\"}}\n"); return; }
+	if (!n || n != m) { whole(c, "400 Bad Request", "{\"error\":{\"message\":\"Every token needs its stress.\"}}\n"); return; }
+	snprintf(sh->voice, sizeof sh->voice, "%s", id); sh->n = n; sh->speaker = number(c->body, "speaker", 0); sh->pitch = number(c->body, "pitch", 0);
+	sh->speed = number(c->body, "speed", 1); if (!(sh->speed >= .25f)) sh->speed = .25f; if (sh->speed > 4) sh->speed = 4;
+	said_ = 0;
+	engine_do(JOB_SAY);
+}
+static void say_sound(int done)
+{
+	const int n = __atomic_load_n(&sh->written, __ATOMIC_ACQUIRE);
+	if (done && !n) { whole(busy, sh->rate ? "400 Bad Request" : "413 Content Too Large", sh->rate ? "{\"error\":{\"message\":\"Not this voice's tokens.\"}}\n" : "{\"error\":{\"message\":\"Too much for one breath.\"}}\n"); return; }
+	if (n > said_) {
+		if (!said_) put(busy, "HTTP/1.1 200 OK\r\nContent-Type: audio/L16;rate=%d;channels=1\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n", sh->rate);
+		if (busy->sent == busy->outlen) busy->sent = busy->outlen = 0;
+		memcpy(busy->out + busy->outlen, sh->sound + said_, 2 * (n - said_)); busy->outlen += 2 * (n - said_); said_ = n;
+	}
+	if (done) end(busy); else flush(busy);
+}
+
 /* ---- requests */
 static int asks(const struct conn *c, const char *path) { return strstr(c->in, path) != NULL; }
 static void begin(struct conn *c)
@@ -354,6 +384,7 @@ static void begin(struct conn *c)
 	busy = c; c->at = SERVED;
 	if (!strncmp(c->in, "POST ", 5) && asks(c, "/v1/chat/completions ")) chat_begin(c);
 	else if (!strncmp(c->in, "POST ", 5) && asks(c, "/v1/audio/transcriptions ")) hear_begin(c);
+	else if (!strncmp(c->in, "POST ", 5) && asks(c, "/v1/audio/speech ")) say_begin(c);
 	else whole(c, "404 Not Found", "{\"error\":{\"message\":\"There is nothing here.\"}}\n");
 }
 static void next_one(void)	/* the one that waits longest */
@@ -443,7 +474,8 @@ int main(void)
 				if (read(bell, &x, 8) != 8) continue;
 				const int job = DOING();
 				if (busy && job == JOB_WRITE) chat_words(0);
-				else if (!job) { if (!busy) live.len = did <= JOB_LOOK ? 0 : live.len; else if (did == JOB_HEAR) hear_done(); else chat_done(); next_one(); }
+				else if (busy && job == JOB_SAY) say_sound(0);
+				else if (!job) { if (!busy) live.len = did <= JOB_LOOK ? 0 : live.len; else if (did == JOB_HEAR) hear_done(); else if (did == JOB_SAY) say_sound(1); else chat_done(); next_one(); }
 			} else if (w == DOOR) accept_all(door);
 			else if (w == ENGINE) engine_ended(), next_one();
 			else if (w == CONVERT) converted();

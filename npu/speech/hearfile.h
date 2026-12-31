@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* fmt.h: written by fmt.py. The weight file starts with struct hdr; every u32 that names data is a byte offset from the
+/* hearfile.h: written by ../convert/hear.c. The weight file starts with struct hdr; every u32 that names data is a byte offset from the
  * start of the file, 128-byte aligned. Little endian. The file is mapped and used in place. */
 #pragma once
 #include "ops.h"

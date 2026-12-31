@@ -7,7 +7,7 @@
 #include "../engine/draft.h"
 #include "../engine/tok.h"
 #include "../engine/eye.h"
-#include "../hear/quiet.h"
+#include "../speech/quiet.h"
 #include "rpc.h"
 #include "ring.h"
 #include <poll.h>
@@ -241,7 +241,7 @@ static int hear(void)
 {
 	static struct dma weights, room, pcm, words; static uint32_t hears; static int most; const double t = now(); int len = 0;
 	if (!most) {
-		char p[512]; uint32_t none = 0, need = 0, h[9];		/* hear/fmt.h: magic, size, ..., the longest piece in 80 ms */
+		char p[512]; uint32_t none = 0, need = 0, h[9];		/* speech/hearfile.h: magic, size, ..., the longest piece in 80 ms */
 		snprintf(p, sizeof p, "%s/fastconformer/hear.bin", dir);
 		int f = open(p, O_RDONLY | O_CLOEXEC | O_DIRECT), g = open(p, O_RDONLY | O_CLOEXEC);
 		if (f < 0 || g < 0 || pread(g, &h, sizeof h, 0) != sizeof h || h[0] != 0x32545453) return 0;
@@ -263,6 +263,46 @@ static int hear(void)
 		at += n;
 	}
 	fprintf(stderr, "%.1f s heard in %.2f s\n", s->n / 16000., now() - t);
+	return 1;
+}
+
+/* ---- speaking: a voice for each language, both may lie in memory */
+enum { SPOKEN = 3008, PIECE = 256, VOICES = 4 };		/* frames of 256 samples: 32 seconds at most */
+static int say(void)
+{
+	static struct voice { char name[64]; struct dma file, work; } voices[VOICES]; static uint32_t says; static struct dma pcm;
+	const double t = now(); double first = 0; struct voice *v = voices; uint32_t most = SPOKEN, need = 0, ok = 0, o[4] = { 0 }; int r;
+	while (v < voices + VOICES && strcmp(v->name, s->voice)) v++;
+	if (!says && !(says = rpc_module("say"))) return 0;
+	if (!pcm.p) pcm = rpc_take(2 * 48 * PIECE);
+	if (v == voices + VOICES) {
+		char p[512]; struct stat st;
+		snprintf(p, sizeof p, "%s/%s/voice.bin", dir, s->voice);
+		const int f = open(p, O_RDONLY | O_CLOEXEC); if (f < 0 || fstat(f, &st)) return 0;
+		v = voices; while (v < voices + VOICES && *v->name) v++;
+		if (v == voices + VOICES) return 0;		/* more voices than there are: this process ends, the next one begins afresh */
+		v->file = rpc_take(st.st_size); size_t g = 0; ssize_t k; while (g < (size_t)st.st_size && (k = read(f, (char *)v->file.p + g, st.st_size - g)) > 0) g += k;
+		close(f);
+		struct fastrpc_invoke_args a[] = { ARG(&most, 4), ARG(&need, 4) };
+		if (g < (size_t)st.st_size || rpc_call(says, SC(0, 1, 1), a) || !need) return 0;
+		v->work = rpc_take(need);
+		struct fastrpc_invoke_args b[] = { ARG(&most, 4), DMA(v->file, v->file.n), DMA(v->work, v->work.n), ARG(&ok, 4) };
+		if (rpc_call(says, SC(1, 3, 1), b) || !ok) { fprintf(stderr, "%s: not a voice\n", p); return 0; }
+		snprintf(v->name, sizeof v->name, "%s", s->voice);
+	}
+	static int16_t ids[512]; for (int i = 0; i < s->n; i++) ids[i] = s->tokens[i] < 0 || s->tokens[i] > 32767 ? -1 : s->tokens[i];
+	struct { uint32_t n, who; float speed, shift; } q = { s->n, s->speaker, s->speed, s->pitch };
+	struct fastrpc_invoke_args a[] = { ARG(&q, 16), ARG(ids, 2 * s->n), ARG(s->stress, s->n), DMA(v->file, v->file.n), DMA(v->work, v->work.n), ARG(o, 16) };
+	if ((r = rpc_call(says, SC(2, 5, 1), a))) { fprintf(stderr, "the DSP refused to speak: %x\n", r); return 0; }
+	s->rate = o[2] >= most ? 0 : 24000;		/* no frames: not this voice's tokens */
+	for (int at = 0, all = o[2] * PIECE; s->rate && at < all && !s->stop;) {		/* 8 frames, so that it begins soon, then half a second at a time */
+		struct { uint32_t n; float gain; } g = { (at ? 48 : 8) * PIECE, .85f }; uint32_t z[3] = { 0 };
+		struct fastrpc_invoke_args b[] = { ARG(&g, 8), DMA(v->file, v->file.n), DMA(v->work, v->work.n), ARG(z, 12), DMA(pcm, pcm.n) };
+		if (rpc_call(says, SC(3, 3, 2), b) || !z[2]) return 0;
+		memcpy(s->sound + at, pcm.p, 2 * z[2]); at += z[2]; if (!first) first = now();
+		__atomic_store_n(&s->written, at, __ATOMIC_RELEASE); engine_ring(s);
+	}
+	fprintf(stderr, "%d sounds, %.1f s of speech, the first after %.0f ms, all after %.0f ms\n", s->n, s->written / 24000., 1e3 * (first - t), 1e3 * (now() - t));
 	return 1;
 }
 
@@ -291,6 +331,7 @@ static int dsp_serve(struct shared *shared)
 	case JOB_WRITE: return words(1);
 	case JOB_LOOK: return look();
 	case JOB_HEAR: return hear();
+	case JOB_SAY: return say();
 	}
 	return 0;
 }
@@ -309,9 +350,11 @@ static const struct engine_pack packs[] = {
 		{ "model", "LFM3-VL-2B-QAD-Q4_0.gguf", "vl.bin" }, { "signs", "vl.bin", "vl.sgn" }, { "draft", "LFM3-VL-2B-DFlash2-Q4_0.gguf", "vl.draft" },
 		{ "eye", "mmproj-LFM3-VL-2B-F16.gguf", "eye.bin" } } },
 	{ "fastconformer", "hearing", { { "hear", "model.onnx", "hear.bin" } } },
+	{ "tiny-voca-ru", "voice", { { "say-ru", "model.onnx", "voice.bin" } } },
+	{ "tiny-voca-en", "voice", { { "say-en", "model.onnx", "voice.bin" } } },
 	{ 0 }
 };
 const struct engine engine_sm7150 = {
-	.name = "DSP", .here = dsp_here, .can = 1 << JOB_LOAD | 1 << JOB_READ | 1 << JOB_WRITE | 1 << JOB_LOOK | 1 << JOB_HEAR,
+	.name = "DSP", .here = dsp_here, .can = 1 << JOB_LOAD | 1 << JOB_READ | 1 << JOB_WRITE | 1 << JOB_LOOK | 1 << JOB_HEAR | 1 << JOB_SAY,
 	.packs = packs, .state = "dsp2", .vocabulary = dsp_vocabulary, .open = dsp_open, .serve = dsp_serve,
 };
