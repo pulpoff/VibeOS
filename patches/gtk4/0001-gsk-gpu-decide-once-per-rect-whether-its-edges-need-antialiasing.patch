@@ -1,0 +1,259 @@
+From: pulpoff <40654959+pulpoff@users.noreply.github.com>
+Subject: [PATCH] gsk/gpu: Decide once per rect whether its edges need antialiasing
+
+rect_coverage() works out for every pixel how much of it a rect covers. For a
+rect whose edges are on the pixel grid, as nearly all are, the answer is 1 for
+every pixel drawn. On an Adreno 618 that arithmetic took 60% of the time of
+drawing a texture.
+
+The vertex shader knows it for the whole rect: positions are device pixels
+unless the modelview turns or tilts, as scaling is in GSK_GLOBAL_SCALE. It
+passes a rect that says so, and the fragment shader compares one flat number.
+rect_get_position() already cuts the rect to the clip rect, so the same goes
+for a clip rect on the grid.
+
+At a scale of 3 an edge that belongs on the grid comes out at 523.00006 or so.
+An edge within 1/128 of a pixel of the grid is put there.
+
+For GTK 4.24.1.
+---
+--- a/gsk/gpu/shaders/common.glsl
++++ b/gsk/gpu/shaders/common.glsl
+@@ -258,7 +258,9 @@
+ 
+   Rect clip = rect_from_gsk (GSK_GLOBAL_CLIP_RECT);
+ 
+-  float coverage = rect_coverage (clip, pos) * gsk_clip_mask_coverage ();
++  float coverage = gsk_clip_mask_coverage ();
++  if (!_clip_covers_all)
++    coverage *= rect_coverage (clip, pos);
+   color *= coverage;
+ 
+   gsk_set_output_color (color);
+--- a/gsk/gpu/shaders/gskgpuarithmetic.glsl
++++ b/gsk/gpu/shaders/gskgpuarithmetic.glsl
+@@ -36,7 +36,7 @@
+ 
+   _pos = pos;
+   _opacity = in_opacity;
+-  _bounds = b;
++  _bounds = rect_for_coverage (b);
+   _factors = vec4(in_k1, in_k2, in_k3, in_k4);
+ 
+   Rect first_rect = rect_from_gsk (in_first_rect);
+--- a/gsk/gpu/shaders/gskgpucolor.glsl
++++ b/gsk/gpu/shaders/gskgpucolor.glsl
+@@ -20,7 +20,7 @@
+   pos = rect_get_position (b);
+ 
+   _pos = pos;
+-  _bounds = b;
++  _bounds = rect_for_coverage (b);
+   _color = output_color_from_alt (in_color);
+ }
+ 
+--- a/gsk/gpu/shaders/gskgpucolorize.glsl
++++ b/gsk/gpu/shaders/gskgpucolorize.glsl
+@@ -25,7 +25,7 @@
+   pos = rect_get_position (b);
+ 
+   _pos = pos;
+-  _bounds = b;
++  _bounds = rect_for_coverage (b);
+   _color = output_color_from_alt (in_color);
+   _tex_coord = rect_get_coord (rect_from_gsk (in_tex_rect), pos);
+ }
+--- a/gsk/gpu/shaders/gskgpucolormatrix.glsl
++++ b/gsk/gpu/shaders/gskgpucolormatrix.glsl
+@@ -30,7 +30,7 @@
+   pos = rect_get_position (b);
+ 
+   _pos = pos;
+-  _bounds = b;
++  _bounds = rect_for_coverage (b);
+   _tex_coord = rect_get_coord (rect_from_gsk (in_tex_rect), pos);
+   mat4 cm = in_color_matrix;
+   if (in_opacity < 1.0)
+--- a/gsk/gpu/shaders/gskgpucomponenttransfer.glsl
++++ b/gsk/gpu/shaders/gskgpucomponenttransfer.glsl
+@@ -62,7 +62,7 @@
+ 
+   _pos = pos;
+   _opacity = in_opacity;
+-  _rect = r;
++  _rect = rect_for_coverage (r);
+   _tex_coord = rect_get_coord (rect_from_gsk (in_tex_rect), pos);
+   _params_r = in_params_r;
+   _params_g = in_params_g;
+--- a/gsk/gpu/shaders/gskgpuconicgradient.glsl
++++ b/gsk/gpu/shaders/gskgpuconicgradient.glsl
+@@ -51,7 +51,7 @@
+   pos = rect_get_position (b);
+ 
+   _pos = pos;
+-  _bounds = b;
++  _bounds = rect_for_coverage (b);
+ 
+   _center = in_center;
+   _angle = in_angle;
+--- a/gsk/gpu/shaders/gskgpuconvertbuiltin.glsl
++++ b/gsk/gpu/shaders/gskgpuconvertbuiltin.glsl
+@@ -29,7 +29,7 @@
+   pos = rect_get_position (b);
+ 
+   _pos = pos;
+-  _bounds = b;
++  _bounds = rect_for_coverage (b);
+   _tex_coord = rect_get_coord (rect_from_gsk (in_tex_rect), pos);
+   _opacity = in_opacity;
+ }
+--- a/gsk/gpu/shaders/gskgpuconvertcicp.glsl
++++ b/gsk/gpu/shaders/gskgpuconvertcicp.glsl
+@@ -211,7 +211,7 @@
+   pos = rect_get_position (b);
+ 
+   _pos = pos;
+-  _bounds = b;
++  _bounds = rect_for_coverage (b);
+   _tex_coord = rect_get_coord (rect_from_gsk (in_tex_rect), pos);
+   _opacity = in_opacity;
+   _transfer_function = in_transfer_function;
+--- a/gsk/gpu/shaders/gskgpuconvert.glsl
++++ b/gsk/gpu/shaders/gskgpuconvert.glsl
+@@ -25,7 +25,7 @@
+   pos = rect_get_position (b);
+ 
+   _pos = pos;
+-  _bounds= b;
++  _bounds = rect_for_coverage (b);
+   _tex_coord = rect_get_coord (rect_from_gsk (in_tex_rect), pos);
+   _opacity = in_opacity;
+ }
+--- a/gsk/gpu/shaders/gskgpudisplacement.glsl
++++ b/gsk/gpu/shaders/gskgpudisplacement.glsl
+@@ -37,7 +37,7 @@
+   pos = rect_get_position (b);
+ 
+   _pos = pos;
+-  _bounds = b;
++  _bounds = rect_for_coverage (b);
+ 
+   Rect displacement_rect = rect_from_gsk (in_displacement_rect);
+   _displacement_coord = rect_get_coord (displacement_rect, pos);
+--- a/gsk/gpu/shaders/gskgpulineargradient.glsl
++++ b/gsk/gpu/shaders/gskgpulineargradient.glsl
+@@ -59,7 +59,7 @@
+   _offset = dot (pos / GSK_GLOBAL_SCALE - start, line) / line_length;
+ 
+   _pos = pos;
+-  _bounds = b;
++  _bounds = rect_for_coverage (b);
+   if (VARIATION_PREMULTIPLIED)
+     {
+       _color0 = color_premultiply (in_color0);
+--- a/gsk/gpu/shaders/gskgpuradialgradient.glsl
++++ b/gsk/gpu/shaders/gskgpuradialgradient.glsl
+@@ -57,7 +57,7 @@
+   pos = rect_get_position (b);
+ 
+   _pos = pos;
+-  _bounds = b;
++  _bounds = rect_for_coverage (b);
+ 
+   _start_circle = vec4 (in_start_center, in_start_radius);
+   _end_circle = vec4 (in_end_center, in_end_radius);
+--- a/gsk/gpu/shaders/gskgputexture.glsl
++++ b/gsk/gpu/shaders/gskgputexture.glsl
+@@ -25,7 +25,7 @@
+   pos = rect_get_position (b);
+ 
+   _pos = pos;
+-  _bounds = b;
++  _bounds = rect_for_coverage (b);
+   _tex_coord = rect_get_coord (rect_from_gsk (in_tex_rect), pos);
+ }
+ 
+--- a/gsk/gpu/shaders/rect.glsl
++++ b/gsk/gpu/shaders/rect.glsl
+@@ -61,11 +61,28 @@
+   return Rect (coords + vec4 (0.0, 0.0, coords.xy));
+ }
+ 
++/* Positions are device pixels unless the modelview turns or tilts what is drawn:
++ * scaling is in GSK_GLOBAL_SCALE. Then something off the diagonal is not 0.
++ */
++bool
++gsk_positions_are_pixels (void)
++{
++  return GSK_GLOBAL_MVP[0].yzw == vec3 (0.0) &&
++         GSK_GLOBAL_MVP[1].xzw == vec3 (0.0);
++}
++
+ Rect
+ rect_from_gsk (vec4 coords)
+ {
+-  Rect result = rect_new_size (coords);
+-  return Rect (rect_bounds(result) * GSK_GLOBAL_SCALE.xyxy);
++  vec4 bounds = rect_bounds (rect_new_size (coords)) * GSK_GLOBAL_SCALE.xyxy;
++  vec4 grid = round (bounds);
++
++  if (!gsk_positions_are_pixels ())
++    return Rect (bounds);
++
++  /* At a scale of 3 an edge that belongs on the pixel grid comes out at
++   * 523.00006: put it there, nobody can see 1/128 of a pixel */
++  return Rect (mix (bounds, grid, lessThan (abs (bounds - grid), vec4 (1.0 / 128.0))));
+ }
+ 
+ float
+@@ -109,6 +126,31 @@
+   return (pt - rect_pos (r)) / rect_size (r);
+ }
+ 
++#define RECT_COVERS_ALL 1e30
++
++#ifdef GSK_VERTEX_SHADER
++
++/* What to pass to rect_coverage() for the rect that is drawn, with
++ * rect_get_position(). If its edges are on the pixel grid it covers all of
++ * every pixel it is drawn to, and rect_coverage() need not find that out for
++ * each of them, which takes a mobile GPU longer than all the rest of drawing a
++ * texture.
++ */
++Rect
++rect_for_coverage (Rect r)
++{
++  vec4 clip = rect_bounds (rect_from_gsk (GSK_GLOBAL_CLIP_RECT));
++
++  if (!gsk_positions_are_pixels () ||
++      rect_bounds (r) != floor (rect_bounds (r)))
++    return r;
++
++  /* rect_get_position() cuts it to the clip rect: the same goes for that */
++  return Rect (vec4 (0.0, 0.0, RECT_COVERS_ALL, clip == floor (clip) ? RECT_COVERS_ALL : 0.0));
++}
++
++#endif
++
+ #ifdef GSK_FRAGMENT_SHADER
+ 
+ float
+@@ -122,9 +164,18 @@
+   return coverage.x * coverage.y;
+ }
+ 
++/* Whether that is so for the clip rect: from rect_for_coverage() */
++bool _clip_covers_all = false;
++
+ float
+ rect_coverage (Rect r, vec2 p)
+ {
++  if (rect_bounds (r).z >= RECT_COVERS_ALL)
++    {
++      _clip_covers_all = rect_bounds (r).w >= RECT_COVERS_ALL;
++      return 1.0;
++    }
++
+   return rect_coverage (r, p, fwidth (p));
+ }
+ 

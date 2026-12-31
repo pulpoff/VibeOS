@@ -1,0 +1,8 @@
+#!/bin/sh
+# /usr/lib/systemd/user-environment-generators/60-vibeos-gsk: the pixel programs of patches/gtk4 for the session's apps,
+# only over the very GTK they were made from: any other would not know them, and then this says nothing
+D=/usr/share/vibeos/gsk
+v=$(dpkg-query -W -f '${Version}' libgtk-4-1 2>/dev/null) || exit 0
+v=${v%%+*}; v=${v%-*}
+[ -s $D/version ] && [ "$(cat $D/version)" = "$v" ] && echo "G_RESOURCE_OVERLAYS=/org/gtk/libgsk/shaders/vulkan=$D/vulkan"
+exit 0
