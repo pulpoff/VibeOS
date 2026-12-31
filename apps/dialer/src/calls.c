@@ -209,7 +209,8 @@ is_live (const Call *call)
   return call->state != CALL_STATE_DISCONNECTED;
 }
 
-/* what a call is called: a contact's name, "Private number", or the number as it reads in this country */
+/* what a call is called: a contact's name, "Private number", or the number as it reads in this country (in a
+ * right-to-left UI in an isolate, phone_number_shown) */
 static char *
 call_title (Calls *self, const Call *call)
 {
@@ -221,7 +222,7 @@ call_title (Calls *self, const Call *call)
     return g_strdup (contact->name);
   if (presentation)
     return g_strdup (presentation);
-  return phone_number_format (call->number, *country ? country : NULL);
+  return phone_number_shown (call->number, *country ? country : NULL);
 }
 
 /* GSM's hold is +CHLD=2, which with no call up holds nothing and accepts nothing: a modem that does not know the

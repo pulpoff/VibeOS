@@ -2,7 +2,8 @@
 // directory (flagfile.js). Off, nothing is connected. On, every stage paint is timed, and each burst of frames (paints
 // less than 100 ms apart) is logged as it ends: how many, over how long, the intervals between paints (mean, 95th
 // percentile, longest), how many took longer than one and a half refresh periods (a frame missed), and the paints'
-// own lengths.
+// own lengths. And while vibeos-frame-profile is there, where each burst's frames spend the main thread's time and on
+// which CPUs (frameprofile.js).
 import GLib from 'gi://GLib';
 
 import {FlagFile} from './flagfile.js';
@@ -17,6 +18,26 @@ export class FrameLog {
         this._flushId = 0;
         this._flag = new FlagFile('vibeos-frame-log', on => this._sync(on));
         this._sync(this._flag.on);
+        this._profile = null;
+        this._profileFlag = new FlagFile('vibeos-frame-profile', on => this._syncProfile(on));
+        this._syncProfile(this._profileFlag.on);
+    }
+
+    async _syncProfile(on) {
+        if (!on) {
+            this._profile?.destroy();
+            this._profile = null;
+            return;
+        }
+        if (this._profile)
+            return;
+        const {describe, FrameProfile, summarize} = await import('./frameprofile.js');
+        if (this._profile || !this._profileFlag?.on)
+            return;
+        this._profile = new FrameProfile(frames => {
+            console.log(`vibeos: frame profile: ${describe(summarize(frames))}`);
+        });
+        console.log(`vibeos: frame profile: on (a read of the thread's time ${this._profile.readUs.toFixed(1)} µs)`);
     }
 
     _sync(on) {
@@ -98,5 +119,9 @@ export class FrameLog {
     destroy() {
         this._stop();
         this._flag.destroy();
+        this._profile?.destroy();
+        this._profile = null;
+        this._profileFlag.destroy();
+        this._profileFlag = null;
     }
 }

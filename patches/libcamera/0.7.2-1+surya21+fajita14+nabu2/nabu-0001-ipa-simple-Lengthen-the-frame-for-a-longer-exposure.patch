@@ -1,0 +1,221 @@
+Description: soft ISP: the exposure may lengthen the frame (VBLANK), up to 1/30 s or the app's FrameDurationLimits
+ The soft ISP read the sensor's exposure range once, at configure, when the frame is the mode's own: 1/60 s on the
+ Xiaomi Pad 5's OV13B10 in its 2104x1560 mode, 1/240 s on the Galaxy S10e's S5K2L4 fast mode. In a room the auto
+ exposure then ran into the analogue gain's ceiling with half or less of the exposure a 30 fps frame allows, and the
+ picture was dark and noisy. Where the sensor's VBLANK can be set, the IPA now sets the frame length with each
+ exposure, between the mode's own and 1/30 s (an app's FrameDurationLimits move both ends), and the exposure may use
+ all of it but the driver's margin (the mode's own frame less its own exposure maximum). VBLANK goes through
+ DelayedControls ahead of the exposure in the same frame, so the driver widens the exposure range first. The
+ pipeline sends the configured mode's IPACameraSensorInfo with the configuration (init() had only the first mode's
+ line length). The frame-duration patch's own VBLANK write is skipped when the soft ISP sets it. Sensors whose VBLANK
+ cannot be set keep the old behaviour.
+ First written and measured on the Galaxy S10e (2026-12-16: ultrawide 1824 -> 3658 lines, 16.6 -> 33.3 ms, picture
+ mean 75 -> 111 in a dim room at the same 29 fps).
+Author: pulpoff <40654959+pulpoff@users.noreply.github.com>
+---
+diff --git a/include/libcamera/ipa/soft.mojom b/include/libcamera/ipa/soft.mojom
+index 7d39f0e..4b1115d 100644
+--- a/include/libcamera/ipa/soft.mojom
++++ b/include/libcamera/ipa/soft.mojom
+@@ -10,6 +10,7 @@ import "include/libcamera/ipa/core.mojom";
+ 
+ struct IPAConfigInfo {
+ 	libcamera.ControlInfoMap sensorControls;
++	libcamera.IPACameraSensorInfo sensorInfo;
+ };
+ 
+ interface IPASoftInterface {
+diff --git a/src/ipa/simple/ipa_context.h b/src/ipa/simple/ipa_context.h
+index c2cc3fa..05630f6 100644
+--- a/src/ipa/simple/ipa_context.h
++++ b/src/ipa/simple/ipa_context.h
+@@ -29,6 +29,14 @@ struct IPASessionConfiguration {
+ 		int32_t exposureMin, exposureMax;
+ 		double againMin, againMax, again10, againMinStep;
+ 		utils::Duration lineDuration;
++		/*
++		 * The frame length (lines) the exposure may stretch to: from the mode's own up to the longest the
++		 * request's FrameDurationLimits allow, 1/30 s without them. height 0: the sensor's frame length cannot
++		 * be set, and the exposure stays within the mode's own frame.
++		 */
++		int32_t height = 0, exposureMargin = 0;
++		int32_t frameLengthOwn = 0, frameLengthLongest = 0;
++		int32_t frameLengthMin = 0, frameLengthMax = 0;
+ 	} agc;
+ 	struct {
+ 		std::optional<uint8_t> level;
+diff --git a/src/ipa/simple/soft_simple.cpp b/src/ipa/simple/soft_simple.cpp
+index f55ead3..6fe906a 100644
+--- a/src/ipa/simple/soft_simple.cpp
++++ b/src/ipa/simple/soft_simple.cpp
+@@ -5,7 +5,9 @@
+  * Simple Software Image Processing Algorithm module
+  */
+ 
++#include <algorithm>
+ #include <chrono>
++#include <cmath>
+ #include <stdint.h>
+ #include <sys/mman.h>
+ 
+@@ -38,6 +40,9 @@ using namespace std::literals::chrono_literals;
+ 
+ namespace ipa::soft {
+ 
++/* the longest frame the exposure may stretch to without the app's FrameDurationLimits: 1/30 s */
++static constexpr int64_t kAutoFrameDurationMaxUs = 33333;
++
+ /* Maximum number of frame contexts to be held */
+ static constexpr uint32_t kMaxFrameContexts = 16;
+ 
+@@ -75,6 +80,8 @@ protected:
+ 
+ private:
+ 	void updateExposure(double exposureMSV);
++	int32_t linesFor(int64_t us) const;
++	void setFrameLengthLimits(int32_t minLines, int32_t maxLines);
+ 
+ 	DebayerParams *params_;
+ 	SwIspStats *stats_;
+@@ -236,6 +243,10 @@ int IPASoftSimple::configure(const IPAConfigInfo &configInfo)
+ 		context_.configuration.lens.max = focus->second.max().get<int32_t>();
+ 	}
+ 
++	/* the configured mode's timing, where the pipeline sent it (init() had the sensor's first mode only) */
++	if (configInfo.sensorInfo.pixelRate && configInfo.sensorInfo.minLineLength)
++		context_.sensorInfo = configInfo.sensorInfo;
++
+ 	context_.configuration.agc.lineDuration =
+ 		context_.sensorInfo.minLineLength * 1.0s / context_.sensorInfo.pixelRate;
+ 	context_.configuration.agc.exposureMin = exposureInfo.min().get<int32_t>();
+@@ -280,6 +291,27 @@ int IPASoftSimple::configure(const IPAConfigInfo &configInfo)
+ 			return ret;
+ 	}
+ 
++	/*
++	 * A frame length that can be set (VBLANK): the exposure may stretch the frame, up to 1/30 s (or the request's
++	 * FrameDurationLimits), rather than stop at the mode's own frame length - 1/240 s on the S10e's main camera's
++	 * fast mode, 1/60 s on its ultrawide, too short for a room. The driver keeps the exposure exposureMargin lines
++	 * under the frame length (the mode's own frame less its own exposure maximum).
++	 */
++	auto &agc = context_.configuration.agc;
++	const auto vblank = sensorInfoMap_.find(V4L2_CID_VBLANK);
++	if (vblank != sensorInfoMap_.end() && agc.lineDuration > 0s &&
++	    vblank->second.max().get<int32_t>() > vblank->second.min().get<int32_t>()) {
++		agc.height = context_.sensorInfo.outputSize.height;
++		agc.frameLengthOwn = agc.height + vblank->second.def().get<int32_t>();
++		agc.frameLengthLongest = agc.height + vblank->second.max().get<int32_t>();
++		agc.exposureMargin = std::max(agc.frameLengthOwn - agc.exposureMax, 0);
++		setFrameLengthLimits(agc.frameLengthOwn, linesFor(kAutoFrameDurationMaxUs));
++		LOG(IPASoft, Info)
++			<< "Frame length " << agc.frameLengthMin << "-" << agc.frameLengthMax << " lines ("
++			<< agc.lineDuration.get<std::micro>() * agc.frameLengthMax / 1000.0 << " ms at most), exposure margin "
++			<< agc.exposureMargin;
++	}
++
+ 	LOG(IPASoft, Info)
+ 		<< "Exposure " << context_.configuration.agc.exposureMin << "-"
+ 		<< context_.configuration.agc.exposureMax
+@@ -300,10 +332,32 @@ void IPASoftSimple::stop()
+ 	context_.frameContexts.clear();
+ }
+ 
++int32_t IPASoftSimple::linesFor(int64_t us) const
++{
++	const double line = context_.configuration.agc.lineDuration.get<std::micro>();
++	return line > 0 ? static_cast<int32_t>(std::min<double>(std::llround(us / line), INT32_MAX)) : 0;
++}
++
++/* the frame lengths the exposure may use, and so its longest exposure */
++void IPASoftSimple::setFrameLengthLimits(int32_t minLines, int32_t maxLines)
++{
++	auto &agc = context_.configuration.agc;
++	if (!agc.height)
++		return;
++	agc.frameLengthMin = std::clamp(minLines, agc.frameLengthOwn, agc.frameLengthLongest);
++	agc.frameLengthMax = std::clamp(maxLines, agc.frameLengthMin, agc.frameLengthLongest);
++	agc.exposureMax = std::max(agc.frameLengthMax - agc.exposureMargin, agc.exposureMin);
++}
++
+ void IPASoftSimple::queueRequest(const uint32_t frame, const ControlList &controls)
+ {
+ 	IPAFrameContext &frameContext = context_.frameContexts.alloc(frame);
+ 
++	/* an app's frame rate (PipeWire, an encoder): the frame length stays within its limits */
++	const auto &limits = controls.get(controls::FrameDurationLimits);
++	if (limits && (*limits)[1] > 0)
++		setFrameLengthLimits(linesFor((*limits)[0]), linesFor((*limits)[1]));
++
+ 	for (const auto &algo : algorithms())
+ 		algo->queueRequest(context_, frame, frameContext, controls);
+ }
+@@ -354,7 +408,16 @@ void IPASoftSimple::processStats(const uint32_t frame,
+ 	ControlList ctrls(sensorInfoMap_);
+ 
+ 	auto &againNew = frameContext.sensor.gain;
+-	ctrls.set(V4L2_CID_EXPOSURE, frameContext.sensor.exposure);
++	const auto &agc = context_.configuration.agc;
++	int32_t exposure = frameContext.sensor.exposure;
++	if (agc.height) {
++		/* the frame as long as the exposure needs, within the limits; VBLANK is written before the exposure */
++		exposure = std::clamp(exposure, agc.exposureMin, agc.exposureMax);
++		const int32_t frameLength = std::clamp(exposure + agc.exposureMargin, agc.frameLengthMin,
++						       agc.frameLengthMax);
++		ctrls.set(V4L2_CID_VBLANK, frameLength - agc.height);
++	}
++	ctrls.set(V4L2_CID_EXPOSURE, exposure);
+ 	ctrls.set(V4L2_CID_ANALOGUE_GAIN,
+ 		  static_cast<int32_t>(camHelper_ ? camHelper_->gainCode(againNew) : againNew));
+ 
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index 1beab8d..c8cdaa4 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -380,6 +380,8 @@ public:
+ 	void applyFrameDuration(const ControlList &controls);
+ 	/* the frame duration last programmed into the sensor (its VBLANK), 0 = the mode's own */
+ 	int64_t frameDurationUs_ = 0;
++	/* VBLANK goes through delayedCtrls_: the soft ISP's exposure sets the frame length (s10e-softisp-exposure) */
++	bool vblankDelayed_ = false;
+ };
+ 
+ class SimpleCameraConfiguration : public CameraConfiguration
+@@ -578,6 +580,17 @@ SimpleCameraData::SimpleCameraData(SimplePipelineHandler *pipe,
+ 		{ V4L2_CID_ANALOGUE_GAIN, { delays.gainDelay, false } },
+ 		{ V4L2_CID_EXPOSURE, { delays.exposureDelay, false } },
+ 	};
++	/*
++	 * A sensor whose frame length can be set (VBLANK): the soft ISP lengthens the frame for a longer exposure in
++	 * the dark. VBLANK is written first (priority), for the driver to widen the exposure range before the
++	 * exposure is set in the same frame.
++	 */
++	const auto vblank = sensor_->controls().find(V4L2_CID_VBLANK);
++	if (vblank != sensor_->controls().end() &&
++	    vblank->second.max().get<int32_t>() > vblank->second.min().get<int32_t>()) {
++		params[V4L2_CID_VBLANK] = { delays.vblankDelay, true };
++		vblankDelayed_ = true;
++	}
+ 	delayedCtrls_ = std::make_unique<DelayedControls>(sensor_->device(), params);
+ 
+ 	LOG(SimplePipeline, Debug)
+@@ -1077,6 +1090,10 @@ void SimpleCameraData::applyFrameDuration(const ControlList &controls)
+ 	if (us <= 0 || us == frameDurationUs_)
+ 		return;
+ 
++	/* the soft ISP sets the frame length itself, within these limits, with each exposure */
++	if (swIsp_ && vblankDelayed_)
++		return;
++
+ 	IPACameraSensorInfo info;
+ 	if (sensor_->sensorInfo(&info) || !info.pixelRate || !info.minLineLength)
+ 		return;
+@@ -1676,6 +1693,9 @@ int SimplePipelineHandler::configure(Camera *camera, CameraConfiguration *c)
+ 	} else {
+ 		ipa::soft::IPAConfigInfo configInfo;
+ 		configInfo.sensorControls = data->sensor_->controls();
++		/* the configured mode's line and frame lengths (init() had only the sensor's first mode) */
++		if (data->sensor_->sensorInfo(&configInfo.sensorInfo))
++			configInfo.sensorInfo = {};
+ 		return data->swIsp_->configure(inputCfg, outputCfgs, configInfo);
+ 	}
+ }

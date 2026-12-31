@@ -1,0 +1,68 @@
+Description: pipeline: simple: the start controls' FrameDurationLimits reach the soft ISP
+ With the soft ISP setting the frame length itself (nabu-0001), FrameDurationLimits given to Camera::start() went
+ nowhere: applyFrameDuration() leaves VBLANK to the soft ISP, and the soft ISP's IPA sees only the requests'
+ controls. libcamerasrc gives the frame rate (30 fps unless its caps ask another) only as a start control, so the
+ frame went as short as the mode allows when the light was good: 240 fps on the Galaxy S10e's main camera, for heat
+ and power. The start controls' FrameDurationLimits now go to the IPA with the first request, unless that request
+ has its own. In the dark the exposure still stretches the frame up to the limits' longest.
+Author: pulpoff <40654959+pulpoff@users.noreply.github.com>
+---
+diff --git a/src/libcamera/pipeline/simple/simple.cpp b/src/libcamera/pipeline/simple/simple.cpp
+index c8cdaa4..9eb7096 100644
+--- a/src/libcamera/pipeline/simple/simple.cpp
++++ b/src/libcamera/pipeline/simple/simple.cpp
+@@ -7,6 +7,7 @@
+  */
+ 
+ #include <algorithm>
++#include <array>
+ #include <iterator>
+ #include <list>
+ #include <map>
+@@ -380,6 +381,8 @@ public:
+ 	void applyFrameDuration(const ControlList &controls);
+ 	/* the frame duration last programmed into the sensor (its VBLANK), 0 = the mode's own */
+ 	int64_t frameDurationUs_ = 0;
++	/* the start controls' FrameDurationLimits, for the soft ISP's IPA with the first request (it has no others) */
++	std::optional<std::array<int64_t, 2>> startFrameDuration_;
+ 	/* VBLANK goes through delayedCtrls_: the soft ISP's exposure sets the frame length (s10e-softisp-exposure) */
+ 	bool vblankDelayed_ = false;
+ };
+@@ -1766,8 +1769,18 @@ int SimplePipelineHandler::start(Camera *camera, [[maybe_unused]] const ControlL
+ 						      &DelayedControls::applyControls);
+ 	}
+ 
+-	if (controls)
++	data->startFrameDuration_.reset();
++	if (controls) {
+ 		data->applyFrameDuration(*controls);
++		/*
++		 * The soft ISP's IPA sets the frame length itself, and sees only the requests' controls: libcamerasrc
++		 * gives the frame rate (30 fps unless its caps ask another) only as a start control, and without it
++		 * the frame went as short as the mode allows (240 fps on the S10e's main camera in daylight).
++		 */
++		const auto &limits = controls->get(controls::FrameDurationLimits);
++		if (limits && data->swIsp_)
++			data->startFrameDuration_ = std::array<int64_t, 2>{ (*limits)[0], (*limits)[1] };
++	}
+ 
+ 	ret = video->streamOn();
+ 	if (ret < 0) {
+@@ -1857,8 +1870,16 @@ int SimplePipelineHandler::queueRequestDevice(Camera *camera, Request *request)
+ 	data->frameInfo_.create(request, metadataRequired);
+ 	if (data->useConversion_) {
+ 		data->conversionQueue_.push({ request, std::move(buffers) });
+-		if (data->swIsp_)
++		if (data->swIsp_ && data->startFrameDuration_) {
++			ControlList ctrls(request->controls());
++			if (!ctrls.contains(controls::FrameDurationLimits.id()))
++				ctrls.set(controls::FrameDurationLimits,
++					  Span<const int64_t, 2>(*data->startFrameDuration_));
++			data->startFrameDuration_.reset();
++			data->swIsp_->queueRequest(request->sequence(), ctrls);
++		} else if (data->swIsp_) {
+ 			data->swIsp_->queueRequest(request->sequence(), request->controls());
++		}
+ 	}
+ 
+ 	return 0;

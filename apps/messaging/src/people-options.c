@@ -113,7 +113,7 @@ on_block_clicked (GtkWidget *row, gpointer data)
         sms_client_set_archived (self->client, self->id, FALSE);
       return;
     }
-  shown = phone_number_format (destination, country (self));
+  shown = phone_number_shown (destination, country (self));
   title = g_strdup_printf (_("Block %s?"), shown);
   dialog = vibeos_dialog_new (title);
   vibeos_dialog_set_message (dialog, _("You'll continue to receive messages from this number but won't be notified "
@@ -128,7 +128,7 @@ on_block_clicked (GtkWidget *row, gpointer data)
 static GtkWidget *
 block_row (PeopleOptions *self, const char *destination)
 {
-  g_autofree char *shown = phone_number_format (destination, country (self));
+  g_autofree char *shown = phone_number_shown (destination, country (self));
   g_autofree char *text = g_strdup_printf (blocked_numbers_contains (blocked_numbers_get_default (), destination,
                                                                      country (self)) ? _("Unblock %s")
                                                                                      : _("Block %s"), shown);
@@ -183,7 +183,7 @@ on_person_long_pressed (GtkWidget *row, gpointer data)
 static GtkWidget *
 person_row (PeopleOptions *self, MsgPerson *person)
 {
-  g_autofree char *number = phone_number_format (person->destination, country (self));
+  g_autofree char *number = phone_number_shown (person->destination, country (self));
   GtkWidget *content = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
   GtkWidget *avatar = msg_avatar_new (AVATAR);
   GtkWidget *column = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);

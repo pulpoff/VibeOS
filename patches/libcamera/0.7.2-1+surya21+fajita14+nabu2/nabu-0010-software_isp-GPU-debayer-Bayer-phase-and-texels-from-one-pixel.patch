@@ -1,0 +1,546 @@
+Description: software_isp: GPU debayer: the Bayer phase and the texels read from the same pixel number
+ The unpacked raw shader (bayer_unpacked.frag: 8-bit, and 10- and 12-bit raw in 16-bit words, as the Galaxy S10e's
+ CSIS writes them) took a pixel's place in the Bayer pattern from rounding its interpolated pixel coordinate, and the
+ texels it read from the sampler's own nearest-texel rounding of the neighbours' normalised coordinates. Where an
+ output row or column falls next to a texel's edge the two roundings can differ, and the whole row or column was
+ demosaiced as the wrong colour: on the S10e's main camera (2016x1134) a magenta row at 476 of 1280x720, at 323 and
+ 803 of 1920x1080, with green some 50 levels low. The shader now takes one whole pixel number and reads its
+ neighbours at their texel centres, as the packed shader already did (surya-softisp-bin-texel-centre).
+ Both shaders also read a neighbour past the frame's edge as the pixel as far the other way, of the same Bayer
+ colour: the texture's clamp to its edge gave the edge pixel itself, of another colour, and a packed line's padding
+ past its last pixel, so the first and last rows and columns came out tinted (every camera; on the Xiaomi Pad 5's
+ 1600x1200 the first and the last row and the first column). The binned path takes its neighbouring quads on the
+ inside at the edges.
+ test/debayer-egl puts a flat colour field in each Bayer order through DebayerEGL at the phones' sizes (S10e main
+ and ultrawide, Xiaomi Pad 5 rear and front, POCO X3 NFC, OnePlus 6T, scaled and binned) and wants every output
+ pixel within 3 levels; it is skipped without a GPU or a dma-buf allocator. One pair of buffers serves every case,
+ each CPU access is synced (DMA_BUF_IOCTL_SYNC), and the second of two renders is checked: on the S10e (Panfrost,
+ udmabuf) fresh buffers read back with black cache-line spans that the camera's own frames never had, and white
+ left from the fill now says the CPU did not see the GPU's writes. On a desktop GPU (Intel UHD 630, Mesa)
+ the old shaders failed it in 44 of the 64 runs, the S10e's rows among them (476 at 1280x720, 323 and 803 at
+ 1920x1080); the new ones pass all 64.
+Author: pulpoff <40654959+pulpoff@users.noreply.github.com>
+---
+diff --git a/src/libcamera/shaders/bayer_1x_packed.frag b/src/libcamera/shaders/bayer_1x_packed.frag
+index 04c6041..c2df64f 100644
+--- a/src/libcamera/shaders/bayer_1x_packed.frag
++++ b/src/libcamera/shaders/bayer_1x_packed.frag
+@@ -123,6 +123,18 @@ vec2 rawpair(vec2 p)
+ #endif
+ }
+ 
++/*
++ * A pixel's neighbour inside the frame: past an edge the pixel as far the other way, which has the same colour (the
++ * Bayer pattern repeats every two pixels). Read as it was, a neighbour above the first row or left of the first
++ * column clamped to the edge pixel itself, of another colour, and one right of the last column read the line's
++ * padding: the first and last rows and columns came out tinted.
++ */
++vec2 inside(vec2 p)
++{
++	vec2 last = tex_size - vec2(1.0);
++	return last - abs(last - abs(p));
++}
++
+ /* the Bayer quad whose top left pixel is q (even coordinates) as RGB */
+ vec3 quad(vec2 q)
+ {
+@@ -173,6 +185,11 @@ void main(void)
+ 		vec2 q = floor(center_pixel * 0.5) * 2.0;
+ 		vec2 d = vec2(mod(center_pixel.x, 2.0) < 1.0 ? -2.0 : 2.0,
+ 			      mod(center_pixel.y, 2.0) < 1.0 ? -2.0 : 2.0);
++		/* at the frame's edges the neighbouring quads on the inside */
++		if (q.x + d.x < 0.0 || q.x + d.x > tex_size.x - 2.0)
++			d.x = -d.x;
++		if (q.y + d.y < 0.0 || q.y + d.y > tex_size.y - 2.0)
++			d.y = -d.y;
+ 		rgb = (quad(q) + quad(q + vec2(d.x, 0.0)) + quad(q + vec2(0.0, d.y)) + quad(q + d)) * 0.25;
+ 	} else {
+ 	vec2 alternate = mod(center_pixel.xy + tex_bayer_first_red, 2.0);
+@@ -230,7 +247,7 @@ void main(void)
+ 	 *   patterns.z = (A0 + A1 + B0 + B1) / 4.0
+ 	 *   patterns.w = (D0 + D1 + D2 + D3) / 4.0
+ 	 */
+-	#define fetch(x, y) rawpx(center_pixel + vec2(x, y))
++	#define fetch(x, y) rawpx(inside(center_pixel + vec2(x, y)))
+ 
+ 	float C = fetch(0.0, 0.0);
+ 	vec4 patterns = vec4(
+diff --git a/src/libcamera/shaders/bayer_unpacked.frag b/src/libcamera/shaders/bayer_unpacked.frag
+index 8909ff9..f8c8363 100644
+--- a/src/libcamera/shaders/bayer_unpacked.frag
++++ b/src/libcamera/shaders/bayer_unpacked.frag
+@@ -29,6 +29,21 @@ uniform mat3            ccm;
+ uniform vec3            blacklevel;
+ uniform float           gamma;
+ uniform float           contrastExp;
++/* as the vertex shader has them: the frame in pixels, the first red pixel, the frame's share of the texture's width */
++uniform vec2            tex_size;
++uniform vec2            tex_bayer_first_red;
++uniform float           stride_factor;
++
++/*
++ * A pixel's neighbour inside the frame: past an edge the pixel as far the other way, which has the same colour (the
++ * Bayer pattern repeats every two pixels). The texture's own clamp to its edge gave the edge pixel itself, of
++ * another colour, and the first and last rows and columns came out tinted.
++ */
++vec2 inside(vec2 p)
++{
++    vec2 last = tex_size - vec2(1.0);
++    return last - abs(last - abs(p));
++}
+ 
+ #if defined(APPLY_LSC)
+ uniform sampler2D lsc_tex;
+@@ -46,27 +61,37 @@ float apply_contrast(float value)
+ void main(void) {
+     vec3 rgb;
+ 
++    /*
++     * The pixel, and from the same whole number both its place in the Bayer pattern and the texels read, at their
++     * centres. The pattern used to come from rounding center.zw and the texels from the sampler's own rounding of
++     * the neighbours' coordinates: where an output row or column falls next to a texel's edge the two can differ,
++     * and the whole row or column was demosaiced as another colour (on the Galaxy S10e's main camera, 2016x1134 to
++     * 1280x720, row 476 came out magenta).
++     */
++    vec2 pix = floor(center.zw) - tex_bayer_first_red;
++    vec2 texels = vec2(tex_size.x / stride_factor, tex_size.y);
++
+     #if defined(RAW10P)
+     #define pixel(p) p.r / 4.0 + p.g * 64.0
+-    #define fetch(x, y) pixel(texture2D(tex_y, vec2(x, y)))
++    #define fetch(x, y) pixel(texture2D(tex_y, (inside(pix + vec2(x, y)) + vec2(0.5)) / texels))
+     #elif defined(RAW12P)
+     #define pixel(p) p.r / 16.0 + p.g * 16.0
+-    #define fetch(x, y) pixel(texture2D(tex_y, vec2(x, y)))
++    #define fetch(x, y) pixel(texture2D(tex_y, (inside(pix + vec2(x, y)) + vec2(0.5)) / texels))
+     #else
+-    #define fetch(x, y) texture2D(tex_y, vec2(x, y)).r
++    #define fetch(x, y) texture2D(tex_y, (inside(pix + vec2(x, y)) + vec2(0.5)) / texels).r
+     #endif
+ 
+-    float C = fetch(center.x, center.y); // ( 0, 0)
++    float C = fetch(0.0, 0.0); // ( 0, 0)
+     const vec4 kC = vec4( 4.0,  6.0,  5.0,  5.0) / 8.0;
+ 
+     // Determine which of four types of pixels we are on.
+-    vec2 alternate = mod(floor(center.zw), 2.0);
++    vec2 alternate = mod(pix + tex_bayer_first_red, 2.0);
+ 
+     vec4 Dvec = vec4(
+-        fetch(xCoord[1], yCoord[1]),  // (-1,-1)
+-        fetch(xCoord[1], yCoord[2]),  // (-1, 1)
+-        fetch(xCoord[2], yCoord[1]),  // ( 1,-1)
+-        fetch(xCoord[2], yCoord[2])); // ( 1, 1)
++        fetch(-1.0, -1.0),  // (-1,-1)
++        fetch(-1.0, 1.0),   // (-1, 1)
++        fetch(1.0, -1.0),   // ( 1,-1)
++        fetch(1.0, 1.0));   // ( 1, 1)
+ 
+     vec4 PATTERN = (kC.xyz * C).xyzz;
+ 
+@@ -77,16 +102,16 @@ void main(void) {
+     Dvec.x  += Dvec.y;
+ 
+     vec4 value = vec4(
+-        fetch(center.x, yCoord[0]),   // ( 0,-2)
+-        fetch(center.x, yCoord[1]),   // ( 0,-1)
+-        fetch(xCoord[0], center.y),   // (-2, 0)
+-        fetch(xCoord[1], center.y));  // (-1, 0)
++        fetch(0.0, -2.0),   // ( 0,-2)
++        fetch(0.0, -1.0),   // ( 0,-1)
++        fetch(-2.0, 0.0),   // (-2, 0)
++        fetch(-1.0, 0.0));  // (-1, 0)
+ 
+     vec4 temp = vec4(
+-        fetch(center.x, yCoord[3]),   // ( 0, 2)
+-        fetch(center.x, yCoord[2]),   // ( 0, 1)
+-        fetch(xCoord[3], center.y),   // ( 2, 0)
+-        fetch(xCoord[2], center.y));  // ( 1, 0)
++        fetch(0.0, 2.0),    // ( 0, 2)
++        fetch(0.0, 1.0),    // ( 0, 1)
++        fetch(2.0, 0.0),    // ( 2, 0)
++        fetch(1.0, 0.0));   // ( 1, 0)
+ 
+     // Even the simplest compilers should be able to constant-fold these to
+     // avoid the division.
+diff --git a/test/debayer-egl.cpp b/test/debayer-egl.cpp
+new file mode 100644
+index 0000000..37ed25d
+--- /dev/null
++++ b/test/debayer-egl.cpp
+@@ -0,0 +1,357 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/*
++ * The GPU debayer on a flat colour field: every output pixel the same colour
++ *
++ * A raw frame of one colour (red 300, green 600, blue 150 of 1023, in each
++ * Bayer order) goes through DebayerEGL at the sizes VibeOS's phones use, the
++ * scaled ones and the binned ones. The output must be that colour everywhere:
++ * a row or a column whose Bayer phase came out wrong (the Galaxy S10e's
++ * magenta rows: the phase taken from one rounding of the texture coordinate,
++ * the pixel from another) or an edge that read past the frame stands out by
++ * far more than the tolerance. Skipped where there is no GPU to render with.
++ *
++ * The frames are dma-bufs the CPU writes and reads through a cached mapping,
++ * as the camera's frames are not: on the Galaxy S10e (Mali-G76, Panfrost,
++ * frames from /dev/udmabuf) fresh buffers read back with 16-pixel (one cache
++ * line) spans of black, different on every run, while the camera's own frames
++ * had none. So one pair of buffers serves every case, as a stream reuses its
++ * buffers; each goes through a CPU access cycle before its first use (udmabuf
++ * only maps a buffer on its first DMA_BUF_IOCTL_SYNC and invalidates the CPU's
++ * cache from the second on); every CPU access is bracketed by the sync; the
++ * output is filled with white before the frame is rendered, twice, and only
++ * the second render is checked. White left in the output then means the CPU
++ * did not see what the GPU wrote, and the test says so apart from the shader's
++ * own errors.
++ */
++
++#include <algorithm>
++#include <iostream>
++#include <memory>
++#include <optional>
++#include <string.h>
++#include <sys/mman.h>
++#include <vector>
++
++#include <libcamera/camera_manager.h>
++#include <libcamera/formats.h>
++#include <libcamera/framebuffer.h>
++#include <libcamera/stream.h>
++
++#include "libcamera/internal/bayer_format.h"
++#include "libcamera/internal/dma_buf_allocator.h"
++#include "libcamera/internal/software_isp/debayer_params.h"
++#include "libcamera/internal/software_isp/swstats_cpu.h"
++
++#include "../src/libcamera/software_isp/debayer_egl.h"
++
++#include "test.h"
++
++using namespace libcamera;
++
++namespace {
++
++struct Case {
++	const char *what;
++	bool packed;
++	Size in, out;
++};
++
++/* raw values and the 8-bit output they give with unity gains, no black level, gamma 1 (v / 1020 * 255) */
++constexpr unsigned int kRed = 300, kGreen = 600, kBlue = 150;
++constexpr int kTolerance = 3;
++
++const Case cases[] = {
++	{ "Galaxy S10e main", false, { 2016, 1134 }, { 1920, 1080 } },
++	{ "Galaxy S10e main", false, { 2016, 1134 }, { 1280, 720 } },
++	{ "Galaxy S10e main", false, { 2016, 1134 }, { 640, 360 } },
++	{ "Galaxy S10e ultrawide", false, { 2304, 1728 }, { 1280, 720 } },
++	{ "Xiaomi Pad 5 rear", true, { 2104, 1560 }, { 1600, 1200 } },
++	{ "Xiaomi Pad 5 rear", true, { 2104, 1560 }, { 1920, 1080 } },
++	{ "Xiaomi Pad 5 rear", true, { 2104, 1560 }, { 1280, 720 } },
++	{ "Xiaomi Pad 5 rear", true, { 2104, 1560 }, { 640, 480 } },
++	{ "Xiaomi Pad 5 front", true, { 1640, 1232 }, { 1600, 1200 } },
++	{ "Xiaomi Pad 5 front", true, { 1640, 1232 }, { 1280, 720 } },
++	{ "POCO X3 NFC main", true, { 4624, 3472 }, { 1600, 1200 } },
++	{ "POCO X3 NFC, OnePlus 6T 4K", true, { 3840, 2160 }, { 1920, 1080 } },
++	{ "OnePlus 6T front", true, { 4656, 3456 }, { 2304, 1728 } },
++	{ "OnePlus 6T front", true, { 4656, 3456 }, { 1920, 1080 } },
++	{ "OnePlus 6T second rear", true, { 2592, 1940 }, { 1280, 720 } },
++	{ "OnePlus 6T second rear", true, { 2592, 1940 }, { 1280, 960 } },
++};
++
++const BayerFormat::Order orders[] = {
++	BayerFormat::BGGR, BayerFormat::GBRG, BayerFormat::GRBG, BayerFormat::RGGB,
++};
++
++const char *orderName(BayerFormat::Order o)
++{
++	static const char *const names[] = { "BGGR", "GBRG", "GRBG", "RGGB" };
++	return names[o];
++}
++
++/* the colour of the raw pixel at x, y for a Bayer order */
++unsigned int rawValue(BayerFormat::Order order, unsigned int x, unsigned int y)
++{
++	/* the 2x2 tile row by row */
++	static const char *const tiles[] = { "BGGR", "GBRG", "GRBG", "RGGB" };
++	char c = tiles[order][(y & 1) * 2 + (x & 1)];
++	return c == 'R' ? kRed : c == 'G' ? kGreen : kBlue;
++}
++
++class Buffer
++{
++public:
++	Buffer(DmaBufAllocator &allocator, const char *name, size_t size)
++		: size_(size)
++	{
++		fd_ = SharedFD(allocator.alloc(name, size));
++		if (!fd_.isValid())
++			return;
++		map_ = static_cast<uint8_t *>(mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd_.get(), 0));
++		if (map_ == MAP_FAILED)
++			map_ = nullptr;
++	}
++
++	~Buffer()
++	{
++		if (map_)
++			munmap(map_, size_);
++	}
++
++	bool valid() const { return map_; }
++	const SharedFD &fd() const { return fd_; }
++	uint8_t *data() { return map_; }
++	size_t size() const { return size_; }
++
++private:
++	size_t size_;
++	SharedFD fd_;
++	uint8_t *map_ = nullptr;
++};
++
++} /* namespace */
++
++class DebayerEglTest : public Test
++{
++protected:
++	/* a CPU access cycle, so that the next sync of the buffer finds it mapped (see the top) */
++	static void settle(Buffer &b)
++	{
++		for (unsigned int i = 0; i < 2; i++) {
++			DmaSyncer sync(b.fd(), DmaSyncer::SyncType::ReadWrite);
++			memset(b.data(), 0, b.size());
++		}
++	}
++
++	/* the pair of buffers, grown to a case's sizes when they are too small */
++	int buffersFor(size_t inSize, size_t outSize)
++	{
++		if (!input_ || input_->size() < inSize) {
++			input_.reset();
++			input_ = std::make_unique<Buffer>(*allocator_, "raw", inSize);
++			if (!input_->valid())
++				return TestFail;
++			settle(*input_);
++		}
++		if (!output_ || output_->size() < outSize) {
++			output_.reset();
++			output_ = std::make_unique<Buffer>(*allocator_, "rgb", outSize);
++			if (!output_->valid())
++				return TestFail;
++			settle(*output_);
++		}
++		return TestPass;
++	}
++
++	int init() override
++	{
++		cm_ = std::make_unique<CameraManager>();
++		allocator_ = std::make_unique<DmaBufAllocator>(DmaBufAllocator::DmaBufAllocatorFlag::UDmaBuf |
++							       DmaBufAllocator::DmaBufAllocatorFlag::SystemHeap |
++							       DmaBufAllocator::DmaBufAllocatorFlag::CmaHeap);
++		if (!allocator_->isValid()) {
++			std::cout << "no dma-buf allocator (udmabuf, a dma heap): skipped" << std::endl;
++			return TestSkip;
++		}
++		return TestPass;
++	}
++
++	/* -1 fail, 0 pass, 77 no GPU */
++	int runCase(const Case &c, BayerFormat::Order order)
++	{
++		BayerFormat bayer(order, 10, c.packed ? BayerFormat::Packing::CSI2 : BayerFormat::Packing::None);
++		PixelFormat inFormat = bayer.toPixelFormat();
++
++		DebayerEGL debayer(std::make_unique<SwStatsCpu>(*cm_), *cm_);
++
++		StreamConfiguration in;
++		in.pixelFormat = inFormat;
++		in.size = c.in;
++		in.stride = debayer.preferredInputStride(inFormat, c.in);
++		in.bufferCount = 1;
++
++		StreamConfiguration out;
++		out.pixelFormat = formats::XRGB8888;
++		out.size = c.out;
++		unsigned int outFrameSize;
++		std::tie(out.stride, outFrameSize) = debayer.strideAndFrameSize(out.pixelFormat, c.out);
++		out.bufferCount = 1;
++
++		if (debayer.configure(in, { std::cref(out) }, false, false)) {
++			std::cerr << c.what << " " << c.in << " -> " << c.out << ": configure failed" << std::endl;
++			return TestFail;
++		}
++		if (debayer.start()) {
++			std::cout << "no EGL context (no GPU): skipped" << std::endl;
++			return TestSkip;
++		}
++
++		if (buffersFor(in.stride * c.in.height, outFrameSize) != TestPass) {
++			std::cerr << "cannot allocate the frames" << std::endl;
++			debayer.stop();
++			return TestFail;
++		}
++		Buffer &input = *input_;
++		Buffer &output = *output_;
++
++		std::optional<DmaSyncer> sync(std::in_place, input.fd(), DmaSyncer::SyncType::Write);
++		for (unsigned int y = 0; y < c.in.height; y++) {
++			uint8_t *line = input.data() + y * in.stride;
++			memset(line, 0, in.stride);
++			for (unsigned int x = 0; x < c.in.width; x++) {
++				unsigned int v = rawValue(order, x, y);
++				if (c.packed) {
++					uint8_t *g = line + (x / 4) * 5;
++					g[x % 4] = v >> 2;
++					g[4] |= (v & 3) << (2 * (x % 4));
++				} else {
++					line[2 * x] = v & 0xff;
++					line[2 * x + 1] = v >> 8;
++				}
++			}
++		}
++
++		sync.emplace(output.fd(), DmaSyncer::SyncType::Write);
++		memset(output.data(), 0xff, output.size());
++		sync.reset();
++
++		/* frames (dma-bufs) the size of the case's, as the pipeline gives them */
++		std::unique_ptr<FrameBuffer> inFrame = frameOf(input, in.stride * c.in.height);
++		std::unique_ptr<FrameBuffer> outFrame = frameOf(output, outFrameSize);
++
++		DebayerParams params;
++		debayer.process(0, inFrame.get(), outFrame.get(), params);
++		debayer.process(1, inFrame.get(), outFrame.get(), params);
++		debayer.stop();
++
++		sync.emplace(output.fd(), DmaSyncer::SyncType::Read);
++
++		/* XRGB8888 is B, G, R, X in memory */
++		const int want[3] = { kBlue * 255 / 1020, kGreen * 255 / 1020, kRed * 255 / 1020 };
++		unsigned int badPixels = 0, firstX = 0, firstY = 0, white = 0, black = 0;
++		std::vector<unsigned int> badRows, badCols;
++		std::vector<long> colSum(c.out.width * 3, 0);
++		int worst[3] = {};
++
++		for (unsigned int y = 0; y < c.out.height; y++) {
++			const uint8_t *line = output.data() + y * out.stride;
++			long rowSum[3] = {};
++			for (unsigned int x = 0; x < c.out.width; x++) {
++				for (unsigned int k = 0; k < 3; k++) {
++					int v = line[4 * x + k];
++					rowSum[k] += v;
++					colSum[x * 3 + k] += v;
++					if (std::abs(v - want[k]) > std::abs(worst[k]))
++						worst[k] = v - want[k];
++				}
++				bool bad = false;
++				for (unsigned int k = 0; k < 3; k++)
++					bad |= std::abs(line[4 * x + k] - want[k]) > kTolerance;
++				if (line[4 * x] == 0xff && line[4 * x + 1] == 0xff && line[4 * x + 2] == 0xff)
++					white++;
++				else if (!line[4 * x] && !line[4 * x + 1] && !line[4 * x + 2])
++					black++;
++				if (bad && !badPixels++) {
++					firstX = x;
++					firstY = y;
++				}
++			}
++			for (unsigned int k = 0; k < 3; k++) {
++				if (std::abs(rowSum[k] / static_cast<long>(c.out.width) - want[k]) > kTolerance) {
++					badRows.push_back(y);
++					break;
++				}
++			}
++		}
++		for (unsigned int x = 0; x < c.out.width; x++) {
++			for (unsigned int k = 0; k < 3; k++) {
++				if (std::abs(colSum[x * 3 + k] / static_cast<long>(c.out.height) - want[k]) > kTolerance) {
++					badCols.push_back(x);
++					break;
++				}
++			}
++		}
++
++		if (!badPixels)
++			return TestPass;
++
++		std::cerr << c.what << " " << orderName(order) << (c.packed ? " packed " : " unpacked ")
++			  << c.in << " -> " << c.out << ": " << badPixels << " pixels off by more than "
++			  << kTolerance << " (the first at " << firstX << "," << firstY << "; worst B G R "
++			  << worst[0] << " " << worst[1] << " " << worst[2] << ")";
++		if (white)
++			std::cerr << "; " << white << " still white, as filled: the CPU did not see the GPU's writes";
++		if (black)
++			std::cerr << "; " << black << " black";
++		if (!badRows.empty()) {
++			std::cerr << "; rows";
++			for (size_t i = 0; i < std::min<size_t>(badRows.size(), 8); i++)
++				std::cerr << " " << badRows[i];
++			if (badRows.size() > 8)
++				std::cerr << " ... (" << badRows.size() << ")";
++		}
++		if (!badCols.empty()) {
++			std::cerr << "; columns";
++			for (size_t i = 0; i < std::min<size_t>(badCols.size(), 8); i++)
++				std::cerr << " " << badCols[i];
++			if (badCols.size() > 8)
++				std::cerr << " ... (" << badCols.size() << ")";
++		}
++		std::cerr << std::endl;
++		return TestFail;
++	}
++
++	int run() override
++	{
++		int ret = TestPass;
++
++		for (const Case &c : cases) {
++			for (BayerFormat::Order order : orders) {
++				int r = runCase(c, order);
++				if (r == TestSkip)
++					return TestSkip;
++				if (r == TestFail)
++					ret = TestFail;
++			}
++		}
++
++		return ret;
++	}
++
++private:
++	/* a frame of the given length on the buffer's dma-buf */
++	static std::unique_ptr<FrameBuffer> frameOf(Buffer &b, size_t length)
++	{
++		FrameBuffer::Plane plane;
++		plane.fd = b.fd();
++		plane.offset = 0;
++		plane.length = length;
++		return std::make_unique<FrameBuffer>(std::vector<FrameBuffer::Plane>{ plane });
++	}
++
++	std::unique_ptr<CameraManager> cm_;
++	std::unique_ptr<DmaBufAllocator> allocator_;
++	std::unique_ptr<Buffer> input_, output_;
++};
++
++TEST_REGISTER(DebayerEglTest)
+diff --git a/test/meson.build b/test/meson.build
+index 3cbb478..42dd8bf 100644
+--- a/test/meson.build
++++ b/test/meson.build
+@@ -85,6 +85,13 @@ internal_non_parallel_tests = [
+     {'name': 'mapped-buffer', 'sources': ['mapped-buffer.cpp']},
+ ]
+ 
++# the GPU debayer on a flat field at the phones' sizes (skipped without a GPU)
++if config_h.get('HAVE_DEBAYER_EGL', 0) == 1
++    internal_non_parallel_tests += [
++        {'name': 'debayer-egl', 'sources': ['debayer-egl.cpp'], 'dependencies': [libegl, libglesv2]},
++    ]
++endif
++
+ foreach test : public_tests
+     deps = [libcamera_public]
+     if 'dependencies' in test

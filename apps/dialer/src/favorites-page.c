@@ -9,6 +9,7 @@
 #include "dialer-window.h"
 #include "empty-view.h"
 #include "phone.h"
+#include "phone-number.h"
 #include "popup-menu.h"
 
 #include <glib/gi18n.h>
@@ -193,7 +194,8 @@ disambig_option (Disambig *disambig, const ContactNumber *number)
   GtkWidget *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
   GtkWidget *texts = gtk_box_new (GTK_ORIENTATION_VERTICAL, 8);
   GtkWidget *label = gtk_label_new (number->label);
-  GtkWidget *digits = gtk_label_new (number->number);
+  g_autofree char *shown = phone_number_isolate (number->number);   /* in an isolate in a right-to-left UI */
+  GtkWidget *digits = gtk_label_new (shown);
   GtkWidget *icon = gtk_image_new_from_icon_name ("dialer-call-symbolic");
   GtkWidget *option;
 
@@ -343,8 +345,9 @@ show_menu (FavoritesPage *self, const Favorite *favorite, GtkWidget *anchor)
   g_object_set_data_full (G_OBJECT (menu), "menu-target", target, menu_target_free);
   if (favorite->number)
     {
-      g_autofree char *title = *favorite->label ? g_strdup_printf (_("%1$s %2$s"), favorite->label, favorite->number)
-                                                : g_strdup (favorite->number);
+      g_autofree char *shown = phone_number_isolate (favorite->number);  /* in an isolate in a right-to-left UI */
+      g_autofree char *title = *favorite->label ? g_strdup_printf (_("%1$s %2$s"), favorite->label, shown)
+                                                : g_strdup (shown);
 
       dialer_popup_menu_append (menu, title, NULL, NULL);
       dialer_popup_menu_append (menu, _("Voice Call"), on_menu_call, target);

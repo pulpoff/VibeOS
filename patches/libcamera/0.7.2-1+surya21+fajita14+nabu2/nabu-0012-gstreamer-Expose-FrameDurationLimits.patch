@@ -1,0 +1,21 @@
+Description: gstreamer: expose FrameDurationLimits
+ libcamerasrc asks the camera for the caps' frame rate at start, and an app could not ask for more: a camera app that
+ lets its photos' frames stretch to 1/15 s in the dark (with nabu-0011, only once the gain is at its highest) and keeps
+ its videos at 30 fps had no way to say so. The control is now the frame-duration-limits property (two int64, the
+ shortest and the longest frame in microseconds), applied with the next request like the other controls; set before
+ the start, it goes with the first request and stands in for the caps' rate there (nabu-0009).
+Author: pulpoff <40654959+pulpoff@users.noreply.github.com>
+---
+diff --git a/utils/codegen/gen-gst-controls.py b/utils/codegen/gen-gst-controls.py
+index 2dd7f70..7b503c0 100755
+--- a/utils/codegen/gen-gst-controls.py
++++ b/utils/codegen/gen-gst-controls.py
+@@ -28,6 +28,8 @@ exposed_controls = [
+     'LensPosition', 'Gamma',
+     # VibeOS: an app's tap starts a scan (AfModeAuto), and reads when it is over
+     'AfTrigger', 'AfState',
++    # VibeOS: a camera app lets the frame stretch in the dark for photos and holds it for video
++    'FrameDurationLimits',
+ ]
+ 
+ 

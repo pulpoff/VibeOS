@@ -75,14 +75,16 @@ test_css (void)
 {
   /* what an app that does not follow the settings gets: px at 1, weights 300 heavier */
   assert_css (".a { font-size: 14sp; min-height: 64dp; font-weight: 400; }", 1, TRUE,
-              ".a { font-size: 14px; min-height: 64px; font-weight: 700; }");
+              ".a { font-size: 14px; min-height: 64px; font-weight: 700; font-variation-settings: \"opsz\" 28; }");
   assert_css (".a { font-size: 14sp; font-weight: 500; }\n.b:hover { font-weight: 600 }", 1.3, FALSE,
               ".a { font-size: 18.8px; font-weight: 500; }\n.b:hover { font-weight: 600 }");
   assert_css ("label { font-size: 16sp; padding: 0 4dp 2.5dp -4dp; }", 2, TRUE,
               "label { font-size: 28px; padding: 0 4px 2.5px -4px; }");
   /* weights: keywords too, and never over 1000 */
   assert_css ("a{font-weight:normal}b{font-weight: bold;}c{font-weight: 900 !important}", 1, TRUE,
-              "a{font-weight:700}b{font-weight: 1000;}c{font-weight: 1000 !important}");
+              "a{font-weight:700; font-variation-settings: \"opsz\" 28; }"
+              "b{font-weight: 1000;font-variation-settings: \"opsz\" 28; }"
+              "c{font-weight: 1000 !important; font-variation-settings: \"opsz\" 28; }");
   assert_css ("a { font-weight: bolder; opacity: 400; }", 1, TRUE, "a { font-weight: bolder; opacity: 400; }");
   /* only sp and dp: px, em, percentages and plain numbers stay as they are */
   assert_css ("a { font-size: 14px; margin: 1.5em 50%; -gtk-icon-size: 24dp; }", 1.3, TRUE,
@@ -97,7 +99,55 @@ test_css (void)
               "@define-color vibeos_primary #9ccfd7;\n.a { color: @vibeos_primary; }");
   /* nested blocks */
   assert_css ("@keyframes k { from { min-width: 0dp; } to { min-width: 10dp; font-weight: 400; } }", 1, TRUE,
-              "@keyframes k { from { min-width: 0px; } to { min-width: 10px; font-weight: 700; } }");
+              "@keyframes k { from { min-width: 0px; } to { min-width: 10px; font-weight: 700; "
+              "font-variation-settings: \"opsz\" 28; } }");
+}
+
+static void
+assert_opsz (const char *css, gboolean bold, const char *family, const char *expected)
+{
+  g_autofree char *converted = vibeos_css_convert_full (css, 1, bold, family);
+
+  g_assert_cmpstr (converted, ==, expected);
+}
+
+/* Bold text's optical size: Roboto Flex at its cut for headlines (28) where Bold text made the weight heavier, so
+ * that it is as wide as Roboto 3 was; a larger size's own optical size, with a weight or without; "normal" for a
+ * block in another family (or it would take 28 from what it is in); nothing for another font picked, a block that
+ * sets its own variations, or without Bold text */
+static void
+test_css_opsz (void)
+{
+  assert_opsz (".a { font-size: 14sp; font-weight: 400; }", TRUE, NULL,
+               ".a { font-size: 14px; font-weight: 700; font-variation-settings: \"opsz\" 28; }");
+  assert_opsz (".t { font-weight: 500; font-size: 48sp }", TRUE, NULL,
+               ".t { font-weight: 800; font-size: 48px; font-variation-settings: \"opsz\" 36; }");
+  assert_opsz (".a { font-size: 14sp; font-weight: 400; }", FALSE, NULL, ".a { font-size: 14px; font-weight: 400; }");
+  assert_opsz (".r { font-family: \"VibeOS Roboto\", sans-serif; font-weight: 400 }", TRUE, NULL,
+               ".r { font-family: \"VibeOS Roboto\", sans-serif; font-weight: 700; "
+               "font-variation-settings: \"opsz\" 28; }");
+  /* Roboto Flex picked: first in the system's families, and so drawn in it */
+  assert_opsz (".g { font-family: \"Google Sans Flex\", \"VibeOS Roboto\"; font-weight: 400; }", TRUE, "Roboto Flex",
+               ".g { font-family: \"Roboto Flex\", \"Google Sans Flex\", \"VibeOS Roboto\"; font-weight: 700; "
+               "font-variation-settings: \"opsz\" 28; }");
+  /* a larger font-size without a font-weight: its own, not the 28 of what it is in; a small one takes that */
+  assert_opsz (".c { font-size: 48sp; }", TRUE, NULL, ".c { font-size: 48px; font-variation-settings: \"opsz\" 36; }");
+  assert_opsz (".s { font-size: 12sp; }", TRUE, NULL, ".s { font-size: 12px; }");
+  assert_opsz (".p { padding: 4dp; }", TRUE, NULL, ".p { padding: 4px; }");
+  /* Google Sans Flex first and monospace: their own optical size, as without Bold text */
+  assert_opsz (".g { font-family: \"Google Sans Flex\", \"VibeOS Roboto\"; font-weight: 400; }", TRUE, NULL,
+               ".g { font-family: \"Google Sans Flex\", \"VibeOS Roboto\"; font-weight: 700; "
+               "font-variation-settings: normal; }");
+  assert_opsz (".m { font-family: monospace; }", TRUE, NULL,
+               ".m { font-family: monospace; font-variation-settings: normal; }");
+  /* Inter picked (its cut for headlines is 4 to 6 % narrower), own variations, Bold text off with another family */
+  assert_opsz (".a { font-size: 14sp; font-weight: 400; }", TRUE, "Inter Variable",
+               ".a { font-size: 14px; font-weight: 700; }");
+  assert_opsz (".m { font-family: monospace; font-size: 48sp; }", TRUE, "Inter Variable",
+               ".m { font-family: monospace; font-size: 48px; }");
+  assert_opsz (".v { font-weight: 400; font-variation-settings: \"wght\" 300; }", TRUE, NULL,
+               ".v { font-weight: 700; font-variation-settings: \"wght\" 300; }");
+  assert_opsz (".m { font-family: monospace; }", FALSE, NULL, ".m { font-family: monospace; }");
 }
 
 static void
@@ -216,7 +266,7 @@ test_settings (void)
   {
     g_autofree char *css = vibeos_css_convert (".a { font-size: 14sp; font-weight: 400; }", vibeos_font_scale (),
                                                vibeos_bold_text ());
-    g_assert_cmpstr (css, ==, ".a { font-size: 14px; font-weight: 700; }");
+    g_assert_cmpstr (css, ==, ".a { font-size: 14px; font-weight: 700; font-variation-settings: \"opsz\" 28; }");
   }
 
   /* and back to the fixed values when it stops following them */
@@ -330,6 +380,7 @@ main (int argc, char **argv)
       g_test_add_func ("/text/curve", test_curve);
       g_test_add_func ("/text/css", test_css);
       g_test_add_func ("/text/css-font", test_css_font);
+      g_test_add_func ("/text/css-opsz", test_css_opsz);
     }
   return g_test_run ();
 }

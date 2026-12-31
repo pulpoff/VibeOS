@@ -1,0 +1,102 @@
+Description: libipa: OV8856 and OV13B10 helpers, and their sensor properties
+ The Xiaomi Pad 5's cameras. Both take the analogue gain in 1/128 steps (code 128 = 1x; the OV8856 to 16x at
+ 0x7ff, the OV13B10 to 15.5x at 0x7c0), and both have a 10-bit black level of 64. Without a helper the soft ISP took
+ the codes for gains and had no black level. Unit cell size 1.12 um for both, and the colour-bar test pattern.
+Author: pulpoff <40654959+pulpoff@users.noreply.github.com>
+---
+diff --git a/src/ipa/libipa/camera_sensor_helper.cpp b/src/ipa/libipa/camera_sensor_helper.cpp
+index 2d4eb90..50f1cac 100644
+--- a/src/ipa/libipa/camera_sensor_helper.cpp
++++ b/src/ipa/libipa/camera_sensor_helper.cpp
+@@ -901,6 +901,22 @@ public:
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("ov64a40", CameraSensorHelperOv64a40)
+ 
++class CameraSensorHelperOv8856 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperOv8856()
++	{
++		/*
++		 * The Xiaomi Pad 5's front camera. Analogue gain 0x3508-0x3509 in
++		 * 1/128 steps, 1x at 0x80 .. 16x at 0x7ff; the 10-bit black level
++		 * is 0x40 (measured at the shortest exposure, 1x).
++		 */
++		blackLevel_ = 4096;
++		gain_ = AnalogueGainLinear{ 1, 0, 0, 128 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("ov8856", CameraSensorHelperOv8856)
++
+ class CameraSensorHelperOv8858 : public CameraSensorHelper
+ {
+ public:
+@@ -937,6 +953,22 @@ public:
+ };
+ REGISTER_CAMERA_SENSOR_HELPER("ov13858", CameraSensorHelperOv13858)
+ 
++class CameraSensorHelperOv13b10 : public CameraSensorHelper
++{
++public:
++	CameraSensorHelperOv13b10()
++	{
++		/*
++		 * The Xiaomi Pad 5's rear camera. Analogue gain 0x3508-0x3509 in
++		 * 1/128 steps, 1x at 0x80 .. 15.5x at 0x7c0; the 10-bit black
++		 * level is 0x40 (measured at the shortest exposure, 1x).
++		 */
++		blackLevel_ = 4096;
++		gain_ = AnalogueGainLinear{ 1, 0, 0, 128 };
++	}
++};
++REGISTER_CAMERA_SENSOR_HELPER("ov13b10", CameraSensorHelperOv13b10)
++
+ class CameraSensorHelperVd55g1 : public CameraSensorHelper
+ {
+ public:
+diff --git a/src/libcamera/sensor/camera_sensor_properties.cpp b/src/libcamera/sensor/camera_sensor_properties.cpp
+index fd96ba1..bb00497 100644
+--- a/src/libcamera/sensor/camera_sensor_properties.cpp
++++ b/src/libcamera/sensor/camera_sensor_properties.cpp
+@@ -525,6 +525,20 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
+ 				.hblankDelay = 2
+ 			},
+ 		} },
++		{ "ov8856", {
++			.unitCellSize = { 1120, 1120 },
++			.testPatternModes = {
++				{ controls::draft::TestPatternModeOff, 0 },
++				{ controls::draft::TestPatternModeColorBars, 1 },
++				/*
++				 * No corresponding test pattern mode for:
++				 * 2: "Top-Bottom Darker Color Bar"
++				 * 3: "Right-Left Darker Color Bar"
++				 * 4: "Bottom-Top Darker Color Bar"
++				 */
++			},
++			.sensorDelays = { },
++		} },
+ 		{ "ov8858", {
+ 			.unitCellSize = { 1120, 1120 },
+ 			.testPatternModes = {
+@@ -572,6 +586,20 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
+ 			},
+ 			.sensorDelays = { },
+ 		} },
++		{ "ov13b10", {
++			.unitCellSize = { 1120, 1120 },
++			.testPatternModes = {
++				{ controls::draft::TestPatternModeOff, 0 },
++				{ controls::draft::TestPatternModeColorBars, 1 },
++				/*
++				 * No corresponding test pattern mode for:
++				 * 2: "Vertical Color Bar Type 2"
++				 * 3: "Vertical Color Bar Type 3"
++				 * 4: "Vertical Color Bar Type 4"
++				 */
++			},
++			.sensorDelays = { },
++		} },
+ 		{ "vd55g1", {
+ 			.unitCellSize = { 2160, 2160 },
+ 			.testPatternModes = {

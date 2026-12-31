@@ -389,6 +389,13 @@ field_new (const char *hint, const char *text, gboolean multiline, GtkInputPurpo
       gtk_text_set_placeholder_text (GTK_TEXT (entry), hint);
       gtk_text_set_input_purpose (GTK_TEXT (entry), purpose);
       gtk_text_set_input_hints (GTK_TEXT (entry), hints);
+      /* a number is typed left to right in a right-to-left UI too ("0170 1234567", not "1234567 0170"), the field
+       * still starting at the right */
+      if (purpose == GTK_INPUT_PURPOSE_PHONE && gtk_widget_get_default_direction () == GTK_TEXT_DIR_RTL)
+        {
+          gtk_widget_set_direction (entry, GTK_TEXT_DIR_LTR);
+          gtk_editable_set_alignment (GTK_EDITABLE (entry), 1);
+        }
       gtk_editable_set_text (GTK_EDITABLE (entry), text ? text : "");
       gtk_widget_add_css_class (entry, "ct-ed-text");
       gtk_widget_set_valign (entry, GTK_ALIGN_CENTER);

@@ -1,0 +1,250 @@
+Description: software_isp: autofocus measures where the app asks (AfWindows)
+ The soft ISP's focus measure covered the middle third of the frame, whatever an app's tap pointed at. With
+ AfMetering set to AfMeteringWindows, the first of AfWindows now sets the part of the frame it covers: given in the
+ pixels of the (first) output image, as the simple pipeline has no ScalerCrop to give them in, and scaled to the
+ statistics window, which covers what the output image shows from its top left corner. The area is kept at least
+ an eighth of the frame each way, so the measure stays steady. Without AfMetering windows, or before an app sets
+ one, it is the middle third as before; each configure() starts there again. The IPA's Af advertises AfMetering and
+ AfWindows, so that applications and libcamerasrc may set them.
+Author: pulpoff <40654959+pulpoff@users.noreply.github.com>
+---
+diff --git a/include/libcamera/internal/software_isp/software_isp.h b/include/libcamera/internal/software_isp/software_isp.h
+index aa92b08..9bb8848 100644
+--- a/include/libcamera/internal/software_isp/software_isp.h
++++ b/include/libcamera/internal/software_isp/software_isp.h
+@@ -42,6 +42,7 @@ class FrameBuffer;
+ class PixelFormat;
+ class Stream;
+ struct StreamConfiguration;
++class SwStatsCpu;
+ 
+ LOG_DECLARE_CATEGORY(SoftwareIsp)
+ 
+@@ -105,6 +106,12 @@ private:
+ 	bool ccmEnabled_;
+ 	bool lscEnabled_;
+ 
++	/* where autofocus measures: AfWindows[0] when AfMetering is AfMeteringWindows (see queueRequest()) */
++	SwStatsCpu *stats_ = nullptr;
++	Size outputSize_;
++	bool afMeteringWindows_ = false;
++	Rectangle afWindow_;
++
+ 	std::unique_ptr<ipa::soft::IPAProxySoft> ipa_;
+ 	std::deque<FrameBuffer *> queuedInputBuffers_;
+ 	std::deque<FrameBuffer *> queuedOutputBuffers_;
+diff --git a/include/libcamera/internal/software_isp/swstats_cpu.h b/include/libcamera/internal/software_isp/swstats_cpu.h
+index 7ee9eaf..8cd7477 100644
+--- a/include/libcamera/internal/software_isp/swstats_cpu.h
++++ b/include/libcamera/internal/software_isp/swstats_cpu.h
+@@ -14,6 +14,8 @@
+ #include <stdint.h>
+ #include <vector>
+ 
++#include <libcamera/base/mutex.h>
++
+ #include <libcamera/base/signal.h>
+ 
+ #include <libcamera/framebuffer.h>
+@@ -58,6 +60,7 @@ public:
+ 	void finishFrame(uint32_t frame, uint32_t bufferId);
+ 	void processFrame(uint32_t frame, uint32_t bufferId, MappedFrameBuffer &input);
+ 	void setNeutralParams(const RGB<float> &gains, float blackLevel);
++	void setFocusWindow(const Rectangle &window, const Size &frame);
+ 
+ 	void processLine0(uint32_t frame, unsigned int y, const uint8_t *src[], unsigned int statsBufferIndex = 0)
+ 	{
+@@ -128,6 +131,15 @@ private:
+ 	/* and on 10-bit unpacked (16 bits a pixel) Bayer input, see sharpness10() */
+ 	void sharpness10(const uint8_t *frame, SwIspStats &stats);
+ 	bool sharpness10_ = false;
++	/* the part of the frame the focus measure covers: x0..x1, y0..y1 in the input */
++	struct FocusArea {
++		unsigned int x0, x1, y0, y1;
++	};
++	FocusArea focusArea();
++	/* where autofocus measures, in the pixels of a frame of focusFrame_ (the output image); empty: the middle third */
++	Mutex focusLock_;
++	Rectangle focusWindow_ LIBCAMERA_TSA_GUARDED_BY(focusLock_);
++	Size focusFrame_ LIBCAMERA_TSA_GUARDED_BY(focusLock_);
+ 
+ 	/* white balance gains (8.8 fixed point, green 256) and black level (0..1) the ISP is using now */
+ 	unsigned int neutralGainR_ = 0, neutralGainB_ = 0;
+diff --git a/src/ipa/simple/algorithms/af.cpp b/src/ipa/simple/algorithms/af.cpp
+index 6ad1a66..14bd415 100644
+--- a/src/ipa/simple/algorithms/af.cpp
++++ b/src/ipa/simple/algorithms/af.cpp
+@@ -94,6 +94,11 @@ int Af::init(IPAContext &context, const ValueNode &tuningData)
+ 	context.ctrlMap[&controls::AfMode] =
+ 		ControlInfo(controls::AfModeValues, ControlValue(static_cast<int32_t>(controls::AfModeContinuous)));
+ 	context.ctrlMap[&controls::AfTrigger] = ControlInfo(controls::AfTriggerValues);
++	/* taken by the soft ISP's statistics (SoftwareIsp::queueRequest()): AfWindows in the output image's pixels */
++	context.ctrlMap[&controls::AfMetering] =
++		ControlInfo(controls::AfMeteringValues, ControlValue(static_cast<int32_t>(controls::AfMeteringAuto)));
++	context.ctrlMap[&controls::AfWindows] =
++		ControlInfo(Rectangle{}, Rectangle(65535, 65535, 65535, 65535), Rectangle{});
+ 	context.ctrlMap[&controls::LensPosition] =
+ 		ControlInfo(0.0f, static_cast<float>(maxDioptres_), 0.0f);
+ 
+diff --git a/src/libcamera/software_isp/software_isp.cpp b/src/libcamera/software_isp/software_isp.cpp
+index d4d28b2..71d77e4 100644
+--- a/src/libcamera/software_isp/software_isp.cpp
++++ b/src/libcamera/software_isp/software_isp.cpp
+@@ -19,6 +19,7 @@
+ #include <libcamera/base/thread.h>
+ #include <libcamera/base/utils.h>
+ 
++#include <libcamera/control_ids.h>
+ #include <libcamera/controls.h>
+ #include <libcamera/formats.h>
+ #include <libcamera/stream.h>
+@@ -28,6 +29,7 @@
+ #include "libcamera/internal/camera_sensor_properties.h"
+ #include "libcamera/internal/framebuffer.h"
+ #include "libcamera/internal/software_isp/debayer_params.h"
++#include "libcamera/internal/software_isp/swstats_cpu.h"
+ 
+ #include "debayer_cpu.h"
+ #if HAVE_DEBAYER_EGL
+@@ -109,6 +111,8 @@ SoftwareIsp::SoftwareIsp(PipelineHandler *pipe, const CameraSensor *sensor,
+ 		return;
+ 	}
+ 	stats->statsReady.connect(this, &SoftwareIsp::statsReady);
++	/* owned by the debayer from here on, which lives as long as this */
++	SwStatsCpu *statsPtr = stats.get();
+ 
+ #if HAVE_DEBAYER_EGL
+ 	const GlobalConfiguration &configuration = cm._d()->configuration();
+@@ -136,6 +140,7 @@ SoftwareIsp::SoftwareIsp(PipelineHandler *pipe, const CameraSensor *sensor,
+ 	if (!debayer_)
+ 		debayer_ = std::make_unique<DebayerCpu>(std::move(stats), cm);
+ 
++	stats_ = statsPtr;
+ 	debayer_->inputBufferReady.connect(this, &SoftwareIsp::inputReady);
+ 	debayer_->outputBufferReady.connect(this, &SoftwareIsp::outputReady);
+ 
+@@ -306,6 +311,12 @@ int SoftwareIsp::configure(const StreamConfiguration &inputCfg,
+ 	if (ret < 0)
+ 		return ret;
+ 
++	/* autofocus measures the middle third until an application sets a window */
++	outputSize_ = outputCfgs.empty() ? Size() : outputCfgs[0].get().size;
++	afMeteringWindows_ = false;
++	afWindow_ = Rectangle();
++	stats_->setFocusWindow(Rectangle(), outputSize_);
++
+ 	/* Repair sensor-specific defects of the raw frames, if there are any */
+ 	if (sensorProps_)
+ 		debayer_->configurePdaf(sensorProps_->phaseDetectionPixels, inputCfg);
+@@ -345,6 +356,20 @@ int SoftwareIsp::exportBuffers(const Stream *stream, unsigned int count,
+  */
+ void SoftwareIsp::queueRequest(const uint32_t frame, const ControlList &controls)
+ {
++	/*
++	 * Where autofocus measures: with AfMetering set to AfMeteringWindows, the first of AfWindows, in the pixels
++	 * of the (first) output image, as the simple pipeline has no ScalerCrop to give them in; otherwise the middle
++	 * third. It applies from the next frame the statistics see.
++	 */
++	const auto &metering = controls.get(controls::AfMetering);
++	const auto &windows = controls.get(controls::AfWindows);
++	if (metering)
++		afMeteringWindows_ = *metering == controls::AfMeteringWindows;
++	if (windows)
++		afWindow_ = windows->empty() ? Rectangle() : (*windows)[0];
++	if (metering || windows)
++		stats_->setFocusWindow(afMeteringWindows_ ? afWindow_ : Rectangle(), outputSize_);
++
+ 	ipa_->queueRequest(frame, controls);
+ }
+ 
+diff --git a/src/libcamera/software_isp/swstats_cpu.cpp b/src/libcamera/software_isp/swstats_cpu.cpp
+index 59d8898..c1be35f 100644
+--- a/src/libcamera/software_isp/swstats_cpu.cpp
++++ b/src/libcamera/software_isp/swstats_cpu.cpp
+@@ -634,6 +634,64 @@ void SwStatsCpu::setWindow(const Rectangle &window)
+ 	window_.height &= ~(patternSize_.height - 1);
+ }
+ 
++/**
++ * \brief Set where the focus measure is taken
++ * \param[in] window The area, in the pixels of a frame of size \a frame; empty for the middle third
++ * \param[in] frame The size of the image the window is given in: the output image, which shows the stats window
++ *
++ * The window is the part of the output image an application asked autofocus to look at (AfWindows): it is
++ * scaled to the statistics window, which covers what the output image shows, and kept at least an eighth of
++ * it wide and high, so that the measure has enough blocks to be steady.
++ */
++void SwStatsCpu::setFocusWindow(const Rectangle &window, const Size &frame)
++{
++	MutexLocker locker(focusLock_);
++	focusWindow_ = window;
++	focusFrame_ = frame;
++}
++
++/* the area of the input the focus measure covers, from the focus window or the middle third of the stats window */
++SwStatsCpu::FocusArea SwStatsCpu::focusArea()
++{
++	const unsigned int w = window_.width, h = window_.height;
++	Rectangle win;
++	Size frame;
++	{
++		MutexLocker locker(focusLock_);
++		win = focusWindow_;
++		frame = focusFrame_;
++	}
++
++	if (win.isNull() || frame.isNull() || !w || !h)
++		return { (window_.x + w / 3) & ~3u, (window_.x + 2 * w / 3) & ~3u,
++			 (window_.y + h / 3) & ~1u, window_.y + 2 * h / 3 };
++
++	/* scaled to the stats window, which the output image shows from its top left corner */
++	auto scale = [](int64_t v, unsigned int to, unsigned int from) {
++		return static_cast<int64_t>(v * static_cast<int64_t>(to) / from);
++	};
++	int64_t x0 = scale(win.x, w, frame.width), x1 = scale(win.x + static_cast<int64_t>(win.width), w, frame.width);
++	int64_t y0 = scale(win.y, h, frame.height), y1 = scale(win.y + static_cast<int64_t>(win.height), h, frame.height);
++	x0 = std::clamp<int64_t>(x0, 0, w);
++	x1 = std::clamp<int64_t>(x1, 0, w);
++	y0 = std::clamp<int64_t>(y0, 0, h);
++	y1 = std::clamp<int64_t>(y1, 0, h);
++
++	/* at least an eighth of the window each way, kept inside it */
++	auto widen = [](int64_t &a, int64_t &b, int64_t min, int64_t size) {
++		if (b - a >= min)
++			return;
++		const int64_t c = (a + b) / 2;
++		a = std::clamp<int64_t>(c - min / 2, 0, size - min);
++		b = a + min;
++	};
++	widen(x0, x1, w / 8, w);
++	widen(y0, y1, h / 8, h);
++
++	return { static_cast<unsigned int>(window_.x + x0) & ~3u, static_cast<unsigned int>(window_.x + x1) & ~3u,
++		 static_cast<unsigned int>(window_.y + y0) & ~1u, static_cast<unsigned int>(window_.y + y1) };
++}
++
+ /**
+  * \brief Set the white balance the ISP applies now, for the near-neutral sums
+  * \param[in] gains The colour gains (any scale: only their ratios to green count)
+@@ -681,9 +739,7 @@ void SwStatsCpu::processBayerFrame2(MappedFrameBuffer &in)
+  */
+ void SwStatsCpu::sharpness10(const uint8_t *frame, SwIspStats &stats)
+ {
+-	const unsigned int w = window_.width, h = window_.height;
+-	const unsigned int x0 = (window_.x + w / 3) & ~3u, x1 = (window_.x + 2 * w / 3) & ~3u;
+-	const unsigned int y0 = (window_.y + h / 3) & ~1u, y1 = window_.y + 2 * h / 3;
++	const auto [x0, x1, y0, y1] = focusArea();
+ 	uint64_t sum = 0, level = 0;
+ 	uint32_t count = 0;
+ 
+@@ -727,9 +783,7 @@ void SwStatsCpu::sharpness10(const uint8_t *frame, SwIspStats &stats)
+  */
+ void SwStatsCpu::sharpness10P(const uint8_t *frame, SwIspStats &stats)
+ {
+-	const unsigned int w = window_.width, h = window_.height;
+-	const unsigned int x0 = (window_.x + w / 3) & ~3u, x1 = (window_.x + 2 * w / 3) & ~3u;
+-	const unsigned int y0 = (window_.y + h / 3) & ~1u, y1 = window_.y + 2 * h / 3;
++	const auto [x0, x1, y0, y1] = focusArea();
+ 	const unsigned int b0 = x0 * 5 / 4, b1 = x1 * 5 / 4;
+ 	uint64_t sum = 0, level = 0;
+ 	uint32_t count = 0;

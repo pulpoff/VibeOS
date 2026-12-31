@@ -1,5 +1,5 @@
 /* phone-number: formatting by country, matching, the network's words
- * for a withheld number */
+ * for a withheld number, a number shown in a right-to-left UI */
 #include "../src/phone-number.h"
 
 #include <libebook-contacts/libebook-contacts.h>
@@ -97,6 +97,38 @@ test_mcc (void)
   g_assert_null (phone_number_country_for_mcc (999));
 }
 
+/* in a right-to-left UI (Hebrew) a number is shown in a left-to-right isolate, so "0170 1234567" does not read
+ * "1234567 0170"; in a left-to-right one (English) as it is. The language is read once, so each in a process of its
+ * own */
+static void
+test_isolate (void)
+{
+  const char *const languages[] = { "he", "en" };
+
+  if (g_test_subprocess ())
+    {
+      gboolean rtl = g_str_equal (g_getenv ("LANGUAGE"), "he");
+      g_autofree char *shown = phone_number_isolate ("0170 1234567");
+      g_autofree char *empty = phone_number_isolate ("");
+      g_autofree char *plus = phone_number_shown ("+4917012345678", "GB");
+
+      g_assert_cmpstr (shown, ==, rtl ? "\u20660170 1234567\u2069" : "0170 1234567");
+      g_assert_cmpuint (phone_number_isolate_lead (shown), ==, rtl ? 3 : 0);
+      g_assert_cmpstr (empty, ==, "");
+      g_assert_null (phone_number_isolate (NULL));
+      g_assert_true (g_str_has_prefix (plus, rtl ? "\u2066+49" : "+49"));
+      g_assert_true (g_str_has_suffix (plus, rtl ? "\u2069" : "8"));
+      return;
+    }
+  for (guint i = 0; i < G_N_ELEMENTS (languages); i++)
+    {
+      g_auto(GStrv) env = g_environ_setenv (g_get_environ (), "LANGUAGE", languages[i], TRUE);
+
+      g_test_trap_subprocess_with_envp (NULL, (const char *const *) env, 0, G_TEST_SUBPROCESS_DEFAULT);
+      g_test_trap_assert_passed ();
+    }
+}
+
 int
 main (int argc, char **argv)
 {
@@ -107,5 +139,6 @@ main (int argc, char **argv)
   g_test_add_func ("/phone-number/canonical", test_canonical);
   g_test_add_func ("/phone-number/presentation", test_presentation);
   g_test_add_func ("/phone-number/mcc", test_mcc);
+  g_test_add_func ("/phone-number/isolate", test_isolate);
   return g_test_run ();
 }

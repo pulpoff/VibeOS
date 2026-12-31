@@ -1,3 +1,22 @@
+vibeos (1:0.3.2+2) unstable; urgency=medium
+
+  * Closed apps no longer keep about 10 MB of graphics memory each: the
+    shell lets go of a closed window's picture once its fade is over.
+  * The shade does less work in each frame as it opens and moves, and
+    Wi-Fi's tile shows its off icon on the first tap off in the sculpted
+    looks.
+  * In Hebrew and the other right-to-left languages, phone numbers read in
+    their own order in the Phone, Messages and Contacts, and the Phone is
+    laid out from the right, as Android's. A name starts at its picture
+    whatever its script, in English too.
+  * Bold text no longer makes the apps' text wider: Roboto Flex is set at
+    its optical size for headlines, nearly as wide as Android's Roboto, so
+    a line holds as many words as before.
+  * The Camera finds every camera again with the new camera library
+    (libcamera 0.8).
+
+ -- pulpoff <pashkovsky@gmail.com>  Wed, 30 Dec 2026 23:46:38 +0100
+
 vibeos (1:0.3.2+1) unstable; urgency=medium
 
   * Charging: phones stop charging at 88 % and start again at 83 %, to

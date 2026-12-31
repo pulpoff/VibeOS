@@ -9,6 +9,7 @@
     <file alias="icons/scalable/actions/dialer-access-time-symbolic.svg">icons/dialer-access-time-symbolic.svg</file>
     <file alias="icons/scalable/actions/dialer-add-call-symbolic.svg">icons/dialer-add-call-symbolic.svg</file>
     <file alias="icons/scalable/actions/dialer-back-symbolic.svg">icons/dialer-back-symbolic.svg</file>
+    <file alias="icons/scalable/actions/dialer-back-symbolic-rtl.svg">icons/dialer-back-symbolic-rtl.svg</file>
     <file alias="icons/scalable/actions/dialer-backspace-symbolic.svg">icons/dialer-backspace-symbolic.svg</file>
     <file alias="icons/scalable/actions/dialer-block-symbolic.svg">icons/dialer-block-symbolic.svg</file>
     <file alias="icons/scalable/actions/dialer-business-symbolic.svg">icons/dialer-business-symbolic.svg</file>

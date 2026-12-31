@@ -155,6 +155,51 @@ phone_number_format (const char *number, const char *country)
   return g_steal_pointer (&formatted);
 }
 
+#define LRI "\u2066"   /* LEFT-TO-RIGHT ISOLATE */
+#define PDI "\u2069"   /* POP DIRECTIONAL ISOLATE */
+
+/* the messages' language (gettext's first choice: LANGUAGE, else LC_ALL, LC_MESSAGES, LANG) is written right to left,
+ * as GTK takes its direction from it; the services (no GTK) as the apps */
+static gboolean
+right_to_left (void)
+{
+  static const char *const languages[] = { "ar", "ckb", "dv", "fa", "he", "iw", "ps", "sd", "ug", "ur", "yi", NULL };
+  static gsize once;
+  static gboolean rtl;
+
+  if (g_once_init_enter (&once))
+    {
+      const char *const *names = g_get_language_names_with_category ("LC_MESSAGES");
+      g_autofree char *language = g_strndup (names[0], strcspn (names[0], "_.@"));
+
+      rtl = g_strv_contains (languages, language);
+      g_once_init_leave (&once, 1);
+    }
+  return rtl;
+}
+
+char *
+phone_number_isolate (const char *text)
+{
+  if (!text)
+    return NULL;
+  return right_to_left () && *text ? g_strconcat (LRI, text, PDI, NULL) : g_strdup (text);
+}
+
+gsize
+phone_number_isolate_lead (const char *shown)
+{
+  return shown && g_str_has_prefix (shown, LRI) ? strlen (LRI) : 0;
+}
+
+char *
+phone_number_shown (const char *number, const char *country)
+{
+  g_autofree char *formatted = phone_number_format (number, country);
+
+  return phone_number_isolate (formatted);
+}
+
 gboolean
 phone_number_equal (const char *a, const char *b, const char *country)
 {

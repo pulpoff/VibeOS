@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: pulpoff <40654959+pulpoff@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 02:34:44 +0100
+Subject: [PATCH] libcamera: sensor: Add the Galaxy S10e's sensor properties
+
+The S10e's three sensors (S5K2L4 rear wide, S5K3P9 rear ultrawide, S5K3J1
+front) had no entry: libcamera warned "No sensor delays found" and assumed
+exposure 2, gain 1 and vblank 2 frames.
+
+Measured on the phone through V4L2 (a control written in a frame's
+vertical blanking, its effect read in the raw frames that follow, with the
+stream slowed to 30 fps or less so that the write lands before the next
+frame starts): exposure and analogue gain take effect 2 frames later, the
+frame length (VBLANK) 1, the same on all three. Unit cell sizes from the
+sensors' specifications; the test pattern menu is the s5k3p9 driver's.
+
+The S10e's CSIS sends no frame-start events, so the simple pipeline writes
+these controls at once and only the largest delay is used today; the
+per-control delays matter once a frame-start source exists.
+---
+ .../sensor/camera_sensor_properties.cpp       | 69 +++++++++++++++++++
+ 1 file changed, 69 insertions(+)
+
+diff --git a/src/libcamera/sensor/camera_sensor_properties.cpp b/src/libcamera/sensor/camera_sensor_properties.cpp
+index bb00497..97e1ca5 100644
+--- a/src/libcamera/sensor/camera_sensor_properties.cpp
++++ b/src/libcamera/sensor/camera_sensor_properties.cpp
+@@ -600,6 +600,75 @@ const CameraSensorProperties *CameraSensorProperties::get(const std::string &sen
+ 			},
+ 			.sensorDelays = { },
+ 		} },
++		{ "s5k2l4", {
++			/* Galaxy S10 family rear wide, 12 MP */
++			.unitCellSize = { 1400, 1400 },
++			.testPatternModes = {
++				{ controls::draft::TestPatternModeOff, 0 },
++				{ controls::draft::TestPatternModeSolidColor, 1 },
++				{ controls::draft::TestPatternModeColorBars, 2 },
++				{ controls::draft::TestPatternModeColorBarsFadeToGray, 3 },
++				{ controls::draft::TestPatternModePn9, 4 },
++			},
++			/*
++			 * Measured on the Galaxy S10e (a control written
++			 * in a frame's vertical blanking, its effect in
++			 * the raw frames): exposure and gain 2 frames
++			 * later, the frame length 1.
++			 */
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 2,
++				.vblankDelay = 1,
++				.hblankDelay = 2
++			},
++		} },
++		{ "s5k3j1", {
++			/* Galaxy S10e front, 10 MP */
++			.unitCellSize = { 1220, 1220 },
++			.testPatternModes = {
++				{ controls::draft::TestPatternModeOff, 0 },
++				{ controls::draft::TestPatternModeSolidColor, 1 },
++				{ controls::draft::TestPatternModeColorBars, 2 },
++				{ controls::draft::TestPatternModeColorBarsFadeToGray, 3 },
++				{ controls::draft::TestPatternModePn9, 4 },
++			},
++			/*
++			 * Measured on the Galaxy S10e (a control written
++			 * in a frame's vertical blanking, its effect in
++			 * the raw frames): exposure and gain 2 frames
++			 * later, the frame length 1.
++			 */
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 2,
++				.vblankDelay = 1,
++				.hblankDelay = 2
++			},
++		} },
++		{ "s5k3p9", {
++			/* Galaxy S10 family rear ultrawide, 16 MP */
++			.unitCellSize = { 1000, 1000 },
++			.testPatternModes = {
++				{ controls::draft::TestPatternModeOff, 0 },
++				{ controls::draft::TestPatternModeSolidColor, 1 },
++				{ controls::draft::TestPatternModeColorBars, 2 },
++				{ controls::draft::TestPatternModeColorBarsFadeToGray, 3 },
++				{ controls::draft::TestPatternModePn9, 4 },
++			},
++			/*
++			 * Measured on the Galaxy S10e (a control written
++			 * in a frame's vertical blanking, its effect in
++			 * the raw frames): exposure and gain 2 frames
++			 * later, the frame length 1.
++			 */
++			.sensorDelays = {
++				.exposureDelay = 2,
++				.gainDelay = 2,
++				.vblankDelay = 1,
++				.hblankDelay = 2
++			},
++		} },
+ 		{ "vd55g1", {
+ 			.unitCellSize = { 2160, 2160 },
+ 			.testPatternModes = {
+-- 
+2.47.3
+

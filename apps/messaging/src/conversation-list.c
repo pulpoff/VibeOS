@@ -8,6 +8,7 @@
 #include "msg-dialog.h"
 #include "msg-people.h"
 #include "msg-swipe.h"
+#include "phone-number.h"
 
 #include <glib/gi18n.h>
 #include <math.h>
@@ -352,7 +353,11 @@ on_block (ConversationList *self)
   block->destination = g_strdup (row->destination);
   g_array_unref (take_selected (self));
   /* the title names the number as stored, not the contact */
-  title = g_strdup_printf (_("Block %s?"), block->destination);
+  {
+    g_autofree char *number = phone_number_isolate (block->destination);  /* in an isolate in a right-to-left UI */
+
+    title = g_strdup_printf (_("Block %s?"), number);
+  }
   dialog = vibeos_dialog_new (title);
   vibeos_dialog_set_message (dialog, _("You'll continue to receive messages from this number but won't be notified "
                                     "anymore. This conversation will be archived."));

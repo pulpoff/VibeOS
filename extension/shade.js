@@ -815,14 +815,19 @@ export const Shade = GObject.registerClass({
 
     // --- per frame
 
+    // the frame's layout, once, before it is drawn: asked for by the drag, the fling and the blur's spring, often two or
+    // three times a frame. One callback made once, and the laters looked up once: a new closure and the lookup in each
+    // ask were a twentieth of a millisecond of every frame on the desk
     _queueApply() {
         if (this._applyId)
             return;
-        this._applyId = global.compositor.get_laters().add(Meta.LaterType.BEFORE_REDRAW, () => {
+        this._laters ??= global.compositor.get_laters();
+        this._applyLater ??= () => {
             this._applyId = 0;
             this._apply();
             return GLib.SOURCE_REMOVE;
-        });
+        };
+        this._applyId = this._laters.add(Meta.LaterType.BEFORE_REDRAW, this._applyLater);
     }
 
     _apply() {

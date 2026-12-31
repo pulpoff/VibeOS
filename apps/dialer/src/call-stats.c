@@ -364,8 +364,9 @@ make_caller (StatsDetail *self)
                                                                                     stat->presentation));
   const Contact *contact = withheld ? NULL : contacts_lookup (self->contacts, stat->number, country ());
   g_autofree char *formatted = withheld ? NULL : phone_number_format (stat->number, country ());
+  g_autofree char *isolated = phone_number_isolate (formatted);  /* in an isolate in a right-to-left UI */
   gboolean is_contact = contact && contact->name && *contact->name;
-  const char *shown = withheld ? withheld : formatted;
+  const char *shown = withheld ? withheld : isolated;
   g_autofree char *secondary = NULL;
   GtkWidget *caller = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
   GtkWidget *avatar = dialer_avatar_new (PHOTO);
@@ -387,7 +388,8 @@ make_caller (StatsDetail *self)
   gtk_widget_set_margin_end (caller, CALLER_PAD_BOTTOM_END);
 
   /* the badge: the photo, no padding; only a contact's opens anything */
-  dialer_avatar_set (DIALER_AVATAR (avatar), is_contact ? contact->uid : shown, is_contact ? contact->name : NULL,
+  dialer_avatar_set (DIALER_AVATAR (avatar), is_contact ? contact->uid : withheld ? withheld : formatted,
+                     is_contact ? contact->name : NULL,
                      is_contact ? contact->photo : NULL);
   badge = vibeos_pressable_new (avatar);
   vibeos_pressable_set_ripple (VIBEOS_PRESSABLE (badge), VIBEOS_RIPPLE_CIRCLE, PHOTO / 2.0);
@@ -941,8 +943,9 @@ make_row (CallStats *self, const Stat *stat, const Stat *first)
                                                                                     stat->presentation));
   const Contact *contact = withheld ? NULL : contacts_lookup (self->contacts, stat->number, country ());
   g_autofree char *formatted = withheld ? NULL : phone_number_format (stat->number, country ());
+  g_autofree char *isolated = phone_number_isolate (formatted);  /* in an isolate in a right-to-left UI */
   gboolean is_contact = contact && contact->name && *contact->name;
-  const char *shown = withheld ? withheld : formatted;
+  const char *shown = withheld ? withheld : isolated;
   const char *kind = is_contact ? contact_number_label (contact, stat->number, country ()) : NULL;
   gboolean by = self->by_duration;
   double value = stat_value (stat, by), ratio = value / stat_value (first, by);
@@ -963,7 +966,8 @@ make_row (CallStats *self, const Stat *stat, const Stat *first)
   gtk_widget_set_margin_bottom (box, ROW_PAD);
 
   /* the badge's picture, PHOTO_PAD_TOP smaller: that far down, centred across */
-  dialer_avatar_set (DIALER_AVATAR (avatar), is_contact ? contact->uid : shown, is_contact ? contact->name : NULL,
+  dialer_avatar_set (DIALER_AVATAR (avatar), is_contact ? contact->uid : withheld ? withheld : formatted,
+                     is_contact ? contact->name : NULL,
                      is_contact ? contact->photo : NULL);
   gtk_widget_set_margin_top (avatar, PHOTO_PAD_TOP);
   gtk_widget_set_margin_start (avatar, PHOTO_PAD_TOP / 2);

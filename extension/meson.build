@@ -100,6 +100,12 @@ if gjs.found() and dbus_run_session.found()
     timeout: 180)
 endif
 
+# the picture the shell keeps of a closed window let go once its fade is over (gc.js), on stand-in windows
+# (tests/closed-windows.sh); needs gjs. About 3 s of waits
+if gjs.found()
+  test('closed-windows', find_program('tests/closed-windows.sh'), args: [meson.current_source_dir()], timeout: 60)
+endif
+
 # units.js's device class kept across Display size steps made while the shell runs: a phone at 150 % (720 dp) stays a
 # phone, and its shade's layout a phone's, until the next start (tests/scale-class.sh); needs gjs
 if gjs.found()

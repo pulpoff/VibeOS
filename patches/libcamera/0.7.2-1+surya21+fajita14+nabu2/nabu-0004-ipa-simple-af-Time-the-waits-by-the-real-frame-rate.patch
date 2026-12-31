@@ -1,0 +1,602 @@
+Description: ipa: simple: af: time the waits by the stream's real frame rate, start sooner, tap to focus
+ The surya autofocus counted its waits in frames of an assumed 60 fps: at the 30 fps a room gives, every lens step
+ waited 0.4 s instead of 0.2 s and the first scan began 2.4 s after the start (a full scan 6-9 s). The frame time is
+ now measured as the statistics come in (an average of the intervals, bursts and stalls left out), and the waits are
+ the times they were tuned as: a move shows 2 frames later, then the lens rests for the tuning file's settleTime
+ (seconds, default 0.133, the DW9807 in SAC mode; 0.067 s more after a long travel). The first scan begins as soon
+ as the auto exposure has left the exposure, gain and digital gain alone for 5 frames in a row (on target, or at its
+ limit), 0.3 s after the start at the earliest and 1.2 s at the latest.
+ .
+ AfModeAuto with AfTriggerStart starts a scan with the next statistics, so its first move is timed from the frame it
+ is sent on; from a finished auto scan back to AfModeContinuous the focus stays where the scan left it, and
+ continuous mode watches the scene from there. The tuning file's fineSteps: 3 makes the fine pass 3 quarter steps
+ around the peak of a parabola through the best coarse step and its neighbours, rather than 5 around the best step
+ (two settles fewer); without it the pass is as before.
+ .
+ test/ipa/soft_simple_af: a simulated lens (a move shows 2 frames later and blurs for 3 more) and a scene with one
+ peak, at a real 100 fps: both fine passes focus within half a fine step of the peak, the 3-step one sooner; the
+ first scan waits for the exposure (0.3 s steady, 1.2 s changing every frame); a tap (Auto + AfTriggerStart) scans and focuses, and
+ continuous mode after it keeps the lens where it was.
+ .
+ Measured on the Galaxy S10e (S5K2L4 behind an AK7374, dark scene): first scan 2.75 s -> 1.23 s, each step
+ 0.4 s -> 0.2 s, a full scan 9 s -> 4.9 s. The frame-interval timing and settleTime are the S10e work's.
+Author: pulpoff <40654959+pulpoff@users.noreply.github.com>
+---
+diff --git a/src/ipa/simple/algorithms/af.cpp b/src/ipa/simple/algorithms/af.cpp
+index 8355f7c..6ad1a66 100644
+--- a/src/ipa/simple/algorithms/af.cpp
++++ b/src/ipa/simple/algorithms/af.cpp
+@@ -10,19 +10,29 @@
+  * coarseStep steps until the measure has fallen under 0.75 of the best seen, twice (as Raspberry Pi's AF stops),
+  * then goes over the best step's neighbourhood in quarter steps. Every target is approached from below, the way
+  * the coarse pass climbs: the lens stops a little differently coming down. Each reading is the 6th frame after the
+- * move (8th after a long one): a move shows 2 frames later and takes a few more to come to rest. A scan takes 1.5-3 s.
++ * move at 30 fps (8th after a long one): a move shows 2 frames later and takes a few more to come to rest (the
++ * lens's settleTime); at other frame rates the same times in their frames. A scan takes 1.5-3 s.
+  * Measured on the POCO 2026-10-14 with a settled probe (LIBCAMERA_AF_PROBE=1, below): 64-384 flat, the scene sharp
+  * at 448-512, a single peak above 384.
+  *
+  * Continuous mode (the default, so that applications that know nothing of autofocus still get it) scans when the
+- * camera starts, and again when the scene has changed: the measure moved away from where it settled for two
+- * readings, then held still for two (so it does not hunt while the phone is still moving).
++ * camera starts (once the auto exposure has left the exposure alone for 5 frames, no sooner than 0.3 s and no later
++ * than 1.2 s after the start), and again when the scene has changed: the
++ * measure moved away from where it settled for two readings, then held still for two (so it does not hunt while the
++ * phone is still moving). Auto mode scans on AfTriggerStart (an app's tap); back in continuous mode from a finished
++ * auto scan, the focus stays where the scan put it until the scene changes.
++ *
++ * Tuning (Af section): scanMin, coarseStep, maxDioptres, settleTime (s: the lens's rest after a move shows), and
++ * fineSteps: 5 (the default) goes over the best coarse step's neighbourhood in 5 quarter steps; 3 takes 3, centred
++ * where a parabola through the best coarse step and its two neighbours peaks (two settles fewer a scan).
+  */
+ 
+ #include "af.h"
+ 
+ #include <algorithm>
++#include <chrono>
+ #include <cmath>
++#include <errno.h>
+ #include <stdlib.h>
+ #include <limits>
+ 
+@@ -45,11 +55,18 @@ static constexpr double kChangedHigh = 1.4;
+ static constexpr double kSteady = 0.12;		/* and then held within this of itself */
+ /*
+  * Times, not frames: they were 6, 8 and 36 frames at the 30 fps they were tuned at, and the 60 fps video modes read
+- * every step in half the time, before the VCM had come to rest (the lens hunted, the picture stayed soft).
++ * every step in half the time, before the VCM had come to rest (the lens hunted, the picture stayed soft). They are
++ * turned into frames at the frame rate the stream really runs at, measured here: the session's limits do not give it
++ * (they said 33 ms for 60 fps), and counting at the fastest rate kept every step of a 30 fps stream twice as long as
++ * it needed to be (0.4 s a step on the S10e).
+  */
+-static constexpr double kSettleSeconds = 0.2;		/* a move shows 2 frames later; the VCM in SAC mode rests ~130 ms after */
+-static constexpr double kSettleLongSeconds = 0.267;	/* longer after a long travel */
++static constexpr double kLatencySeconds = 0.067;	/* a move shows 2 frames later at 30 fps (at least 2 frames) */
++static constexpr double kSettleSeconds = 0.133;	/* then the VCM comes to rest: the DW9807 in SAC mode (tuning settleTime) */
++static constexpr double kSettleLongExtra = 0.067;	/* longer after a long travel */
+ static constexpr double kStartSeconds = 1.2;		/* the first scan waits for the exposure to settle */
++static constexpr double kStartSettledSeconds = 0.3;	/* or sooner, once it has: unchanged kSettledFrames in a row */
++static constexpr unsigned int kSettledFrames = 5;	/* (a jump takes 2-3 frames to reach the sensor) */
++static constexpr double kFrameUnknown = 1.0 / 60;	/* until the stream's frame time is measured: the fastest, reads late */
+ 
+ int Af::init(IPAContext &context, const ValueNode &tuningData)
+ {
+@@ -66,6 +83,13 @@ int Af::init(IPAContext &context, const ValueNode &tuningData)
+ 	 */
+ 	scanMin_ = std::clamp(tuningData["scanMin"].get<int32_t>(min_), min_, max_);
+ 	coarseStep_ = std::max<int32_t>(4, tuningData["coarseStep"].get<int32_t>((max_ - scanMin_) / 10));
++	fineSteps_ = tuningData["fineSteps"].get<int32_t>(5);
++	if (fineSteps_ != 3 && fineSteps_ != 5) {
++		LOG(IPASoftAf, Error) << "Af fineSteps must be 3 or 5, not " << fineSteps_;
++		return -EINVAL;
++	}
++	/* how long this lens takes to come to rest after a move, from the frame the move shows in */
++	settleTime_ = std::clamp(tuningData["settleTime"].get<double>(kSettleSeconds), 0.0, 1.0);
+ 
+ 	context.ctrlMap[&controls::AfMode] =
+ 		ControlInfo(controls::AfModeValues, ControlValue(static_cast<int32_t>(controls::AfModeContinuous)));
+@@ -79,20 +103,10 @@ int Af::init(IPAContext &context, const ValueNode &tuningData)
+ 
+ int Af::configure(IPAContext &context, [[maybe_unused]] const IPAConfigInfo &configInfo)
+ {
+-	/*
+-	 * Counted at 60 fps, the fastest the soft ISP delivers: the session's exposure limits do not give the frame
+-	 * time reliably (they said 33 ms for 60 fps), and erring short only waits longer at 30 fps, never reads early.
+-	 */
+-	const double frame = 1.0 / 60;
+-	auto frames = [frame](double seconds) {
+-		return std::max<uint32_t>(3, static_cast<uint32_t>(std::ceil(seconds / frame)));
+-	};
+-	settleFrames_ = frames(kSettleSeconds);
+-	settleLongFrames_ = std::max(settleFrames_ + 1, frames(kSettleLongSeconds));
+-	startFrames_ = frames(kStartSeconds);
+-	LOG(IPASoftAf, Debug) << "frame " << frame * 1e3 << " ms: settle " << settleFrames_ << "/" << settleLongFrames_
+-			      << " frames, first scan at " << startFrames_;
+-
++	interval_ = 0;
++	frames_ = 0;
++	trigger_ = false;
++	steadyExposure_ = 0;
+ 	mode_ = controls::AfModeContinuous;
+ 	state_ = controls::AfStateIdle;
+ 	phase_ = Phase::Idle;
+@@ -115,11 +129,19 @@ int32_t Af::position(double d) const
+ 	return std::clamp(scanMin_ + static_cast<int32_t>(std::lround(d * (max_ - scanMin_) / maxDioptres_)), scanMin_, max_);
+ }
+ 
++/* the frames that seconds take at the stream's frame rate (a tenth of a frame of slack for the measurement's jitter) */
++uint32_t Af::frames(double seconds) const
++{
++	const double frame = interval_ > 0 ? interval_ : kFrameUnknown;
++	return static_cast<uint32_t>(std::max(0.0, std::ceil(seconds / frame - 0.1)));
++}
++
+ void Af::moveTo(IPAContext &context, int32_t position, uint32_t frame)
+ {
+ 	position = std::clamp(position, min_, max_);
+-	/* a long travel takes the VCM longer to settle: one frame more */
+-	settle_ = std::abs(position - context.activeState.lens.position) > (max_ - min_) / 6 ? settleLongFrames_ : settleFrames_;
++	/* the frames until the move shows, then until the lens has come to rest there (longer after a long travel) */
++	const bool travel = std::abs(position - context.activeState.lens.position) > (max_ - min_) / 6;
++	settle_ = std::max<uint32_t>(2, frames(kLatencySeconds)) + frames(settleTime_ + (travel ? kSettleLongExtra : 0.0));
+ 	context.activeState.lens.position = position;
+ 	context.activeState.lens.changed = true;
+ 	movedAt_ = frame;
+@@ -132,6 +154,7 @@ void Af::startScan(IPAContext &context, uint32_t frame)
+ 	for (int32_t p = scanMin_; p < max_; p += coarseStep_)
+ 		targets_.push_back(p);
+ 	targets_.push_back(max_);
++	readings_.clear();
+ 	next_ = 0;
+ 	best_ = 0;
+ 	worst_ = std::numeric_limits<double>::max();
+@@ -149,6 +172,8 @@ bool Af::step(IPAContext &context, uint32_t frame, double value)
+ {
+ 	const int32_t at = targets_[next_];
+ 	LOG(IPASoftAf, Debug) << "step frame " << frame << " pos " << at << " value " << value;
++	if (phase_ == Phase::Coarse)
++		readings_.push_back(value);
+ 
+ 	if (value > best_) {
+ 		best_ = value;
+@@ -172,7 +197,14 @@ bool Af::step(IPAContext &context, uint32_t frame, double value)
+ 	if (phase_ == Phase::Coarse && coarseStep_ >= 4) {
+ 		/* the best step's neighbourhood, in quarter steps */
+ 		const int32_t fine = coarseStep_ / 4;
+-		const int32_t from = std::max(scanMin_, bestPos_ - coarseStep_ / 2), to = std::min(max_, bestPos_ + coarseStep_ / 2);
++		int32_t from = std::max(scanMin_, bestPos_ - coarseStep_ / 2), to = std::min(max_, bestPos_ + coarseStep_ / 2);
++		int32_t centre;
++		if (fineSteps_ == 3 && peak(centre)) {
++			/* 3 quarter steps around the parabola's peak */
++			from = std::max(scanMin_, centre - fine);
++			to = std::min(max_, centre + fine);
++			LOG(IPASoftAf, Debug) << "coarse peak " << bestPos_ << ", parabola " << centre;
++		}
+ 		const double coarseWorst = worst_;
+ 		targets_.clear();
+ 		for (int32_t p = from; p <= to; p += fine)
+@@ -191,6 +223,29 @@ bool Af::step(IPAContext &context, uint32_t frame, double value)
+ 	return true;
+ }
+ 
++/*
++ * Where a parabola through the best coarse reading and its two neighbours peaks, within half a coarse step of the
++ * best; false at either end of the readings or on a curve that is not a peak there (the 5-step fine pass then).
++ */
++bool Af::peak(int32_t &centre) const
++{
++	const auto best = std::max_element(readings_.begin(), readings_.end());
++	if (best == readings_.end() || best == readings_.begin() || best + 1 == readings_.end())
++		return false;
++	const size_t k = best - readings_.begin();
++	const double x0 = targets_[k - 1], x1 = targets_[k], x2 = targets_[k + 1];
++	const double y0 = readings_[k - 1], y1 = readings_[k], y2 = readings_[k + 1];
++	/* the vertex of the parabola through the three points (the steps may differ: the last is short) */
++	const double d = (x0 - x1) * (x0 - x2) * (x1 - x2);
++	const double a = (x2 * (y1 - y0) + x1 * (y0 - y2) + x0 * (y2 - y1)) / d;
++	const double b = (x2 * x2 * (y0 - y1) + x1 * x1 * (y2 - y0) + x0 * x0 * (y1 - y2)) / d;
++	if (!(a < 0))
++		return false;
++	const double v = std::clamp(-b / (2 * a), x1 - coarseStep_ / 2.0, x1 + coarseStep_ / 2.0);
++	centre = static_cast<int32_t>(std::lround(v));
++	return true;
++}
++
+ void Af::finishScan(IPAContext &context, uint32_t frame)
+ {
+ 	const bool flat = best_ < kFlat * worst_;
+@@ -220,18 +275,32 @@ void Af::queueRequest(IPAContext &context, const uint32_t frame,
+ 
+ 	const auto &mode = controls.get(controls::AfMode);
+ 	if (mode && *mode != mode_) {
++		LOG(IPASoftAf, Debug) << "AfMode " << *mode << " at frame " << frame;
++		/*
++		 * From a finished auto scan (a tap: AfModeAuto and AfTriggerStart) back to continuous, the focus stays and
++		 * continuous mode watches the scene from there, rather than scanning again at once.
++		 */
++		const bool keep = mode_ == controls::AfModeAuto && *mode == controls::AfModeContinuous &&
++				  phase_ == Phase::Focused;
+ 		mode_ = *mode;
+-		phase_ = Phase::Idle;
+-		context.activeState.lens.scanning = false;
+-		state_ = controls::AfStateIdle;
+-		waiting_ = false;
++		if (keep) {
++			reference_ = 0;
++			changed_ = steady_ = 0;
++		} else {
++			phase_ = Phase::Idle;
++			context.activeState.lens.scanning = false;
++			state_ = controls::AfStateIdle;
++			waiting_ = false;
++		}
+ 	}
+ 
+ 	const auto &trigger = controls.get(controls::AfTrigger);
+ 	if (trigger && mode_ == controls::AfModeAuto) {
+ 		if (*trigger == controls::AfTriggerStart) {
+-			startScan(context, frame);
++			/* started with the next statistics: a move is timed from the frame it is sent on */
++			trigger_ = true;
+ 		} else {
++			trigger_ = false;
+ 			phase_ = Phase::Idle;
+ 			state_ = controls::AfStateIdle;
+ 			context.activeState.lens.scanning = false;
+@@ -269,9 +338,46 @@ void Af::process(IPAContext &context, const uint32_t frame,
+ 		return;
+ 	}
+ 
++	/* the stream's frame time, from when its frames come (bursts at the start and stalls left out) */
++	const auto now = std::chrono::steady_clock::now();
++	if (frames_++ == 0) {
++		start_ = now;
++	} else {
++		const double dt = std::chrono::duration<double>(now - lastTime_).count();
++		if (dt > 1.0 / 150 && dt < 0.5)
++			interval_ = interval_ > 0 ? interval_ + 0.1 * (dt - interval_) : dt;
++	}
++	lastTime_ = now;
++
++	/* the exposure has settled when the auto exposure leaves it as it was (on target, or at its limit) */
++	const auto &agc = context.activeState.agc;
++	if (frames_ > 1 && agc.exposure == lastExposure_ && agc.again == lastGain_ && agc.digitalGain == lastDigital_)
++		steadyExposure_++;
++	else
++		steadyExposure_ = 0;
++	lastExposure_ = agc.exposure;
++	lastGain_ = agc.again;
++	lastDigital_ = agc.digitalGain;
++
++	if (trigger_) {
++		trigger_ = false;
++		if (mode_ == controls::AfModeAuto) {
++			LOG(IPASoftAf, Debug) << "AfTriggerStart at frame " << frame;
++			startScan(context, frame);
++			return;
++		}
++	}
++
+ 	if (mode_ == controls::AfModeContinuous && phase_ == Phase::Idle) {
+-		if (frame >= startFrames_)
++		/* the first scan once the exposure has settled, at the latest kStartSeconds after the stream started */
++		const double since = std::chrono::duration<double>(now - start_).count();
++		const bool settled = steadyExposure_ >= kSettledFrames && since >= kStartSettledSeconds;
++		if (frames_ > 3 && (settled || since >= kStartSeconds)) {
++			LOG(IPASoftAf, Debug) << "frame " << interval_ * 1e3 << " ms: settle "
++					      << std::max<uint32_t>(2, frames(kLatencySeconds)) + frames(settleTime_)
++					      << " frames";
+ 			startScan(context, frame);
++		}
+ 		return;
+ 	}
+ 
+diff --git a/src/ipa/simple/algorithms/af.h b/src/ipa/simple/algorithms/af.h
+index 1cda8f8..7ee0b19 100644
+--- a/src/ipa/simple/algorithms/af.h
++++ b/src/ipa/simple/algorithms/af.h
+@@ -5,6 +5,7 @@
+ 
+ #pragma once
+ 
++#include <chrono>
+ #include <vector>
+ 
+ #include <libcamera/controls.h>
+@@ -38,6 +39,7 @@ private:
+ 	void moveTo(IPAContext &context, int32_t position, uint32_t frame);
+ 	void finishScan(IPAContext &context, uint32_t frame);
+ 	bool step(IPAContext &context, uint32_t frame, double value);
++	bool peak(int32_t &centre) const;
+ 	double dioptres(int32_t position) const;
+ 	int32_t position(double dioptres) const;
+ 
+@@ -50,6 +52,13 @@ private:
+ 
+ 	/* the scan: positions to visit, what each gave, where the lens went and when */
+ 	std::vector<int32_t> targets_;
++	std::vector<double> readings_;	/* the coarse pass's readings, one a target */
++	int32_t fineSteps_ = 5;		/* the fine pass's steps: 5, or 3 around the coarse parabola's peak */
++	bool trigger_ = false;		/* AfTriggerStart came: scan from the next statistics */
++	/* the exposure as the auto exposure left it last, and for how many frames in a row it has stayed */
++	int32_t lastExposure_ = 0;
++	double lastGain_ = 0, lastDigital_ = 0;
++	unsigned int steadyExposure_ = 0;
+ 	size_t next_ = 0;
+ 	int32_t bestPos_ = 0;
+ 	double best_ = 0, worst_ = 0;
+@@ -57,8 +66,12 @@ private:
+ 	int32_t coarseStep_ = 0;
+ 	uint32_t movedAt_ = 0;
+ 	uint32_t settle_ = 3;
+-	/* the settle and start times above in frames, at the configured frame rate */
+-	uint32_t settleFrames_ = 6, settleLongFrames_ = 8, startFrames_ = 36;
++	double settleTime_ = 0;	/* the lens comes to rest this long after a move shows (tuning settleTime) */
++	/* the stream's frame time, measured from when its frames come, and the frames and time since it started */
++	uint32_t frames(double seconds) const;
++	double interval_ = 0;
++	uint32_t frames_ = 0;
++	std::chrono::steady_clock::time_point start_, lastTime_;
+ 	int32_t approach_ = -1;	/* a position passed through on the way to the next target, or -1 */
+ 	bool waiting_ = false;
+ 
+diff --git a/test/ipa/meson.build b/test/ipa/meson.build
+index 08e755c..78648e8 100644
+--- a/test/ipa/meson.build
++++ b/test/ipa/meson.build
+@@ -27,6 +27,12 @@ ipa_test += [
+                     '../../src/ipa/simple/ipa_context.cpp'],
+         'cpp_args': ['-DTUNING_DIR="@0@"'.format(meson.project_source_root() / 'src/ipa/simple/data')],
+     },
++    {
++        'name': 'soft_simple_af',
++        'sources': ['soft_simple_af.cpp',
++                    '../../src/ipa/simple/algorithms/af.cpp',
++                    '../../src/ipa/simple/ipa_context.cpp'],
++    },
+     {
+         'name': 'soft_simple_lsc',
+         'sources': ['soft_simple_lsc.cpp',
+diff --git a/test/ipa/soft_simple_af.cpp b/test/ipa/soft_simple_af.cpp
+new file mode 100644
+index 0000000..15ffe00
+--- /dev/null
++++ b/test/ipa/soft_simple_af.cpp
+@@ -0,0 +1,237 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++/*
++ * Software ISP autofocus test: a simulated lens and scene, frames at a real 100 fps
++ */
++
++#include <chrono>
++#include <cmath>
++#include <cstdlib>
++#include <deque>
++#include <iostream>
++#include <memory>
++#include <thread>
++
++#include <libcamera/control_ids.h>
++#include <libcamera/controls.h>
++
++#include <libcamera/ipa/soft_ipa_interface.h>
++
++#include "libcamera/internal/software_isp/swisp_stats.h"
++#include "libcamera/internal/value_node.h"
++
++#include "algorithms/af.h"
++
++#include "test.h"
++
++using namespace libcamera;
++using namespace ipa::soft;
++using namespace std::chrono_literals;
++
++class SoftSimpleAfTest : public Test
++{
++protected:
++	static constexpr int32_t kScanMin = 100;	/* coarse steps of 92, fine of 23 */
++	static constexpr int32_t kPeak = 517;		/* between two coarse steps (468 and 560) */
++	static constexpr unsigned int kLatency = 2;	/* a move shows in the second frame after it */
++	static constexpr unsigned int kBlur = 3;	/* and the lens is still moving for 3 frames more */
++
++	/* the scene's focus measure with the lens at p: a peak at kPeak over a flat 1 */
++	static double curve(int32_t p)
++	{
++		const double d = (p - kPeak) / 120.0;
++		return 1.0 + 4.0 * std::exp(-d * d);
++	}
++
++	struct Sim {
++		IPAContext context{ 8 };
++		algorithms::Af af;
++		uint32_t frame = 0;
++		std::deque<int32_t> sent;	/* the lens position as sent, a frame each */
++		int32_t lens = 0;		/* where the lens is now */
++		unsigned int moving = 0;	/* frames the lens has left to come to rest */
++		int32_t state = -1;
++		bool settled = true;	/* the auto exposure leaves the exposure as it is, or changes it every frame */
++	};
++
++	static int setUp(Sim &sim, int32_t fineSteps, bool settled)
++	{
++		sim.context.configuration.lens.available = true;
++		sim.context.configuration.lens.min = 0;
++		sim.context.configuration.lens.max = 1023;
++
++		ValueNode tuning;
++		tuning.add("scanMin", std::make_unique<ValueNode>(kScanMin));
++		tuning.add("settleTime", std::make_unique<ValueNode>(0.0));
++		if (fineSteps)
++			tuning.add("fineSteps", std::make_unique<ValueNode>(fineSteps));
++		if (sim.af.init(sim.context, tuning))
++			return TestFail;
++		if (sim.af.configure(sim.context, IPAConfigInfo{}))
++			return TestFail;
++		sim.settled = settled;
++		sim.lens = sim.context.activeState.lens.position;
++		return TestPass;
++	}
++
++	/* one frame at 100 fps: the request's controls, then the statistics of the lens as it was */
++	static void step(Sim &sim, const ControlList *controls = nullptr)
++	{
++		IPAFrameContext &fc = sim.context.frameContexts.alloc(sim.frame);
++		sim.context.activeState.agc.exposure = sim.settled ? 1000 : 1000 + static_cast<int32_t>(sim.frame % 7);
++		sim.context.activeState.agc.again = 2.0;
++		if (controls)
++			sim.af.queueRequest(sim.context, sim.frame, fc, *controls);
++
++		sim.sent.push_back(sim.context.activeState.lens.position);
++		sim.context.activeState.lens.changed = false;
++		if (sim.sent.size() > kLatency) {
++			const int32_t to = sim.sent.front();
++			sim.sent.pop_front();
++			if (to != sim.lens) {
++				sim.lens = to;
++				sim.moving = kBlur;
++			} else if (sim.moving) {
++				sim.moving--;
++			}
++		}
++
++		/* a moving lens blurs the frame */
++		const double value = sim.moving ? 1.0 : curve(sim.lens);
++		SwIspStats stats{};
++		stats.valid = true;
++		stats.sharpnessCount = 6000;
++		stats.sharpnessLevel = 10000;	/* a mean of 10 */
++		stats.sharpness = static_cast<uint64_t>(value * 6000 * 11);
++
++		ControlList metadata(controls::controls);
++		sim.af.process(sim.context, sim.frame, fc, &stats, metadata);
++		sim.state = metadata.get(controls::AfState).value_or(-1);
++		sim.frame++;
++		std::this_thread::sleep_for(10ms);
++	}
++
++	/* frames until the state is Focused or Failed, at most `limit` */
++	static unsigned int untilFocused(Sim &sim, unsigned int limit, const ControlList *first = nullptr)
++	{
++		bool scanned = false;
++		for (unsigned int n = 0; n < limit; n++) {
++			step(sim, n == 0 ? first : nullptr);
++			if (sim.state == controls::AfStateScanning)
++				scanned = true;
++			if (scanned && (sim.state == controls::AfStateFocused || sim.state == controls::AfStateFailed))
++				return n + 1;
++		}
++		return limit;
++	}
++
++	/* the lens's resting place a few frames after the scan (it approaches the best position from below) */
++	static int32_t rest(Sim &sim)
++	{
++		for (unsigned int n = 0; n < 20; n++)
++			step(sim);
++		return sim.lens;
++	}
++
++	int scan(int32_t fineSteps, unsigned int &frames)
++	{
++		Sim sim;
++		if (setUp(sim, fineSteps, true) != TestPass) {
++			std::cerr << "fineSteps " << fineSteps << " rejected" << std::endl;
++			return TestFail;
++		}
++
++		frames = untilFocused(sim, 600);
++		if (sim.state != controls::AfStateFocused) {
++			std::cerr << "fineSteps " << fineSteps << ": no focus after " << frames << " frames (state "
++				  << sim.state << ")" << std::endl;
++			return TestFail;
++		}
++
++		const int32_t at = rest(sim);
++		if (std::abs(at - kPeak) > 12) {
++			std::cerr << "fineSteps " << fineSteps << ": focused at " << at << ", not " << kPeak << std::endl;
++			return TestFail;
++		}
++
++		std::cout << "fineSteps " << (fineSteps ? fineSteps : 5) << ": focused at " << at << " after "
++			  << frames << " frames" << std::endl;
++		return TestPass;
++	}
++
++	int run() override
++	{
++		/* the first scan once the exposure is on target, then the fine pass: 5 steps, or 3 around the parabola */
++		unsigned int five, three;
++		if (scan(0, five) != TestPass || scan(3, three) != TestPass)
++			return TestFail;
++		if (three >= five) {
++			std::cerr << "fineSteps 3 took " << three << " frames, fineSteps 5 " << five << std::endl;
++			return TestFail;
++		}
++
++		/* An exposure never on target: the first scan waits 1.2 s, not 0.3 s */
++		{
++			Sim sim;
++			if (setUp(sim, 0, false) != TestPass)
++				return TestFail;
++			const auto start = std::chrono::steady_clock::now();
++			double began = 0;
++			while (sim.state != controls::AfStateScanning && began < 2.0) {
++				step(sim);
++				began = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
++			}
++			if (began < 1.15 || began > 1.6) {
++				std::cerr << "unsettled exposure: the first scan began after " << began << " s" << std::endl;
++				return TestFail;
++			}
++		}
++
++		/*
++		 * A tap: AfModeAuto with AfTriggerStart scans again from scanMin and focuses; back in continuous mode
++		 * the lens stays where the scan left it.
++		 */
++		{
++			Sim sim;
++			if (setUp(sim, 3, true) != TestPass)
++				return TestFail;
++			untilFocused(sim, 600);
++			rest(sim);
++
++			ControlList tap(controls::controls);
++			tap.set(controls::AfMode, controls::AfModeAuto);
++			tap.set(controls::AfTrigger, controls::AfTriggerStart);
++			const unsigned int frames = untilFocused(sim, 600, &tap);
++			if (sim.state != controls::AfStateFocused) {
++				std::cerr << "tap: no focus after " << frames << " frames" << std::endl;
++				return TestFail;
++			}
++			const int32_t at = rest(sim);
++
++			ControlList back(controls::controls);
++			back.set(controls::AfMode, controls::AfModeContinuous);
++			step(sim, &back);
++			for (unsigned int n = 0; n < 60; n++) {
++				step(sim);
++				if (sim.state == controls::AfStateScanning || sim.lens != at) {
++					std::cerr << "continuous after a tap: scanned again (lens " << sim.lens << ", was " << at
++						  << ")" << std::endl;
++					return TestFail;
++				}
++			}
++			std::cout << "tap: focused at " << at << " after " << frames << " frames" << std::endl;
++		}
++
++		/* only 3 or 5 fine steps */
++		{
++			Sim sim;
++			if (setUp(sim, 4, true) == TestPass) {
++				std::cerr << "fineSteps 4 accepted" << std::endl;
++				return TestFail;
++			}
++		}
++
++		return TestPass;
++	}
++};
++
++TEST_REGISTER(SoftSimpleAfTest)

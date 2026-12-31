@@ -9,7 +9,10 @@ caller_new (Contacts *contacts, const char *number, Presentation presentation, c
   const Contact *contact = contacts && number && *number ? contacts_lookup (contacts, number, country) : NULL;
   const char *withheld = phone_number_presentation_name (presentation);
 
-  caller->number = number && *number && !withheld ? phone_number_format (number, country) : g_strdup ("");
+  g_autofree char *formatted = number && *number && !withheld ? phone_number_format (number, country) : g_strdup ("");
+
+  /* shown in an isolate in a right-to-left UI (phone_number_isolate); the tile's colour from the number itself */
+  caller->number = phone_number_isolate (formatted);
   if (contact && contact->name && *contact->name)
     {
       caller->is_contact = TRUE;
@@ -23,7 +26,7 @@ caller_new (Contacts *contacts, const char *number, Presentation presentation, c
       /* no name, no number: what the network said; a number alone: it is the name */
       caller->name = g_strdup (withheld ? withheld : *caller->number ? caller->number : phone_number_presentation_name (PRESENTATION_UNKNOWN));
       caller->name_is_number = !withheld && *caller->number;
-      caller->identifier = g_strdup (caller->name);
+      caller->identifier = g_strdup (withheld ? withheld : *formatted ? formatted : caller->name);
     }
   return caller;
 }
