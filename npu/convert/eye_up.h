@@ -1,0 +1,2 @@
+/* how large the second factor of each feed-forward layer of the eye gets, over 32767: twice the largest seen in four pictures */
+2.13070216e-05f, 2.78011848e-05f, 2.7256503e-05f, 3.25509318e-05f, 3.98074335e-05f, 4.11954243e-05f, 4.7616064e-05f, 0.000108927452f, 6.15125173e-05f, 0.000164176425f, 8.1848324e-05f, 0.000127455496f, 0.000152438632f, 0.000841121946f,
