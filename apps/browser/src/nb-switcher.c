@@ -45,7 +45,7 @@ scale_down (GdkTexture *full)
 {
   int w = gdk_texture_get_width (full), h = gdk_texture_get_height (full);
   GskRenderer *renderer = nb->win && gtk_widget_get_realized (nb->win)
-                        ? gtk_native_get_renderer (GTK_NATIVE (nb->win)) : NULL;
+                        ? vibeos_widget_get_renderer (GTK_WIDGET (nb->win)) : NULL;
 
   if (w <= 0 || h <= 0 || !renderer)
     return NULL;

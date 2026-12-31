@@ -1309,7 +1309,7 @@ on_photo_file (GObject *source, GAsyncResult *result, gpointer data)
                                                     (float) w * size / side, (float) h * size / side));
   gtk_snapshot_pop (snapshot);
   node = gtk_snapshot_free_to_node (snapshot);
-  renderer = gtk_native_get_renderer (gtk_widget_get_native (editor->page));
+  renderer = vibeos_widget_get_renderer (editor->page);
   square = gsk_renderer_render_texture (renderer, node, &GRAPHENE_RECT_INIT (0, 0, size, size));
   bytes = gdk_texture_save_to_png_bytes (square);
   set_photo (editor, bytes);
