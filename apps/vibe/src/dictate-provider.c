@@ -1,5 +1,7 @@
 #include "dictate-provider.h"
 
+#include "dictate-npu.h"
+
 #include <errno.h>
 #include <glib/gstdio.h>
 #include <string.h>
@@ -13,7 +15,25 @@ static const DictateProvider providers[] = {
   { "zai", "GLM", "Z.ai", "https://api.z.ai/api/paas/v4", "z.ai", "glm-5.4", DICTATE_API_OPENAI },
   { "ds4", "DeepSeek 1214", "ds4-server", "http://127.0.0.1:8000/v1", NULL, "deepseek-v4.1-flash",
     DICTATE_API_OPENAI, TRUE },
+  { "phone", "LFM3", "Liquid AI", "http://127.0.0.1:8000/v1", NULL, "lfm3-1.7b", DICTATE_API_OPENAI, TRUE, TRUE },
 };
+
+/* what the phone's own model says of itself, the user's before the system's; NULL where there is none */
+static DictateNpu *
+phone_model (void)
+{
+  g_autofree char *user = g_build_filename (g_get_user_data_dir (), "vibeos-dictate", "brain", NULL);
+  DictateNpu *found = dictate_npu_in (user) ? dictate_npu_read (user, NULL) : NULL;
+
+  for (const char *const *d = g_get_system_data_dirs (); *d && !found; d++)
+    {
+      g_autofree char *dir = g_build_filename (*d, "vibeos-dictate", "brain", NULL);
+
+      if (dictate_npu_in (dir))
+        found = dictate_npu_read (dir, NULL);
+    }
+  return found;
+}
 
 const DictateProvider *
 dictate_providers (guint *n)
@@ -29,6 +49,22 @@ dictate_provider_by_id (const char *id)
     if (g_str_equal (providers[i].id, id))
       return &providers[i];
   return NULL;
+}
+
+gboolean
+dictate_provider_offered (const DictateProvider *p)
+{
+  g_autoptr (DictateNpu) npu = p->phone ? phone_model () : NULL;
+
+  return !p->phone || npu;
+}
+
+char *
+dictate_provider_phone_model (void)
+{
+  g_autoptr (DictateNpu) npu = phone_model ();
+
+  return npu ? g_strdup (npu->title ? npu->title : npu->model ? npu->model : "") : NULL;
 }
 
 /* one line of printable characters: it goes into an HTTP header or a JSON string */
@@ -216,6 +252,13 @@ dictate_provider_url (const DictateProvider *p)
 
   if (env && *env)
     return g_strdup (env);
+  /* (where the phone's own model is, only its package says, and only an address on the phone) */
+  if (p->phone)
+    {
+      g_autoptr (DictateNpu) npu = phone_model ();
+
+      return g_strdup (npu ? npu->url : p->url);
+    }
   /* (a company's address is never the file's: its key would go wherever that points) */
   if (p->own)
     {
@@ -261,13 +304,14 @@ dictate_provider_chosen (void)
 char *
 dictate_provider_key (const DictateProvider *p)
 {
-  return own_value (p, "key");
+  return p->phone ? NULL : own_value (p, "key");
 }
 
 char *
 dictate_provider_model (const DictateProvider *p)
 {
-  char *model = own_value (p, "model");
+  g_autoptr (DictateNpu) npu = p->phone ? phone_model () : NULL;
+  char *model = p->phone ? g_strdup (npu ? npu->model : NULL) : own_value (p, "model");
 
   return model ? model : g_strdup (p->model);
 }
@@ -275,9 +319,9 @@ dictate_provider_model (const DictateProvider *p)
 char *
 dictate_provider_session (const DictateProvider *p)
 {
-  g_autofree char *set = p->own ? own_value (p, "session") : NULL;
+  g_autofree char *set = p->own && !p->phone ? own_value (p, "session") : NULL;
 
-  if (!p->own)
+  if (!p->own || p->phone)
     return NULL;
   return set && *set >= '1' && *set < '1' + DICTATE_PROVIDER_SESSIONS && !set[1] ? g_steal_pointer (&set)
                                                                                  : g_strdup ("1");
@@ -289,7 +333,7 @@ dictate_provider_ready (const DictateProvider *p)
   g_autofree char *key = dictate_provider_key (p);
   g_autofree char *model = dictate_provider_model (p);
 
-  return (key || p->own) && model;
+  return (key || p->own) && model && dictate_provider_offered (p);
 }
 
 DictateThinking

@@ -95,6 +95,7 @@ typedef struct {
   guint32 areas;                /* the same, for the tools */
   char *verbosity;              /* how much to say: "short", "normal", "detailed" (talk-verbosity) */
   gboolean remote;              /* the model is a server's: the question leaves the phone */
+  gboolean phone;               /* ... on this phone: nothing of it needs a network */
   char *said;                   /* what the user said, as said (`text` may have more before it): for offline */
   gboolean private_mode;        /* talk-private (read on the main thread) */
   gboolean private_speaker;     /* and the answer plays on the speaker (found on the brain's thread) */
@@ -248,6 +249,16 @@ list (const char *dir, const char *suffix)
       g_ptr_array_add (names, g_strdup (name));
   g_ptr_array_sort (names, compare_names);
   return names;
+}
+
+/* the user chose the phone's own model (dictate-provider.h): it is asked as a server is, but nothing leaves the phone
+ * and there is no network to wait for */
+static gboolean
+on_phone (void)
+{
+  const DictateProvider *provider = dictate_provider_chosen ();
+
+  return provider && provider->phone;
 }
 
 /* the model: the setting's server (an https:// address) or file if it is there, else the first GGUF file in
@@ -1779,7 +1790,7 @@ read_ahead (DictateTalk *self, Job *job)
   g_autofree char *tools = NULL;
 
   if (!own_server (job->brain) || job->private_mode
-      || !g_network_monitor_get_network_available (g_network_monitor_get_default ()))
+      || (!job->phone && !g_network_monitor_get_network_available (g_network_monitor_get_default ())))
     return;
   /* a question waits for this: with the Mac asleep, seconds and not a request's whole minute */
   if (!dictate_remote_is_there (job->brain, self->closing))
@@ -1904,7 +1915,8 @@ answer (DictateTalk *self, Job *job)
   /* no network at all: no use trying the server */
   if (!asked)
     ;
-  else if (job->remote && job->said && !g_network_monitor_get_network_available (g_network_monitor_get_default ()))
+  else if (job->remote && !job->phone && job->said
+           && !g_network_monitor_get_network_available (g_network_monitor_get_default ()))
     g_set_error_literal (&error, DICTATE_BRAIN_ERROR, DICTATE_BRAIN_ERROR_OFFLINE, "no network");
   else
     for (job->calls_max = TOOL_CALLS_MAX;; step++)
@@ -2066,7 +2078,7 @@ answer (DictateTalk *self, Job *job)
 out:
   {
     /* the action log has every question too (not its words): it went to the model's server, if the model is one */
-    const char *sent[] = { job->remote && !offline && asked ? DICTATE_SENT_SERVER : NULL, NULL };
+    const char *sent[] = { job->remote && !job->phone && !offline && asked ? DICTATE_SENT_SERVER : NULL, NULL };
     dictate_actions_record ("question", DICTATE_TIER_READ,
                             job->refused ? "refused: not the owner's voice" : reply ? "answered" : "not answered", sent,
                             NULL, 0);
@@ -2206,6 +2218,7 @@ job_with_files (DictateTalk *self, int kind, const char *language, const char *t
   job->debug_log = g_settings_get_boolean (self->settings, "debug-log");
   job->memory = g_settings_get_boolean (self->settings, "memory");
   job->remote = dictate_brain_is_remote (brain);
+  job->phone = job->remote && on_phone ();
   job->brain = g_steal_pointer (&brain);
   job->voice = g_steal_pointer (&voice);
   job->name = g_steal_pointer (&name);
@@ -2216,8 +2229,7 @@ gboolean
 dictate_talk_needs_network (DictateTalk *self)
 {
   g_autofree char *brain = find_brain (self);
-
-  return brain && dictate_brain_is_remote (brain);
+  return brain && dictate_brain_is_remote (brain) && !on_phone ();
 }
 
 static gboolean phone_locked (DictateTalk *self);

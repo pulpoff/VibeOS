@@ -36,13 +36,14 @@ static void key_dialog (Page *p, const DictateProvider *provider);
 static const char *
 name_of (const DictateProvider *provider)
 {
-  return !provider ? "VibeOS" : provider->own ? _("My own server") : provider->name;
+  /* TRANSLATORS: whose model Vibe chats with: this phone's own, on its neural processor */
+  return !provider ? "VibeOS" : provider->phone ? _("This phone") : provider->own ? _("My own server") : provider->name;
 }
 
 char *
 dictate_chat_summary (void)
 {
-  /* TRANSLATORS: %s is whose model it is: VibeOS, GLM, My own server */
+  /* TRANSLATORS: %s is whose model it is: VibeOS, GLM, My own server, This phone */
   return g_strdup_printf (_("Vibe chats with %s"), name_of (dictate_provider_chosen ()));
 }
 
@@ -569,7 +570,7 @@ on_provider (VibeosListRow *row, Page *p)
   if (provider == dictate_provider_chosen ())
     return;
   /* what it cannot do without is asked for first; it is chosen as that is given */
-  if (provider && provider->own && !address)
+  if (provider && provider->own && !provider->phone && !address)
     address_dialog (p, provider, NULL, FALSE);
   else if (provider && !provider->own && !key)
     key_dialog (p, provider);
@@ -616,7 +617,12 @@ static void
 provider_row (Page *p, const DictateProvider *provider, const DictateProvider *chosen)
 {
   g_autofree char *key = provider ? dictate_provider_key (provider) : NULL;
+  g_autofree char *phone = provider && provider->phone ? dictate_provider_phone_model () : NULL;
   g_autofree char *summary = !provider ? g_strdup (_("VibeOS's own server, no account needed"))
+                             : provider->phone && !phone ? g_strdup (_("Its model is no longer installed"))
+                             /* TRANSLATORS: %s is a model that runs on the phone: LFM3 1.7B */
+                             : provider->phone ? g_strdup_printf (_("%s, on the neural processor. Private, and works "
+                                                                    "without a network"), phone)
                              : provider->own ? g_strdup (_("DeepSeek 1214 with ds4-server, on your computer"))
                              : key ? g_strdup (_("Your key is saved"))
                              /* TRANSLATORS: %s is a company: Anthropic */
@@ -653,24 +659,35 @@ show (Page *p)
 
       /* what is in use, and how it does, before the others there are */
       vibeos_card_list_add_group (cards, name_of (chosen));
-      if (chosen->own)
+      if (chosen->own && !chosen->phone)
         {
           g_autofree char *address = dictate_provider_url (chosen);
 
           dictate_settings_link_row (p->cards, _("Address"), address, G_CALLBACK (on_address_row), p);
         }
-      dictate_settings_link_row (p->cards, _("Model"), p->listing ? _("Asking for its models…")
-                                                       : model ? model : _("None chosen"), G_CALLBACK (on_model), p);
-      dictate_settings_link_row (p->cards, _("API key"), key ? _("Saved") : chosen->own ? _("Not needed")
-                                                                                       : _("None yet"),
-                                 G_CALLBACK (on_key_row), p);
-      if (chosen->own)
+      if (chosen->phone)
+        {
+          g_autofree char *title = dictate_provider_phone_model ();
+
+          dictate_settings_info_row (p->cards, _("Model"), title ? title : _("Its model is no longer installed"));
+          dictate_settings_info_row (p->cards, _("Good to know"),
+                                     _("A small model: quick with the phone's own things, weaker at facts. Check what "
+                                       "matters"));
+        }
+      else
+        dictate_settings_link_row (p->cards, _("Model"), p->listing ? _("Asking for its models…")
+                                                         : model ? model : _("None chosen"), G_CALLBACK (on_model), p);
+      if (!chosen->phone)
+        dictate_settings_link_row (p->cards, _("API key"), key ? _("Saved") : chosen->own ? _("Not needed")
+                                                                                         : _("None yet"),
+                                   G_CALLBACK (on_key_row), p);
+      if (chosen->own && !chosen->phone)
         {
           g_autofree char *session = dictate_provider_session (chosen);
 
           dictate_settings_link_row (p->cards, _("Session"), session, G_CALLBACK (on_session), p);
         }
-      if (chosen->own)
+      if (chosen->own && !chosen->phone)
         dictate_settings_link_row (p->cards, _("Start the server"), _("What to run on your computer"),
                                    G_CALLBACK (on_help), p);
     }
@@ -687,7 +704,8 @@ show (Page *p)
   provider_row (p, NULL, chosen);
   providers = dictate_providers (&n);
   for (guint i = n; i > 0; i--)
-    provider_row (p, &providers[i - 1], chosen);
+    if (&providers[i - 1] == chosen || dictate_provider_offered (&providers[i - 1]))
+      provider_row (p, &providers[i - 1], chosen);
 }
 
 /* ---------------- the page ---------------- */

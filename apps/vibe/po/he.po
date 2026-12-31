@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-dictate\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-29 01:44+0200\n"
+"POT-Creation-Date: 2026-12-31 23:09+0200\n"
 "PO-Revision-Date: 2026-11-25 22:34+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: Hebrew\n"
@@ -148,11 +148,17 @@ msgstr "עונה"
 msgid "Uses the phone's tools"
 msgstr "משתמש בכלים של הטלפון"
 
+# android: SettingsLib media_transfer_this_device_name (short)
+#. TRANSLATORS: whose model Vibe chats with: this phone's own, on its neural processor
+#: src/dictate-chat-page.c src/vibe-window.c
+msgid "This phone"
+msgstr "הטלפון הזה"
+
 #: src/dictate-chat-page.c
 msgid "My own server"
 msgstr "השרת שלי"
 
-#. TRANSLATORS: %s is whose model it is: VibeOS, GLM, My own server
+#. TRANSLATORS: %s is whose model it is: VibeOS, GLM, My own server, This phone
 #: src/dictate-chat-page.c
 #, c-format
 msgid "Vibe chats with %s"
@@ -297,6 +303,16 @@ msgid "VibeOS's own server, no account needed"
 msgstr "השרת של VibeOS, בלי צורך בחשבון"
 
 #: src/dictate-chat-page.c
+msgid "Its model is no longer installed"
+msgstr "המודל שלו כבר לא מותקן"
+
+#. TRANSLATORS: %s is a model that runs on the phone: LFM3 1.7B
+#: src/dictate-chat-page.c
+#, c-format
+msgid "%s, on the neural processor. Private, and works without a network"
+msgstr "‏%s, על המעבד העצבי. פרטי, ופועל בלי רשת"
+
+#: src/dictate-chat-page.c
 msgid "DeepSeek 1214 with ds4-server, on your computer"
 msgstr "‏DeepSeek 1214 עם ds4-server, במחשב שלך"
 
@@ -318,6 +334,14 @@ msgstr "בשימוש"
 #: src/dictate-chat-page.c
 msgid "Address"
 msgstr "כתובת"
+
+#: src/dictate-chat-page.c
+msgid "Good to know"
+msgstr "כדאי לדעת"
+
+#: src/dictate-chat-page.c
+msgid "A small model: quick with the phone's own things, weaker at facts. Check what matters"
+msgstr "מודל קטן: מהיר בענייני הטלפון עצמו, חלש יותר בעובדות. כדאי לבדוק את מה שחשוב"
 
 #: src/dictate-chat-page.c
 msgid "Asking for its models…"
@@ -355,6 +379,10 @@ msgstr "‏Vibe משוחח עם"
 #: src/dictate-chat-page.c src/dictate-settings.c
 msgid "Chat model"
 msgstr "מודל שיחה"
+
+#: src/dictate-check.c
+msgid "The phone's own model does not answer. Restart the phone, and test again."
+msgstr "המודל של הטלפון לא עונה. יש להפעיל מחדש את הטלפון ולבדוק שוב."
 
 #. TRANSLATORS: %s is a server's address: mac.local:8000
 #: src/dictate-check.c
@@ -1577,6 +1605,10 @@ msgid "Choose an icon"
 msgstr "בחר סמל"
 
 #: src/dictate-remote.c
+msgid "The phone's own model does not answer. Restart the phone, or choose another in Settings, under Chat model."
+msgstr "המודל של הטלפון לא עונה. יש להפעיל מחדש את הטלפון, או לבחור מודל אחר בהגדרות, תחת מודל שיחה."
+
+#: src/dictate-remote.c
 msgid "The assistant cannot be reached. Is the phone online?"
 msgstr "אין חיבור לעוזר. האם הטלפון מחובר לאינטרנט?"
 
@@ -1675,6 +1707,14 @@ msgstr "כבוי"
 #: src/vibe-face-status.c
 msgid "Off"
 msgstr "כבוי"
+
+#: src/dictate-settings.c
+msgid "Nowhere: it stays on this phone"
+msgstr "לשום מקום: הכול נשאר בטלפון הזה"
+
+#: src/dictate-settings.c
+msgid "What Vibe reads on the phone is answered by the phone itself. Web searches go through VibeOS's server, and for the weather, the town's rough position goes to Open-Meteo, as from the Weather app"
+msgstr "על מה ש-Vibe קורא בטלפון עונה הטלפון עצמו. חיפושים באינטרנט עוברים דרך השרת של VibeOS, ובשביל מזג האוויר המיקום המשוער של העיר נשלח ל-Open-Meteo, כמו מאפליקציית מזג האוויר"
 
 #: src/dictate-settings.c
 msgid "Only to your own server"
@@ -4340,11 +4380,6 @@ msgstr "שעה ושעונים מעוררים"
 #: src/vibe-window.c
 msgid "“Wake me at 6:30” · “Timer, ten minutes”"
 msgstr "\"תעיר אותי ב-6:30\" · \"טיימר, עשר דקות\""
-
-# android: SettingsLib media_transfer_this_device_name (short)
-#: src/vibe-window.c
-msgid "This phone"
-msgstr "הטלפון הזה"
 
 #: src/vibe-window.c
 msgid "“Turn on Wi-Fi” · “How's the battery?”"

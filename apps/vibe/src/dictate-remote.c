@@ -536,7 +536,7 @@ to_bytes (JsonBuilder *b)
 
 /* the network's own failure, in words a person can act on */
 static void
-network_error (GError **error, GError *cause)
+network_error (DictateRemote *self, GError **error, GError *cause)
 {
   if (g_error_matches (cause, G_IO_ERROR, G_IO_ERROR_CANCELLED))
     {
@@ -547,7 +547,10 @@ network_error (GError **error, GError *cause)
   dictate_debuglog_note ("error", cause->message);
   g_error_free (cause);
   g_set_error_literal (error, DICTATE_BRAIN_ERROR, DICTATE_BRAIN_ERROR_OFFLINE,
-                       _("The assistant cannot be reached. Is the phone online?"));
+                       self->provider && self->provider->phone
+                       ? _("The phone's own model does not answer. Restart the phone, or choose another in Settings, "
+                           "under Chat model.")
+                       : _("The assistant cannot be reached. Is the phone online?"));
 }
 
 /* the phone made known to the gateway: its id, its secret and what it is */
@@ -592,7 +595,7 @@ enroll (DictateRemote *self, GCancellable *cancellable, GError **error)
   }
   if (!answer)
     {
-      network_error (error, failure);
+      network_error (self, error, failure);
       return FALSE;
     }
   status = soup_message_get_status (msg);
@@ -655,7 +658,7 @@ call (DictateRemote *self, SoupMessage **msg, const char *method, const char *ur
                              (g_get_monotonic_time () - t0) / 1000.0);
       if (!in)
         {
-          network_error (error, failure);
+          network_error (self, error, failure);
           return NULL;
         }
       status = soup_message_get_status (*msg);
@@ -1192,7 +1195,9 @@ read_first (DictateRemote *self, JsonNode *tools, guint n, GCancellable *cancell
 gboolean
 dictate_remote_is_there (const char *address, GCancellable *cancellable)
 {
-  DictateRemote *probe = remote_new (address, WARM_TIMEOUT_S);
+  const DictateProvider *provider = dictate_provider_for_url (address);
+  /* (the phone's own model may have to start first: some seconds, from cold storage more) */
+  DictateRemote *probe = remote_new (address, provider && provider->phone ? TIMEOUT_S : WARM_TIMEOUT_S);
   g_autofree char *models = g_strconcat (probe->base, "/models", NULL);
   g_autoptr (SoupMessage) msg = NULL;
   g_autoptr (GError) error = NULL;
@@ -1346,7 +1351,7 @@ dictate_remote_step (DictateRemote *self, const char *text, const char *tools, D
             {
               if (reply->len == 0 && calls->len == 0)
                 {
-                  network_error (error, failure);
+                  network_error (self, error, failure);
                   if (text)
                     g_ptr_array_remove_index (self->messages, self->messages->len - 1);
                   return NULL;

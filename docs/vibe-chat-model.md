@@ -6,6 +6,7 @@ To use another, open Vibe's **Settings**, then **Chat model**, and tap one:
 
 | Vibe chats with | What it asks for |
 |---|---|
+| This phone | nothing; shown where the phone's own model is installed (below) |
 | My own server | the address of a computer running `ds4-server` (below) |
 | GLM | a Z.ai API key |
 | DeepSeek | a DeepSeek API key, then a model |
@@ -21,6 +22,28 @@ server.
 
 For GLM, use a key for Z.ai's standard API, which is billed by use. The GLM Coding Plan has another address and is only
 for the tools Z.ai lists, so Vibe does not use it.
+
+## The phone's own model
+
+On a phone whose neural processor VibeOS can use, Vibe can chat with a model that runs there: LFM3 1.7B on the Galaxy
+S10e. Nothing Vibe reads leaves the phone, and it answers without a network. Web searches and the weather still need one,
+and go where they always do.
+
+It is a small model. It is quick with the phone's own things, such as alarms, calls, messages and settings, and weaker at
+facts, so check what matters. It has no address, key or session to set.
+
+It comes in a package of its own, which also hears and speaks on the neural processor. Those two are used as soon as it is
+installed, and can be changed in Vibe's **Settings**, under **Language**, **Models**. The chat model stays the one you chose.
+
+A package tells Vibe about its models with a small file, `npu.json`, in the directory where the model would otherwise be:
+
+| Directory in `/usr/share/vibeos-dictate` | What it is |
+|---|---|
+| `brain` | the chat model |
+| `models/NAME-npu-LANGUAGE` | a speech model |
+| `voices/LANGUAGE/tiny-voca-npu` | a voice |
+
+`dictate-npu.h` in `speech/src` says what is in it. Only an address on the phone itself is taken.
 
 ## DeepSeek V4.1 Flash 1214 on your own Mac
 

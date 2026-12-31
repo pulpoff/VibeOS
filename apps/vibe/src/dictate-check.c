@@ -79,6 +79,8 @@ unreachable (Check *c, GError *cause)
 {
   g_autofree char *at = where (c);
 
+  if (c->provider->phone)
+    return g_strdup (_("The phone's own model does not answer. Restart the phone, and test again."));
   if (g_error_matches (cause, G_RESOLVER_ERROR, G_RESOLVER_ERROR_NOT_FOUND)
       || g_error_matches (cause, G_RESOLVER_ERROR, G_RESOLVER_ERROR_TEMPORARY_FAILURE))
     /* TRANSLATORS: %s is a server's address: mac.local:8000 */

@@ -1,5 +1,6 @@
 /* dictate-tools: see dictate-tools.h. The tools themselves are in dictate-tools-phone.c; here, which of them a
  * request offers, a call run on a thread of its own within its time, and the actions a tool proposes. */
+#include "dictate-provider.h"
 #include "dictate-tools-private.h"
 #include "dictate-access.h"
 #include "dictate-android.h"
@@ -632,7 +633,13 @@ run_thread (gpointer data)
         outcome = !node ? "failed" : run->proposed ? "card shown, waiting for the user's tap"
                 : run->unchanged ? "done: it already was so, nothing changed"
                 : late ? "done, after the answer had given up waiting" : "done";
-      g_ptr_array_insert (run->sent, 0, g_strdup (DICTATE_SENT_SERVER));
+      {
+        const DictateProvider *provider = dictate_provider_chosen ();
+
+        /* (a model on the phone: what the tool found has gone nowhere) */
+        if (!provider || !provider->phone)
+          g_ptr_array_insert (run->sent, 0, g_strdup (DICTATE_SENT_SERVER));
+      }
       g_ptr_array_add (run->sent, NULL);
       dictate_actions_record (run->tool->name, run->tool->tier, outcome, (const char *const *) run->sent->pdata,
                               node ? g_steal_pointer (&run->undo) : NULL, node ? run->undid : 0);

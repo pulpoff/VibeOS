@@ -121,7 +121,7 @@ executable('voice-bench', 'tests/voice-bench.c', include_directories: inc,
            dependencies: [dependency('glib-2.0'), dependency('gio-2.0'), dependency('json-glib-1.0'),
                           cc.find_library('m'), speech])
 executable('brain-bench', 'tests/brain-bench.c', brain_sources, include_directories: inc, c_args: args,
-           dependencies: [dependency('glib-2.0'), dependency('gio-2.0'), dependency('llama')] + remote_deps)
+           dependencies: [dependency('glib-2.0'), dependency('gio-2.0'), dependency('llama'), speech] + remote_deps)
 
 # Vibe's whole loop on recorded questions, timed (tests/talk-bench.c)
 executable('talk-bench', 'tests/talk-bench.c', 'src/dictate-talk.c', 'src/dictate-voicematch.c',
@@ -192,15 +192,16 @@ test('android', executable('test-android', 'tests/test-android.c', 'src/dictate-
 
 # a switch that is off takes its area's tools away from the model, and a call to one anyway is refused
 test('tools', executable('test-tools', 'tests/test-tools.c', 'src/dictate-access.c', 'src/dictate-device.c',
-                         tools_sources, include_directories: inc, c_args: args,
-                         dependencies: [dependency('gio-2.0')] + tools_deps),
+                         'src/dictate-provider.c', tools_sources, include_directories: inc, c_args: args,
+                         dependencies: [dependency('gio-2.0'), speech] + tools_deps),
      depends: schemas, env: ['GSETTINGS_SCHEMA_DIR=' + meson.current_build_dir(), 'GSETTINGS_BACKEND=memory'])
 
 # Vibe Dev mode's tools against vibeos-devd stood in for on a private bus: off is not offered and refused, a card does
 # nothing until its button is tapped, the reading tools, a hostile project as it is (the settings in memory)
 test('dev', executable('test-dev', 'tests/test-dev.c', 'tests/dev-mock.c', 'src/dictate-access.c',
-                       'src/dictate-device.c', tools_sources, include_directories: inc, c_args: args + devd_args,
-                       dependencies: [dependency('gio-2.0')] + tools_deps),
+                       'src/dictate-device.c', 'src/dictate-provider.c', tools_sources, include_directories: inc,
+                       c_args: args + devd_args,
+                       dependencies: [dependency('gio-2.0'), speech] + tools_deps),
      depends: schemas, env: ['GSETTINGS_SCHEMA_DIR=' + meson.current_build_dir(), 'GSETTINGS_BACKEND=memory'])
 
 # what Vibe says when a call rings, and when it may (the settings in memory)
@@ -213,25 +214,25 @@ test('calls', executable('test-calls', 'tests/test-calls.c', 'src/dictate-calls.
 # in a private data directory)
 test('debuglog', executable('test-debuglog', 'tests/test-debuglog.c', brain_sources, include_directories: inc,
                             c_args: args,
-                            dependencies: [dependency('glib-2.0'), dependency('gio-2.0'), dependency('llama')]
+                            dependencies: [dependency('glib-2.0'), dependency('gio-2.0'), speech, dependency('llama')]
                                           + remote_deps))
 
 # the model on a server, stood in for: a reply with nothing in it asked for again, and the conversation's turns in order
 test('remote', executable('test-remote', 'tests/test-remote.c', 'src/dictate-remote.c', 'src/dictate-device.c',
                           'src/dictate-claude.c', 'src/dictate-provider.c', 'src/dictate-memory.c',
                           'src/dictate-debuglog.c', include_directories: inc, c_args: args,
-                          dependencies: [dependency('glib-2.0'), dependency('gio-2.0')] + remote_deps))
+                          dependencies: [dependency('glib-2.0'), dependency('gio-2.0'), speech] + remote_deps))
 
 # vibe.conf's own server and GLM: the addresses, and what each model is told about thinking
 test('provider', executable('test-provider', 'tests/test-provider.c', 'src/dictate-provider.c',
                             include_directories: inc,
-                            dependencies: [dependency('glib-2.0'), dependency('gio-2.0')]))
+                            dependencies: [dependency('glib-2.0'), dependency('gio-2.0'), speech]))
 
 # the connection's test in Settings, against servers that are right and wrong in each way it tells apart
 test('check', executable('test-check', 'tests/test-check.c', 'src/dictate-check.c', 'src/dictate-remote.c',
                          'src/dictate-device.c', 'src/dictate-claude.c', 'src/dictate-provider.c',
                          'src/dictate-debuglog.c', include_directories: inc, c_args: args,
-                         dependencies: [dependency('glib-2.0'), dependency('gio-2.0')] + remote_deps))
+                         dependencies: [dependency('glib-2.0'), dependency('gio-2.0'), speech] + remote_deps))
 
 # the main loop watched: one that stands still is said once, with what its thread waits for, and again when it runs
 test('watchdog', executable('test-watchdog', 'tests/test-watchdog.c', 'src/vibe-watchdog.c', include_directories: inc,

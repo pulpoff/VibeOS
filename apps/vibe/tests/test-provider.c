@@ -1,5 +1,6 @@
 /* test-provider: the user's own ds4-server and GLM in vibe.conf (dictate-provider.c): where the server is, that its
- * address is taken for it only when the file says so, and which GLM models are told not to think. Needs GLib alone. */
+ * address is taken for it only when the file says so, and which GLM models are told not to think; and the
+ * phone's own model, where one is installed (dictate-npu.h). */
 #include <glib/gstdio.h>
 
 #include "dictate-provider.h"
@@ -179,6 +180,46 @@ test_glm_can_stop_thinking (void)
     g_assert_cmpint (dictate_provider_thinking (dictate_provider_by_id ("zai"), models[i]), ==, DICTATE_THINKING_OFF);
 }
 
+/* the phone's own model: offered where it is installed, asked where its package says, with nothing of it to set */
+static void
+test_phone (void)
+{
+  const DictateProvider *phone = dictate_provider_by_id ("phone"), *ds4 = dictate_provider_by_id ("ds4");
+  g_autofree char *dir = g_build_filename (g_get_system_data_dirs ()[0], "vibeos-dictate", "brain", NULL);
+  g_autofree char *path = g_build_filename (dir, "npu.json", NULL);
+  g_autofree char *model = NULL, *title = NULL;
+
+  g_assert_nonnull (phone);
+  g_assert_false (dictate_provider_offered (phone));
+  g_assert_false (dictate_provider_ready (phone));
+  g_assert_null (dictate_provider_phone_model ());
+  g_assert_true (dictate_provider_offered (ds4));
+
+  g_assert_cmpint (g_mkdir_with_parents (dir, 0700), ==, 0);
+  g_assert_true (g_file_set_contents (path, "{ \"url\": \"http://127.0.0.1:8123/v1\", \"title\": \"LFM3 1.7B\","
+                                      " \"model\": \"small\" }", -1, NULL));
+  g_assert_true (dictate_provider_offered (phone));
+  g_assert_true (dictate_provider_ready (phone));
+  title = dictate_provider_phone_model ();
+  g_assert_cmpstr (title, ==, "LFM3 1.7B");
+  /* what vibe.conf says of it changes nothing: what Vibe reads would go there */
+  write_conf ("[chat]\nprovider=phone\nurl=http://192.168.1.20:9000/v1\nkey=k\n[phone]\nurl=http://192.168.1.20/v1\n"
+              "model=other\nkey=k\nsession=3\n");
+  g_assert_true (dictate_provider_chosen () == phone);
+  assert_url (phone, "http://127.0.0.1:8123/v1");
+  model = dictate_provider_model (phone);
+  g_assert_cmpstr (model, ==, "small");
+  assert_key ("phone", NULL);
+  assert_session (phone, NULL);
+  g_assert_true (dictate_provider_for_url ("http://127.0.0.1:8123/v1") == phone);
+  g_assert_null (dictate_provider_for_url ("http://192.168.1.20:9000/v1"));
+
+  /* gone: still the one chosen, so that nothing goes elsewhere unasked, and not ready */
+  g_assert_cmpint (g_unlink (path), ==, 0);
+  g_assert_true (dictate_provider_chosen () == phone);
+  g_assert_false (dictate_provider_ready (phone));
+}
+
 int
 main (int argc, char **argv)
 {
@@ -187,6 +228,7 @@ main (int argc, char **argv)
   g_test_add_func ("/provider/bad-url", test_bad_url);
   g_test_add_func ("/provider/typed-url", test_typed_url);
   g_test_add_func ("/provider/settings", test_settings);
+  g_test_add_func ("/provider/phone", test_phone);
   g_test_add_func ("/provider/company-url", test_company_url);
   g_test_add_func ("/provider/glm-always-thinks", test_glm_always_thinks);
   g_test_add_func ("/provider/glm-can-stop-thinking", test_glm_can_stop_thinking);

@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-dictate\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-29 01:44+0200\n"
+"POT-Creation-Date: 2026-12-31 23:09+0200\n"
 "PO-Revision-Date: 2026-11-25 22:34+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: Polish\n"
@@ -148,11 +148,17 @@ msgstr "Odpowiada"
 msgid "Uses the phone's tools"
 msgstr "Używa narzędzi telefonu"
 
+# android: SettingsLib media_transfer_this_device_name (short)
+#. TRANSLATORS: whose model Vibe chats with: this phone's own, on its neural processor
+#: src/dictate-chat-page.c src/vibe-window.c
+msgid "This phone"
+msgstr "Ten telefon"
+
 #: src/dictate-chat-page.c
 msgid "My own server"
 msgstr "Mój własny serwer"
 
-#. TRANSLATORS: %s is whose model it is: VibeOS, GLM, My own server
+#. TRANSLATORS: %s is whose model it is: VibeOS, GLM, My own server, This phone
 #: src/dictate-chat-page.c
 #, c-format
 msgid "Vibe chats with %s"
@@ -300,6 +306,16 @@ msgid "VibeOS's own server, no account needed"
 msgstr "Serwer VibeOS, bez konta"
 
 #: src/dictate-chat-page.c
+msgid "Its model is no longer installed"
+msgstr "Jego model nie jest już zainstalowany"
+
+#. TRANSLATORS: %s is a model that runs on the phone: LFM3 1.7B
+#: src/dictate-chat-page.c
+#, c-format
+msgid "%s, on the neural processor. Private, and works without a network"
+msgstr "%s, na procesorze neuronowym. Prywatnie i bez dostępu do sieci"
+
+#: src/dictate-chat-page.c
 msgid "DeepSeek 1214 with ds4-server, on your computer"
 msgstr "DeepSeek 1214 z ds4-server, na Twoim komputerze"
 
@@ -321,6 +337,14 @@ msgstr "W użyciu"
 #: src/dictate-chat-page.c
 msgid "Address"
 msgstr "Adres"
+
+#: src/dictate-chat-page.c
+msgid "Good to know"
+msgstr "Warto wiedzieć"
+
+#: src/dictate-chat-page.c
+msgid "A small model: quick with the phone's own things, weaker at facts. Check what matters"
+msgstr "Mały model: szybki w sprawach samego telefonu, słabszy w faktach. Sprawdzaj to, co ważne"
 
 #: src/dictate-chat-page.c
 msgid "Asking for its models…"
@@ -358,6 +382,10 @@ msgstr "Vibe rozmawia z"
 #: src/dictate-chat-page.c src/dictate-settings.c
 msgid "Chat model"
 msgstr "Model czatu"
+
+#: src/dictate-check.c
+msgid "The phone's own model does not answer. Restart the phone, and test again."
+msgstr "Model w telefonie nie odpowiada. Uruchom telefon ponownie i powtórz test."
 
 #. TRANSLATORS: %s is a server's address: mac.local:8000
 #: src/dictate-check.c
@@ -1597,6 +1625,10 @@ msgid "Choose an icon"
 msgstr "Wybierz ikonę"
 
 #: src/dictate-remote.c
+msgid "The phone's own model does not answer. Restart the phone, or choose another in Settings, under Chat model."
+msgstr "Model w telefonie nie odpowiada. Uruchom telefon ponownie lub wybierz inny w Ustawieniach, w sekcji Model czatu."
+
+#: src/dictate-remote.c
 msgid "The assistant cannot be reached. Is the phone online?"
 msgstr "Asystent jest nieosiągalny. Czy telefon jest online?"
 
@@ -1699,6 +1731,14 @@ msgstr "Wyłączona"
 #: src/vibe-face-status.c
 msgid "Off"
 msgstr "Wyłączono"
+
+#: src/dictate-settings.c
+msgid "Nowhere: it stays on this phone"
+msgstr "Nigdzie: zostaje w tym telefonie"
+
+#: src/dictate-settings.c
+msgid "What Vibe reads on the phone is answered by the phone itself. Web searches go through VibeOS's server, and for the weather, the town's rough position goes to Open-Meteo, as from the Weather app"
+msgstr "Na to, co Vibe czyta w telefonie, odpowiada sam telefon. Wyszukiwanie w internecie odbywa się przez serwer VibeOS, a w przypadku pogody przybliżone położenie miasta trafia do Open-Meteo, tak jak z aplikacji Pogoda"
 
 #: src/dictate-settings.c
 msgid "Only to your own server"
@@ -4412,11 +4452,6 @@ msgstr "Czas i alarmy"
 #: src/vibe-window.c
 msgid "“Wake me at 6:30” · “Timer, ten minutes”"
 msgstr "„Obudź mnie o 6:30” · „Minutnik, dziesięć minut”"
-
-# android: SettingsLib media_transfer_this_device_name (short)
-#: src/vibe-window.c
-msgid "This phone"
-msgstr "Ten telefon"
 
 #: src/vibe-window.c
 msgid "“Turn on Wi-Fi” · “How's the battery?”"

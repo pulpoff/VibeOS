@@ -13,10 +13,12 @@
  *
  * (key, model and url under [chat] itself, as the file was once written by hand, are the chosen provider's.)
  *
- * provider is claude, openai, deepseek, zai or ds4; key is an API key of one's own account; Claude, GLM and ds4 have a
- * model when none is named. ds4 is no company but a server of the user's own (ds4-server, with DeepSeek V4.1 Flash
- * 1214): it needs no key, and has an address. What Vibe reads on the phone to answer then goes to that company, or
- * that server. A key is never logged, and never sent anywhere but to its own provider. A provider is never sent the
+ * provider is claude, openai, deepseek, zai, ds4 or phone; key is an API key of one's own account; Claude, GLM and ds4
+ * have a model when none is named. ds4 is no company but a server of the user's own (ds4-server, with DeepSeek V4.1 Flash
+ * 1214): it needs no key, and has an address. phone is a model on the phone's own neural processor, where one is
+ * installed (npu.json in vibeos-dictate/brain, dictate-npu.h): it has nothing to set, and answers without a network;
+ * to everything else in Vibe it is a server of the user's own. What Vibe reads on the phone to answer then goes to that
+ * company, or that server. A key is never logged, and never sent anywhere but to its own provider. A provider is never sent the
  * phone's id or secret: those are for VibeOS's server alone (dictate-device.h). */
 #pragma once
 
@@ -46,6 +48,7 @@ typedef struct {
   const char *model;            /* the model when none is chosen, or NULL: one must be */
   DictateApi api;
   gboolean own;                 /* the user's own server: it has an address to set, and a key is optional */
+  gboolean phone;               /* and it is this phone: no address to set, no key, no network */
 } DictateProvider;
 
 const DictateProvider *dictate_providers        (guint *n);
@@ -55,6 +58,10 @@ const DictateProvider *dictate_provider_by_id   (const char *id);
 const DictateProvider *dictate_provider_chosen  (void);
 /* the provider whose API is at `url`, or NULL (VibeOS's server, or a model on the phone) */
 const DictateProvider *dictate_provider_for_url (const char *url);
+/* it can be chosen: all but the phone's own model, which must be installed */
+gboolean               dictate_provider_offered (const DictateProvider *provider);
+/* the phone's own model as its maker calls it ("LFM3 1.7B"), NULL where none is installed */
+char                  *dictate_provider_phone_model (void);
 /* its API's base: the provider's, vibe.conf's url for a server of the user's own, or VIBE_<ID>_URL in the environment
  * (the tests) */
 char                  *dictate_provider_url     (const DictateProvider *provider);
@@ -63,7 +70,8 @@ char                  *dictate_provider_key     (const DictateProvider *provider
 /* the model chosen for it, else the provider's default, else NULL */
 char                  *dictate_provider_model   (const DictateProvider *provider);
 /* which of the conversations a server of the user's own keeps ready is this phone's: "1" (as none was chosen) to
- * "8"; NULL for a company's. It goes with every request, so that the phone comes back to the same one */
+ * "8"; NULL for a company's, and for the phone's own model, which has this conversation alone. It goes with every
+ * request, so that the phone comes back to the same one */
 #define DICTATE_PROVIDER_SESSIONS 8
 char                  *dictate_provider_session (const DictateProvider *provider);
 /* has what it needs to be asked: a model, and a key unless it is the user's own server */
