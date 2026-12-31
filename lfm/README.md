@@ -14,6 +14,7 @@ with. Nothing leaves the phone. **Work in progress: started by hand, not package
 | actions | 87 of 91 of Vibe's own test requests get the right one of 32 (English, German, Spanish) |
 | plain questions | 23 of 35 left without an action; the others mostly open a card to confirm or look something up needlessly |
 | spoken request to spoken answer | an alarm in 2.8 s, 17 x 23 in 1.7 s, with speech recognition and voice on the same DSP (not in this directory) |
+| a question about a picture | answered in 5 to 6 s: the eye looks for 1.5 s (784 patches), then its 196 rows are read like words; 2.4 s more for the first one, when the model that sees comes in |
 | first word | 0.2 to 0.9 s after the request; an alarm is set after 1.0 s |
 | from nothing to the first answer | about 3 s; 1.2 GB of memory while it runs, none after four quiet minutes |
 
@@ -29,6 +30,9 @@ with. Nothing leaves the phone. **Work in progress: started by hand, not package
 - `export/`: makes the 1 GB weights file from LiquidAI's 4-bit GGUF. The weights are not here: LFM Open License v1.0, commercial
   use only below 10 million US dollars of yearly revenue.
 - `vibeos-lfm.socket`, `.service`: started by the first question.
+- The server looks for its files in `llm/`: `lfm3.bin`, `lfm3.sgn`, `lfm3.draft` and, for pictures, `vl.bin`, `vl.sgn`, `vl.draft`, `eye.bin`. All are made on
+  a computer from LiquidAI's GGUF files (`LFM_DIR` = where they lie; `LFM_GGUF`, `LFM_DRAFT` choose the model): `export_tok.py`, `export.py X.bin`, `signs X.bin X.sgn`,
+  `export_draft.py X.draft 0.03,0.047,0.064,0.167,0.3`, `export_eye.py eye.bin some.bmp pictures.bmp`.
 
 ## What the program does instead of the model
 
@@ -48,10 +52,25 @@ small tree of 7 words (about 30 ms) and lets the big model check all of them at 
 exactly the one the big model writes alone. Eight rows cost the memory no more than one, so the check is nearly free. Its word list
 is the front of the big model's own output table, ordered so that every word with a Cyrillic letter is in it.
 
+## The eye
+
+LiquidAI's LFM3-VL-2B sees. Its language part has exactly the shape of LFM3-1.7B, so `engine/llm.c` runs it unchanged; its vision encoder is
+`engine/eye.c`: 14 layers, 189 million weights in 8 bits, everything in integers (error against floating point 13 to 14 %, the same sentences).
+A picture (`image_url` with a `data:` address, as Vibe sends it) is made smaller to at most 192 squares of 32 x 32 pixels, each becomes one row
+where a word would stand.
+
+Commands stay with LFM3-1.7B: it picks the right action in 44 of 46 requests, the model that sees in 39. The two take turns in the same memory. The
+2.4 s of reading 1.3 GB fall together with the look of the eye, and after 20 quiet seconds the first model comes back by itself.
+A user's question about a picture gets an answer and no action. When Vibe sends a picture of an app's screen in the middle of a task, the
+actions are on offer and the model thinks first, unseen: 14 to 21 s.
+
+On the DSP the picture's rows lie still in its own memory and the weights stream past: each weight is read once for 128 rows.
+
 ## What we learned about this DSP
 
 - At most 1792 MB can be mapped, in an address window of 4 GB in which each buffer lies twice and takes the next power of two: every buffer
-  stays below 128 MB. The DSP keeps one thread for every Linux process that ever called it: after some twenty it refuses.
+  stayed below 128 MB, until we found that every opening of `/dev/fastrpc-cdsp` has a window of its own: buffers made through a second opening
+  take room in the first only during a call. The DSP keeps one thread for every Linux process that ever called it: after some twenty it refuses.
 - **Lay data out in the order it is read.** Panels 64 or 128 KB apart fall on the same places of the cache and push each other out: the matrix
   with 7680 inputs ran at 80 G products/s; stored sweep by sweep it runs at 155.
 - Prefetch everything a loop reads. The scales at the head of a panel, 17 lines of 273, cost a fifth of all time while only the weights were
@@ -68,5 +87,6 @@ is the front of the big model's own output table, ordered so that every word wit
 ## Not done
 
 - the drafter does not see the fixed beginning (the list of actions); showing it should save some passes
+- reading a long text on the seeing model for the first time takes 28 s, like the other one's actions
 - a packaged build: it needs `hexagonrpcd` with unsigned programs allowed (`hexagonrpcd-unsigned.patch`) and clang for Hexagon
 - wrong actions still happen; everything that sends or calls stays behind Vibe's own confirmation card

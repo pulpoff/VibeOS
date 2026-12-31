@@ -2,7 +2,7 @@
 import sys,struct,numpy as np; sys.path.insert(0,__import__('os').path.dirname(__import__('os').path.abspath(__file__)))
 import gguf_read as G
 R=__import__('os').environ.get('LFM_DIR','./'); H,I,L=2048,6144,5
-kv,T=G.read(R+'dl/gguf-draft/dflash2-q4_0.gguf'); order=np.load(R+'out/order.npy'); f=open(sys.argv[1],'wb'); f.write(b'\0'*4096)
+kv,T=G.read(__import__('os').environ.get('LFM_DRAFT',R+'dl/gguf-draft/dflash2-q4_0.gguf')); order=np.load(R+'out/order.npy'); f=open(sys.argv[1],'wb'); f.write(b'\0'*4096)
 tapc=[float(x) for x in sys.argv[2].split(',')] if len(sys.argv)>2 else [1.]*5      # typical size of each tap: inputs are divided by it
 def put(b):
     f.write(b'\0'*(-f.tell()%128)); o=f.tell(); f.write(b); return o

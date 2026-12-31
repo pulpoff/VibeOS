@@ -82,6 +82,13 @@ void weave(const int8_t *hi, const int8_t *lo, size_t step, int n, int8_t *w);
 /* four queries over n tokens of 32 dimensions each: out[q] += the sum of (128 hi + lo) * v */
 void values_four(const int8_t *w, int n, const uint8_t *v, int32_t *const out[4]);
 void values_block(const int8_t *hi, const int8_t *lo, uint32_t wsum, int n, const uint8_t *v, int32_t *out);
+/* ---- the eye.  8-bit weights, groups of eight outputs: w[N / 8][K / 4][8][4].  out[r * stride + c] = (sum of w[c][i] * a[r][i]) * M[c] >> 16;
+ * S[c] = 128 * the sum of w[c][..].  N a multiple of 32, K of 128; two units share the outputs and meet inside */
+void product8(const int8_t *a, int rows, int K, const uint32_t *M, const int32_t *S, const int8_t *w, int N, int32_t *out, int stride, int again, int unit, int units);	/* again: the same rows as in the call before */
+/* y = sum over nine rows of rnd15(k[j * n + i] * x[j][i]); the kernel's nine numbers never add up to more than 1 */
+void conv9_s16(const int16_t *const x[9], const int16_t *k, int16_t *y, int n);
+/* as scores_block, for heads of 64 and rows (a multiple of 4) of queries one behind the other */
+void scores64(const int8_t *q, const int32_t *qsum, int rows, const uint8_t *k, const uint16_t *scale, int32_t *out);
 /* one-bit first look at the output table (signs.c): for each token, sum over its 512 groups of four inputs of (+-a +-a +-a +-a) >> 1,
  * added with saturation in 16 bits, times factor >> 16.  The 64 largest tokens, best first (equal ones: the lower number first) */
 enum { LOOK = 64 };

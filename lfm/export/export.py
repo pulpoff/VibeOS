@@ -2,7 +2,7 @@
 import sys,struct,json,numpy as np; sys.path.insert(0,__import__('os').path.dirname(__import__('os').path.abspath(__file__)))
 import gguf_read as G
 R=__import__('os').environ.get('LFM_DIR','./'); TY='ccfcscfcscfcscfcscfcscfc'; H,I=2048,7680
-kv,T=G.read(R+'dl/gguf-target/qad-q4_0.gguf'); cal=json.load(open(R+'out/ranges.json'))   # {'c':{matrix:[per group factor <=1]},'v':[..],'u':[..]}
+kv,T=G.read(__import__('os').environ.get('LFM_GGUF',R+'dl/gguf-target/qad-q4_0.gguf')); cal=json.load(open(__import__('os').environ.get('LFM_RANGES',R+'out/ranges.json')))   # {'c':{matrix:[per group factor <=1]},'v':[..],'u':[..]}
 order=np.load(R+'out/order.npy')                                  # column -> token id
 f=open(sys.argv[1],'wb'); f.write(b'\0'*8192); err=[]
 def put(b):

@@ -29,6 +29,13 @@ static inline struct dma take(size_t n)
 	if (r.p == MAP_FAILED) { perror("mmap"); exit(1); }
 	return r;
 }
+/* Memory from a second opening of the device: a buffer lies in the address window of the opening that made it for as long as it lives, and in
+ * ours only during a call.  Ours is 4 GB and nearly full. */
+static inline struct dma take_apart(size_t n)
+{
+	static int other = -1; const int mine = fr; if (other < 0 && (other = open("/dev/fastrpc-cdsp", O_RDWR | O_CLOEXEC)) < 0) { perror("second opening"); exit(1); }
+	fr = other; struct dma r = take(n); fr = mine; return r;
+}
 static inline int call(uint32_t h, uint32_t sc, struct fastrpc_invoke_args *a)
 {
 	struct fastrpc_invoke i = { .handle = h, .sc = sc, .args = (uintptr_t)a };

@@ -480,3 +480,48 @@ void follow16(const int8_t *p, const int16_t *h, const int8_t *s, const int32_t 
 			out[c] += ((p[i] * h[i] + 128) >> 8) * s[(size_t)id[c] * 256 + i];
 	}
 }
+
+void product8(const int8_t *a, int rows, int K, const uint32_t *M, const int32_t *S, const int8_t *w, int N, int32_t *out, int stride, int again, int unit, int units)
+{
+	(void)S; (void)again;
+	for (int c = 32 * unit; c < N; c += 32 * units)
+		for (int g = c; g < c + 32; g += 8)
+			for (int r = 0; r < rows; r++) {
+				const int8_t *p = w + (size_t)g * K, *x = a + (size_t)r * K;
+				int32_t t[8] = { 0 };
+#ifdef __ARM_FEATURE_DOTPROD
+				int32x4_t t0 = vdupq_n_s32(0), t1 = t0;
+				for (int i = 0; i < K; i += 4, p += 32) {
+					int8x16_t v = vreinterpretq_s8_s32(vld1q_dup_s32((const int32_t *)(x + i)));
+					t0 = vdotq_s32(t0, vld1q_s8(p), v); t1 = vdotq_s32(t1, vld1q_s8(p + 16), v);
+				}
+				vst1q_s32(t, t0); vst1q_s32(t + 4, t1);
+#else
+				for (int i = 0; i < K; i += 4, p += 32)
+					for (int o = 0; o < 8; o++)
+						for (int j = 0; j < 4; j++)
+							t[o] += p[o * 4 + j] * x[i + j];
+#endif
+				for (int o = 0; o < 8; o++)
+					out[(size_t)r * stride + g + o] = (int32_t)((int64_t)t[o] * M[g + o] >> 16);
+			}
+}
+void conv9_s16(const int16_t *const x[9], const int16_t *k, int16_t *y, int n)
+{
+	for (int i = 0; i < n; i++) {
+		int s = 0;
+		for (int j = 0; j < 9; j++)
+			s += (k[j * n + i] * x[j][i] + 16384) >> 15;
+		y[i] = (int16_t)(s > 32767 ? 32767 : s < -32768 ? -32768 : s);
+	}
+}
+void scores64(const int8_t *q, const int32_t *qsum, int rows, const uint8_t *k, const uint16_t *scale, int32_t *out)
+{
+	for (int r = 0; r < rows; r++, q += 64)
+		for (int t = 0; t < 32; t++) {
+			int32_t s = -128 * qsum[r];
+			for (int d = 0; d < 64; d++)
+				s += q[d] * k[d / 4 * 128 + t * 4 + d % 4];
+			out[r * 32 + t] = (int32_t)((int64_t)(int32_t)((uint32_t)s << 9) * scale[t] >> 16);
+		}
+}

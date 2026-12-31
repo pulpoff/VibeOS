@@ -35,6 +35,9 @@ typedef struct { s32 corr; s16 r, sh; } rowq;
 #define values_block v_values_block
 #define values_four v_values_four
 #define weave v_weave
+#define product8 v_product8
+#define conv9_s16 v_conv9_s16
+#define scores64 v_scores64
 #define first_look v_first_look
 #define dconv_s16 v_dconv_s16
 #define shift_s32 v_shift_s32
@@ -93,13 +96,13 @@ __attribute__((visibility("default"))) int llm_skel_invoke(u32 sc, remote_arg *a
 	case 5: /* fallthrough: the same with p[4]: 1 = start from the kept text, 2 = keep the text after the prompt, 3 = both; p[5] = where in the work buffer */
 	case 3: { /* {tokens in, most out, end token, context, state, where, unit, units}, tokens, work, pieces of the weights; out: tokens as they come (count first), times */
 		
-		static struct weights w; static draft *volatile G; static volatile u64 tg, tv; static volatile int halt; static int passes; static llm *M; static s32 *O; int np = p[6] ? 0 : (sc >> 16 & 255) - 3 - p[12]; s32 *t = a[1].buf.pv, *o = p[6] ? 0 : a[3 + np + p[12]].buf.pv; u64 *q = p[6] ? 0 : a[4 + np + p[12]].buf.pv;	/* unit 1 brings only the tokens and works with unit 0's addresses */ int n = p[0], c, u = p[6], k = p[7]; if (!u) { O = o; } u8 *keep = u ? 0 : (u8 *)a[2].buf.pv + p[5];
+		static struct weights w; static draft *volatile G; static volatile u64 tg, tv; static volatile int halt; static int passes; static llm *M; static s32 *O; const int more = p[12] & 15, seen = p[12] >> 4; int np = p[6] ? 0 : (sc >> 16 & 255) - 3 - more; s32 *t = a[1].buf.pv, *o = p[6] ? 0 : a[3 + np + more].buf.pv; u64 *q = p[6] ? 0 : a[4 + np + more].buf.pv;	/* unit 1 brings only the tokens and works with unit 0's addresses */ int n = p[0], c, u = p[6], k = p[7]; if (!u) { O = o; } u8 *keep = u ? 0 : (u8 *)a[2].buf.pv + p[5];
 		if (!u) {
 			u32 from[PIECES + 1]; w.n = np; for (i = 0; i < np; i++) w.p[i] = a[3 + i].buf.pv;
 			llm_cut((const void *)w.p[0], from); for (i = 0; i < np; i++) w.from[i] = from[i], ends[i] = w.p[i] + (from[i + 1] - from[i]); nends = np;
 			halt = 0; passes = 0; q[0] = HAP_perf_get_time_us(); lonely = 0; M = p[4] & 1 ? llm_attach(a[2].buf.pv, &w, p[3]) : llm_init(a[2].buf.pv, &w, p[3]); if (p[4] & 1) llm_load(M, keep);
-			tables((const s16 *)at(M, M->h->sigm), (const s16 *)at(M, M->h->expo)); M->units = k; M->k = k; llm_signs(M, p[12] ? a[3 + np].buf.pv : 0); G = 0; M->tap = 0;
-			if (p[12] == 4 && !(p[4] & 2)) {	/* the drafter: its weights, and room for it: taps, then its own */
+			tables((const s16 *)at(M, M->h->sigm), (const s16 *)at(M, M->h->expo)); M->units = k; M->k = k; llm_signs(M, more > seen ? a[3 + np].buf.pv : 0); llm_seen(M, seen ? a[2 + np + more].buf.pv : 0); G = 0; M->tap = 0;
+			if (more - seen == 4 && !(p[4] & 2)) {	/* the drafter: its weights, and room for it: taps, then its own */
 				static const float size[5] = { 0.03f, 0.047f, 0.064f, 0.167f, 0.3f }; u8 *g_ = a[6 + np].buf.pv; const struct draft_head *dh = a[4 + np].buf.pv;
 				llm_taps(M, (s32 *)g_, size); G = draft_init(g_ + ROWS * 5 * H * 4, dh, a[5 + np].buf.pv, 1024, 48000, p[13] & 0xffffff); draft_restart(G, M->pos); ends[nends++] = (const u8 *)dh + dh->at[40]; ends[nends++] = (const u8 *)a[5 + np].buf.pv + (dh->end - dh->at[40]);
 			} q[1] = HAP_perf_get_time_us();
@@ -144,6 +147,18 @@ __attribute__((visibility("default"))) int llm_skel_invoke(u32 sc, remote_arg *a
 		if (!u)
 		if (lonely) r = -4;
 		if (!u) { u64 z = HAP_perf_get_time_us(); while (k > 1 && HAP_perf_get_time_us() - z < 200) ; came[0].n = came[1].n = 0; }
+		break; }
+	case 9: /* fallthrough: the second unit, which brings only the numbers */
+	case 6: { /* {patches down, across, unit, units}, patches, the eye's weights in two pieces, room; out: rows of the language model, times */
+		static eye *E; static const s8 *px; static s32 *rows; const int u = p[2], k = p[3];
+		if (!u) {
+			const struct eye_head *h = a[2].buf.pv; u64 *q = a[6].buf.pv; q[0] = HAP_perf_get_time_us(); lonely = 0; px = a[1].buf.pv; rows = a[5].buf.pv; E = eye_open(a[4].buf.pv, h, a[3].buf.pv, p[0], p[1], k);
+			ends[0] = (const u8 *)h + h->at[EYE_CUT]; ends[1] = (const u8 *)a[3].buf.pv + (h->end - h->at[EYE_CUT]); nends = 2; tables((const s16 *)(E->f + h->at[3]), (const s16 *)(E->f + h->at[5]));
+		}
+		if (k > 1) { meet(u); if (lonely) { r = -4; came[0].n = came[1].n = 0; break; } }
+		eye_look(E, px, rows, u);
+		if (k > 1) meet(u);
+		if (!u) { if (lonely) r = -4; ((u64 *)a[6].buf.pv)[1] = HAP_perf_get_time_us(); for (int j_ = 0; j_ < 8; j_++) { ((u32 *)a[6].buf.pv)[4 + j_] = (u32)(dstage_t[j_] / 1190000); dstage_t[j_] = 0; } /* eye stages, ms */ u64 z = HAP_perf_get_time_us(); while (k > 1 && HAP_perf_get_time_us() - z < 200) ; came[0].n = came[1].n = 0; }
 		break; }
 	default: r = -1;
 	}

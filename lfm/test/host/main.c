@@ -31,13 +31,13 @@ int main(int c, char **v)
 	for (int i = 0; i < np; i++) { size_t n = from[i + 1] - from[i]; char *nm = malloc(16); sprintf(nm, "piece %d", i); pc[i] = room(nm, n, 4096); rd(f, from[i], n, pc[i]); }
 	void *sg = room("signs", zs.st_size, 36864); rd(s, 0, zs.st_size, sg); pread(g, &cut, 4, 16 + 160); void *d1 = room("draft 1", cut, 4096), *d2 = room("draft 2", zd.st_size - cut, 4096), *rm = room("draft room", 8 << 20, 0); rd(g, 0, cut, d1); rd(g, cut, zd.st_size - cut, d2);
 	void *work = room("work", (128 << 20) - 4096, 0), *ans = room("answer", 65536, 0); const void *tk = file + h->tok; const int32_t *order = (const int32_t *)(file + h->order); static char text[4096]; static int32_t t[2048]; static uint64_t q[20];
-	static uint32_t p[2][14]; static int32_t t2[2048]; int bad = 0;
+	static uint32_t p[2][16]; static int32_t t2[2048]; int bad = 0;
 	/* as the server does: read the fixed beginning and keep it, then one question after another from the kept state */
 	for (int q_ = 3; q_ < c; q_++) {
 		int save = q_ == 3, max = save ? 4 : atoi(v[4]); if (q_ == 4) continue; int32_t *T = q_ & 1 ? t : t2;
 		if (save) snprintf(text, sizeof text, "<|startoftext|><|im_start|>system\nYou are Vibe, the assistant of this phone. Answer briefly.<|im_end|>\n"); else snprintf(text, sizeof text, "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think></think>", v[q_]);
 		int n = tok_encode(tk, text, strlen(text), 1, T, 2048);
-		for (int u = 0; u < 2; u++) { uint32_t w[14] = { n, max, tok_special(tk, "<|im_end|>"), 8192, save ? 2 : 1, 64 << 20, u, 2, 100, 0, 0, 0, 4, tok_special(tk, "<|pad|>") }; memcpy(p[u], w, 56); C[u].a[0].buf.pv = p[u]; C[u].a[1].buf.pv = T; }
+		for (int u = 0; u < 2; u++) { uint32_t w[16] = { n, max, tok_special(tk, "<|im_end|>"), 8192, save ? 2 : 1, 64 << 20, u, 2, 100, 0, 0, 0, 4, tok_special(tk, "<|pad|>") }; memcpy(p[u], w, 64); C[u].a[0].buf.pv = p[u]; C[u].a[1].buf.pv = T; }
 		memset(ans, 0xff, 65536); ((int32_t *)ans)[16000] = 0; int e = 2; arg *a = C[0].a; a[e++].buf.pv = work; for (int i = 0; i < np; i++) a[e++].buf.pv = pc[i]; a[e++].buf.pv = sg; a[e++].buf.pv = d1; a[e++].buf.pv = d2; a[e++].buf.pv = rm; C[0].sc = 3u << 24 | (uint32_t)e << 16 | 2 << 8; a[e++].buf.pv = ans; a[e++].buf.pv = q; C[1].sc = 5u << 24 | 2 << 16;
 		pthread_attr_t at; pthread_attr_init(&at); pthread_attr_setstacksize(&at, 8 << 20); pthread_t x; pthread_create(&x, &at, go, (void *)1); go(0); pthread_join(x, 0); bad |= C[0].r | C[1].r;
 		const int32_t *o = ans; if (!save) { for (int i = 1; i <= o[0] && i < max; i++) { int len; const char *w = tok_text(tk, order, o[i], &len); fwrite(w, 1, len, stdout); } printf("\n[answers %d %d; %d words in %d passes]\n\n", C[0].r, C[1].r, o[0], (int)q[19]); } else printf("kept: %d bytes, answers %d %d\n", o[0], C[0].r, C[1].r);

@@ -4,7 +4,7 @@ import json,sys,time,urllib.request
 b='./'; v=json.load(open(b+'vibe.json')); m=json.load(open(b+'eval.json')); Q=[(x['say'],x['want']+x['any'],x['allowed']) for x in m]+[(l.strip(),[],[]) for l in open(b+'plain.txt') if l.strip()]
 step=int(sys.argv[1]) if len(sys.argv)>1 else 1; Q=Q[::step]; r=[0,0,0,0]; bad=[]; t0=time.time()
 for q,want,al in Q:
-    d=json.dumps({"stream":True,"max_tokens":26,"tools":v['tools'],"messages":[{"role":"system","content":v['system']},{"role":"user","content":q}]},ensure_ascii=False).encode(); got=None
+    d=json.dumps({"stream":True,"max_tokens":int(__import__("os").environ.get("WORDS","26")),"tools":v['tools'],"messages":[{"role":"system","content":v['system']},{"role":"user","content":q}]},ensure_ascii=False).encode(); got=None
     for l in urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:8000/v1/chat/completions',d),timeout=600):
         if l.startswith(b'data: {'):
             x=json.loads(l[6:])['choices']

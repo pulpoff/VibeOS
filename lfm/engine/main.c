@@ -18,7 +18,7 @@ static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
 
 int main(int argc, char **argv)
 {
-	const char *ppl = NULL, *ref = NULL, *file = argc > 1 ? argv[1] : "", *msg = NULL, *sys = NULL, *state = NULL;
+	const char *ppl = NULL, *ref = NULL, *file = argc > 1 ? argv[1] : "", *msg = NULL, *sys = NULL, *state = NULL, *pic = NULL;
 	int from = 0, count = 0, dblock = 0, dnodes = 0, dvocab = 0, hide = 0; const char *dfile = NULL;
 	int ctx = 2048, max = 200, think = 0, ids = 0, same = 0, fd = open(file, O_RDONLY), chunk = ROWS;
 	struct stat st;
@@ -32,6 +32,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "-c")) ctx = (atoi(argv[++i]) + 31) & ~31;
 		else if (!strcmp(argv[i], "-n")) max = atoi(argv[++i]);
 		else if (!strcmp(argv[i], "-b")) chunk = atoi(argv[++i]);
+		else if (!strcmp(argv[i], "-I")) pic = argv[++i];	/* a picture: rows of H floats (eye.py) */
 		else if (!strcmp(argv[i], "-t")) think = 1;
 		else if (!strcmp(argv[i], "-i")) ids = 1;
 		else if (!strcmp(argv[i], "-S")) { sys = argv[++i]; state = argv[++i]; }	/* fixed beginning, file for its state */
@@ -138,12 +139,17 @@ int main(int argc, char **argv)
 		while (in && fgets(line, sizeof line, in)) {
 			if (q++ < from || q > from + count) continue;
 			line[strcspn(line, "\n")] = 0; llm_load(m, keep);
-			snprintf(text, sizeof text, "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think></think>", line);
+			snprintf(text, sizeof text, "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n%s", line, getenv("TAIL") ? getenv("TAIL") : "<think></think>");
 			int k = tok_encode(tok, text, strlen(text), 1, t, 4096), next = 0;
 			for (int i = 0; i < k; i += 32) { int c = k - i < 32 ? k - i : 32; if (!llm_forward(m, t + i, NULL, c, i + c == k, 0)) return 3; llm_commit(m, NULL, c); if (i + c == k) next = llm_best(m, c - 1); }
 			if (getenv("GAP")) {	/* how much the action's sign leads before the best other word */
 				static float v[128000 + 32]; int c = (k - 1) % 32, tc = -1; for (uint32_t j = 0; j < h->vocab; j++) { int len; const char *w = tok_text(tok, order, j, &len); if (len == 11 && !memcmp(w, "<tool_call>", 11)) tc = j; }
 				if (tc < 0) { int32_t z[8]; tok_encode(tok, "<tool_call>", 11, 1, z, 8); tc = z[0]; }
+				if (getenv("PAIR")) {	/* two words: by how much is the first likelier than the second? */
+					char w[64], *n; float g[2]; snprintf(w, sizeof w, "%s", getenv("PAIR")); n = strchr(w, '|'); *n++ = 0; llm_logits(m, c, v);
+					for (int e = 0; e < 2; e++) { int32_t z[8]; tok_encode(tok, e ? n : w, strlen(e ? n : w), 1, z, 8); g[e] = v[z[0]]; }
+					printf("%.2f\t%s\n", g[0] - g[1], line); fflush(stdout); continue;
+				}
 				llm_logits(m, c, v); float o = -1e30f; for (uint32_t j = 0; j < h->vocab; j++) if ((int)j != tc && v[j] > o) o = v[j];
 				printf("%.2f\t%s\n", v[tc] - o, line); fflush(stdout); continue;
 			}
@@ -175,6 +181,17 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	int k = tok_encode(tok, text, strlen(text), 1, t, ctx - 1), end = tok_special(tok, "<|im_end|>"), out = 0;
+	if (pic) {		/* the picture's rows before the question */
+		int g = open(pic, O_RDONLY), rows = (int)(lseek(g, 0, SEEK_END) / (4 * H)); float *x = malloc((size_t)rows * 4 * H); int32_t *X = malloc((size_t)rows * 4 * H);
+		pread(g, x, (size_t)rows * 4 * H, 0);
+		for (size_t i = 0; i < (size_t)rows * H; i++) X[i] = (int32_t)(x[i] * 1048576.0f);
+		llm_seen(m, X);
+		snprintf(text, sizeof text, "<|startoftext|><|im_start|>user\n<|vision_start|>");
+		k = tok_encode(tok, text, strlen(text), 1, t, ctx - 1);
+		for (int i = 0; i < rows; i++) t[k++] = -1 - i;
+		snprintf(text, sizeof text, "<|vision_end|>%s<|im_end|>\n<|im_start|>assistant\n%s", msg, think ? "<think>" : "<think></think>");
+		k += tok_encode(tok, text, strlen(text), 1, t + k, ctx - 1 - k);
+	}
 	double t0 = now(), t1;
 	for (int i = 0; i < k; i += chunk) {
 		int c = k - i < chunk ? k - i : chunk;

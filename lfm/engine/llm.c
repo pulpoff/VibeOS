@@ -38,6 +38,7 @@ struct mem {			/* everything lives in the work buffer, 128-byte aligned */
 struct llm {
 	struct weights f;
 	const uint8_t *signs;		/* the one-bit first look, or none */
+	const int32_t *seen;		/* a picture's rows [][H], 2^20 is one: a token t < 0 is row -1 - t */
 	int32_t *tap;			/* [rows][5][H] residuals behind layers 2, 6, 10, 18, 22, for the drafter; or none */
 	float tapc[5];
 	const struct file_head *h;
@@ -138,6 +139,7 @@ llm *llm_attach(void *work, const struct weights *w, int ctx)
 	}
 	m->units = 1;
 	m->signs = NULL;
+	m->seen = NULL;
 	m->tap = NULL;
 	for (int l = 0, a = 0; l < L; l++)
 		if (h->layer[l].type != 'c') {
@@ -191,6 +193,7 @@ void llm_load(llm *m, const void *from) { walk(m, (uint8_t *)from, 2); }
 
 void llm_units(llm *m, int n) { m->units = n; }
 void llm_signs(llm *m, const void *s) { m->signs = s; }
+void llm_seen(llm *m, const int32_t *rows) { m->seen = rows; }
 void llm_taps(llm *m, int32_t *t, const float c[5]) { m->tap = t; for (int i = 0; i < 5; i++) m->tapc[i] = c[i]; }
 int llm_pos(const llm *m) { return m->pos; }
 int llm_best(const llm *m, int row) { return m->best[row]; }
@@ -200,10 +203,19 @@ float llm_lead;			/* by how much `tok` led, or -99 */
 int llm_best_unless(const llm *m, int row, int tok, float bar)
 {
 	int second = -1;
-	llm_lead = -99;
-	if (m->best[row] != tok)
-		return m->best[row];
 	int32_t lead = 0;
+	llm_lead = -99;
+	if (m->best[row] != tok) {	/* not the best: by how much behind?  A bar below 0 takes it all the same */
+		int32_t top = 0;
+		int there = 0;
+		for (int k = 0; k < TOPK; k++) {
+			if (m->id[row][k] == tok) { lead = m->fine[row][k]; there = 1; }
+			if (m->id[row][k] == m->best[row]) top = m->fine[row][k];
+		}
+		if (there)
+			llm_lead = (float)(lead - top) * m->aunit[row] * m->h->fhead;
+		return there && llm_lead > bar ? tok : m->best[row];
+	}
 	for (int k = 0; k < TOPK; k++)
 		if (m->id[row][k] == tok)
 			lead = m->fine[row][k];
@@ -335,19 +347,26 @@ static float to16(const int32_t *x, int16_t *y, int n, float unit)	/* 32 -> 16 b
 	return unit * rcp(f);
 }
 
-static void convolution(llm *m, const struct layer_file *l, int c, int u)
+/* last: the final layer of words whose successors are known already: only what later words look back at is worked out */
+static void convolution(llm *m, const struct layer_file *l, int c, int last, int u)
 {
 	struct mem *b = m->m;
 	struct scratch *z = b->u + u;
 	const int16_t *w = (const int16_t *)(at(m, l->aux));
 
-	product(m, l->m1, 3 * H, H, m->n, b->T[0], 3 * H, u);
+	if (last) {				/* the middle third is the gate behind the filter */
+		product(m, l->m1, H, H, m->n, b->T[0], 3 * H, u);
+		product(m, l->m1 + 2 * (H / 32) * PANEL_BYTES(H), H, H, m->n, b->T[0] + 2 * H, 3 * H, u);
+	} else
+		product(m, l->m1, 3 * H, H, m->n, b->T[0], 3 * H, u);
 	MY_ROWS(r, m, u) {	/* gated input: first part times third part */
 		float f = m->aunit[r] * l->fm1, ub = to16(b->T[r], z->Bv, H, f), ux = to16(b->T[r] + 2 * H, z->Xv, H, f);
 		mulq15_s16(z->Bv, z->Xv, b->conv[c][r], H);
 		m->cunit[c][r] = ub * ux * 32768.0f;
 	}
 	SYNC(m, u);
+	if (last)
+		return;
 	MY_ROWS(r, m, u) {
 		const int16_t *g[7];
 		float s[7], mx = 0, f;
@@ -567,6 +586,10 @@ static inline int gscale(const uint8_t *p, int c, int g) { return ((const int8_t
 
 static void embed(llm *m, int t, int32_t *X, int16_t *Y)
 {
+	if (t < 0) {				/* not a word: row -1 - t of the picture */
+		COPY((uint8_t *)X, (const uint8_t *)(m->seen + (size_t)(-1 - t) * H), 4 * H);
+		return;
+	}
 	const uint8_t *p = head_panel(m, t), *q = p + 128 + H, *lo = at(m, m->h->lo) + (uint64_t)t * (H / 2);
 	const int c = t % 32;
 	int e;
@@ -724,9 +747,11 @@ int llm_forward(llm *m, const int32_t *tok, const int8_t *parent, int n, int hea
 #endif
 		normed_input(m, f->norm1, f->fnorm1, u);
 		if (f->type == 'c')
-			convolution(m, f, c++, u);
+			convolution(m, f, c++, l == L - 1 && !head, u);
 		else
 			attention(m, f, a++, u);
+		if (l == L - 1 && !head)
+			break;
 		MY_ROWS(r, m, u)
 			add_normed(m, r, f->norm2, f->fnorm2, m->aunit[r] * f->fm2, u);
 #ifdef PRINTS
@@ -798,3 +823,4 @@ void llm_logits(llm *m, int row, float *out)
 }
 
 #include "draft.c"
+#include "eye.c"

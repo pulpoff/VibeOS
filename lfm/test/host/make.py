@@ -3,7 +3,7 @@ import re
 import os; h=os.path.dirname(os.path.abspath(__file__))+'/'; b=h+'../../'; o=h+'gen/'; os.makedirs(o,exist_ok=True)
 s=open(b+'dsp/ops_hvx.h').read()
 s=re.sub(r'static inline void l2f\(.*?\n','extern void fetched(const void *p, unsigned n);\nstatic inline void l2f(const void *p, u32 bytes) { fetched(p, bytes); }\n',s,1)
-i=s.index('static void kern8('); j=s.index('/* acc[m rounded up'); s=s[:i]+'static void kern8(const s8 *a, const u8 *b, s32 *c, u32 k) { (void)a; (void)b; (void)c; (void)k; }\n'+s[j:]
+i=s.index('static void kern8('); j=s.index('/* acc[m rounded up'); s=s[:i]+'static void kern8(const s8 *a, const u8 *b, s32 *c, u32 k) { for (int i = 0; i < 256; i++) c[i] = 0; for (u32 j = 0; j < k / 4; j++, a += 32, b += 128) for (int r = 0; r < 8; r++) for (int o = 0; o < 32; o++) for (int i = 0; i < 4; i++) c[r * 32 + o] += b[o * 4 + i] * a[r * 4 + i]; }\n'+s[j:]
 s=s.replace('int off = (int)a & 127; V *p = (V *)((int)a & ~127); Q r;\n	if','memcpy(a, &v, n); return; int off = 0; V *p = 0; Q r;\n	if')
 open(o+'ops_hvx.h','w').write(s)
 s=open(b+'dsp/llm_hvx.h').read(); s=re.sub(r'asm volatile\("(barrier|pause\(#8\))"[^;]*;',lambda m:'__sync_synchronize();',s); open(o+'llm_hvx.h','w').write(s)
