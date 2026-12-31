@@ -53,6 +53,10 @@ def status_file():
     return os.path.join(runtime_dir(), APP + "-status.txt")
 
 
+def control_socket():
+    return os.path.join(runtime_dir(), APP + "-card.sock")
+
+
 def find_binary(env, names):
     p = os.environ.get(env)
     if p and os.path.isfile(p) and os.access(p, os.X_OK):
@@ -340,7 +344,8 @@ def bridge_start():
     if not script:
         return False, "uim_remote_bridge.py is not installed"
     cmd = [sys.executable, script, "--port", "auto", "--euicc", euicc,
-           "--state", state_dir(), "--log", log_file(), "--status-file", status_file()]
+           "--state", state_dir(), "--log", log_file(), "--status-file", status_file(),
+           "--control-socket", control_socket()]
     try:
         p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
@@ -399,15 +404,23 @@ def lpac_run(args, timeout=180):
     stdio = helper("freeeuicc_stdio.py")
     if not runner or not stdio:
         return {"ok": False, "error": "lpac stdio helpers are not installed"}
-    # lpac needs the card exclusively; pause the bridge while it works.
-    was = bridge_status()["running"]
-    if was:
-        bridge_stop()
+    # If the bridge is running, send lpac's APDUs through the bridge's control
+    # socket so the modem keeps its remote SIM and lpac does not need the card
+    # exclusively.  Otherwise run lpac directly on the software card.
+    st = bridge_status()
     env = dict(os.environ, LPAC_APDU="stdio")
-    rc, out, err = run([sys.executable, runner, lpac, euicc, state_dir(), "--"] + args,
-                       timeout=timeout, env=env)
-    if was:
-        bridge_start()
+    if st["running"] and os.path.exists(control_socket()):
+        env["VIBEOS_ESIM_CARD_SOCK"] = control_socket()
+        rc, out, err = run([sys.executable, runner, lpac, euicc, state_dir(), "--"] + args,
+                           timeout=timeout, env=env)
+    else:
+        was = st["running"]
+        if was:
+            bridge_stop()
+        rc, out, err = run([sys.executable, runner, lpac, euicc, state_dir(), "--"] + args,
+                           timeout=timeout, env=env)
+        if was:
+            bridge_start()
     # lpac's LPA result is a JSON line; the stdio wrapper forwards it to stderr
     # as "lpac: {...}" (lpac's own stdout is the APDU driver channel).
     result = None

@@ -207,6 +207,67 @@ class EuiccShell:
         self.proc.wait(timeout=2)
 
 
+def control_server(sock_path, euicc, card_cond, card_busy, server_stop):
+    """A local Unix socket for lpac: APDUs go to the same card the modem uses.
+
+    While a client is connected the modem's APDUs are paused, so lpac's
+    ES10b sequence is not interleaved with the modem's USIM reads.
+    """
+    try:
+        os.unlink(sock_path)
+    except OSError:
+        pass
+    srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    srv.bind(sock_path)
+    srv.listen(1)
+    srv.settimeout(0.5)
+    try:
+        while not server_stop.is_set():
+            try:
+                conn, _ = srv.accept()
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            with card_cond:
+                card_busy[0] = True
+                card_cond.notify_all()
+            try:
+                f = conn.makefile('rwb', buffering=0)
+                for raw in f:
+                    line = raw.decode().strip()
+                    if not line:
+                        continue
+                    if line == 'QUIT':
+                        break
+                    try:
+                        if line == 'RESET':
+                            ans = euicc.reset().hex()
+                        elif line == 'EID':
+                            ans = euicc.eid
+                        elif line == 'STATUS':
+                            ans = '\n'.join(euicc.status())
+                        else:
+                            ans = euicc.apdu(bytes.fromhex(line))
+                            if ans is None:
+                                ans = 'ERR no response'
+                    except Exception as e:
+                        ans = 'ERR ' + str(e)
+                    f.write((ans + '\n').encode())
+                f.close()
+            finally:
+                conn.close()
+                with card_cond:
+                    card_busy[0] = False
+                    card_cond.notify_all()
+    finally:
+        srv.close()
+        try:
+            os.unlink(sock_path)
+        except OSError:
+            pass
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--port', default='auto', help='QRTR port of UIMRMT, or auto')
@@ -216,6 +277,7 @@ def main():
     ap.add_argument('--state', default='/tmp/euicc_state')
     ap.add_argument('--log', default='/tmp/uim_remote.log')
     ap.add_argument('--status-file', default='/tmp/vibeos-esim-status.txt')
+    ap.add_argument('--control-socket', default='')
     args = ap.parse_args()
 
     log = open(args.log, 'a', buffering=1)
@@ -245,6 +307,10 @@ def main():
         stop = True
 
     status_requested = False
+    card_cond = threading.Condition()
+    card_busy = [False]
+    server_stop = threading.Event()
+    control_thread = None
 
     def on_status(signum, frame):
         nonlocal status_requested
@@ -254,6 +320,12 @@ def main():
     signal.signal(signal.SIGINT, on_stop)
     signal.signal(signal.SIGUSR1, on_status)
 
+    if args.control_socket:
+        control_thread = threading.Thread(target=control_server,
+                                         args=(args.control_socket, euicc, card_cond, card_busy, server_stop),
+                                         daemon=True)
+        control_thread.start()
+
     # Offer the card: connection available on the slot.
     qmi.event(EV_CONN_AVAILABLE, slot)
     say('offered card on slot', slot)
@@ -262,13 +334,15 @@ def main():
     # Socket loop.  Indications are QMI messages with flags=4.
     while not stop:
         if status_requested:
-            status_requested = False
-            try:
-                lines = euicc.status()
-                with open(args.status_file, 'w') as f:
-                    f.write('\n'.join(lines) + '\n')
-            except Exception as e:
-                say('status error', e)
+            with card_cond:
+                if not card_busy[0]:
+                    status_requested = False
+                    try:
+                        lines = euicc.status()
+                        with open(args.status_file, 'w') as f:
+                            f.write('\n'.join(lines) + '\n')
+                    except Exception as e:
+                        say('status error', e)
         try:
             data, addr = qmi.sock.recvfrom(4096)
         except socket.timeout:
@@ -309,19 +383,32 @@ def main():
                 continue
             n = struct.unpack_from('<H', cmd, 0)[0]
             tpdu = cmd[2:2 + n]
-            try:
-                resp = euicc.apdu(tpdu)
-                if resp is None:
-                    raise RuntimeError('eUICC gave no response')
-                while not euicc.err.empty():
-                    euicc.err.get_nowait()
-                resp = bytes.fromhex(resp)
+            resp = None
+            error = None
+            with card_cond:
+                while card_busy[0] and not stop:
+                    card_cond.wait(0.2)
+                if stop:
+                    break
+                try:
+                    resp = euicc.apdu(tpdu)
+                    if resp is None:
+                        raise RuntimeError('eUICC gave no response')
+                    while not euicc.err.empty():
+                        euicc.err.get_nowait()
+                    resp = bytes.fromhex(resp)
+                except Exception as e:
+                    error = e
+            if error is not None:
+                say('APDU error', tpdu.hex(), error)
+                qmi.apdu_response(apdu_slot, apdu_id, b'', 1)
+            else:
                 qmi.apdu_response(apdu_slot, apdu_id, resp, 0)
                 say('APDU', tpdu.hex(), '->', resp.hex())
-            except Exception as e:
-                say('APDU error', tpdu.hex(), e)
-                qmi.apdu_response(apdu_slot, apdu_id, b'', 1)
 
+    server_stop.set()
+    if control_thread is not None:
+        control_thread.join(timeout=1.0)
     # Release the card first: the modem's remote-SIM state must not keep the
     # software eUICC locked if the modem does not answer the disconnect.
     euicc.close()

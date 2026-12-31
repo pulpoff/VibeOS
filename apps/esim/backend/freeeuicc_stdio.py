@@ -14,7 +14,9 @@ or use a pty/pipe pair (see tests/test_download.py).
 """
 import argparse
 import json
+import os
 import queue
+import socket
 import subprocess
 import sys
 import threading
@@ -43,6 +45,39 @@ class EuiccShell:
             return None
 
 
+class BridgeCard:
+    """APDUs through the running bridge's control socket (the modem's card)."""
+    def __init__(self, path, timeout=60.0):
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(timeout)
+        self.sock.connect(path)
+        self.file = self.sock.makefile('rwb', buffering=0)
+        self.atr = self.send('RESET')
+
+    def send(self, cmd, timeout=60.0):
+        self.sock.settimeout(timeout)
+        try:
+            self.file.write((cmd + '\n').encode())
+            line = self.file.readline()
+            return line.decode().strip() if line else None
+        except Exception:
+            return None
+
+    def close(self):
+        try:
+            self.send('QUIT', timeout=2.0)
+        except Exception:
+            pass
+        try:
+            self.file.close()
+        except Exception:
+            pass
+        try:
+            self.sock.close()
+        except Exception:
+            pass
+
+
 def reply(ecode, data=None):
     payload = {'ecode': ecode}
     if data is not None:
@@ -55,7 +90,11 @@ def main():
     ap.add_argument('--euicc', default='/tmp/freeEUICC/target/release/freeeuicc')
     ap.add_argument('--state', default='/tmp/euicc_state')
     args = ap.parse_args()
-    card = EuiccShell(args.euicc, args.state)
+    sock = os.environ.get('VIBEOS_ESIM_CARD_SOCK')
+    if sock:
+        card = BridgeCard(sock)
+    else:
+        card = EuiccShell(args.euicc, args.state)
     for line in sys.stdin:
         line = line.strip()
         if not line:
@@ -98,6 +137,7 @@ def main():
                 reply(0, resp)
         else:
             reply(-1)
+    card.close()
 
 
 if __name__ == '__main__':

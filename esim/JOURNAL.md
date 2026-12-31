@@ -289,3 +289,17 @@ S10e SAP findings:
 - Production eSIM remains blocked on the production EUM private key (as recorded above).  The
   test profile is installed and the modem authenticates with it; the test IMSI is unknown to the
   real operator, so registration is not expected.
+
+## 2026-12-31 — the shared-card control socket (no more pausing the modem)
+
+- freeEUICC gives a card to one process at a time, so lpac could not run while the bridge held
+  the card for the modem.  The bridge now opens a local Unix socket
+  (`$XDG_RUNTIME_DIR/vibeos-esim-card.sock`) and pauses the modem's APDUs while a client is
+  connected.  lpac's stdio driver connects to that socket instead of opening the card itself.
+- This lets the app download, enable, disable and delete profiles while the modem keeps its
+  remote SIM.  Verified on the POCO: `disable` -> `delete` -> `download` (new seqNumber 8) ->
+  `enable` all succeeded through the control socket, the bridge PID stayed the same, and the
+  bridge log continued to show the modem's USIM reads.
+- The modem no longer has to be restarted after profile management; the earlier
+  `failed / sim-missing` wall after bridge stop/start is avoided by never stopping the bridge
+  for profile operations.
