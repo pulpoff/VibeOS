@@ -45,7 +45,7 @@ shell; the device images do.
 | `vibeos-dialer`, `vibeos-messaging`, `vibeos-contacts`, `vibeos-browser`, `vibeos-camera`, `vibeos-gallery`, `vibeos-files`, `vibeos-clock`, `vibeos-calendar`, `vibeos-calculator`, `vibeos-weather`, `vibeos-compass`, `vibeos-dictate`, `vibeos-vibe`, `vibeos-software`, `vibeos-installer`, `vibeos-settings`, `vibeos-terminal`, `vibeos-video`, `vibeos-documents`, `vibeos-notes`, `vibeos-info`, `vibeos-load` | The apps (the Gallery, Documents, Notes, Info and Load come with `vibeos` itself; the others are its recommendations) |
 | `vibeos-obd2` | OBD2, a car's sensors and trouble codes through an ELM327 adapter: installed from Software, not with `vibeos` |
 | `vibeos-getit` | Getit, a torrent client (libtorrent) with downloads in the background: not in the metapackage, installed from Software |
-| `vibeos-npu` | Language and seeing models on the phone's own chip, for Vibe's chat model "On this phone" (arm64; the POCO X3 NFC's DSP so far; `npu/README.md`). The models are downloaded by Vibe |
+| `vibeos-npu` | Language and seeing models on the phone's own chip, for Vibe's chat model "This phone" (arm64; the POCO X3 NFC's DSP so far; `npu/README.md`). The models are downloaded by Vibe |
 | `vibeos-speech-common` | The speech settings Dictate and Vibe share (the vibeos.Dictate schema) |
 | `vibeos-sounds` | LineageOS's ringtones, notification sounds and alarm sounds, with its defaults (Orion, Argon, Hassium): what Settings picks from and the Phone, Messages, the Clock and the shell play (`sounds/README`) |
 | `vibeos-podcasts` | Podcasts, the podcast player; not in the metapackage: installed from Software |

@@ -945,7 +945,7 @@ Description: language and speech models on a phone's own chip, for VibeOS
  .
  It is a systemd user service behind a socket, started by the first question
  and gone, with its memory, after four quiet minutes. Vibe offers it as the
- chat model "On this phone" and downloads the models, which are not in this
+ chat model "This phone" and downloads the models, which are not in this
  package: they have licences of their own. On a phone it does not know, it
  does nothing.
 

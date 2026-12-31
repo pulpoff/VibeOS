@@ -16,7 +16,7 @@ A model's `state`:
 | `waiting` | they are, and wait for another one |
 | `preparing` | they are put into the chip's own form, `step` of `steps` |
 | `ready` | |
-| `failed` | that went wrong (the log says why); asking for the list again tries again |
+| `failed` | that went wrong (the log says why); `GET /v1/models?again` tries again |
 
 Models come through the speech library's downloads (`speech/src/dictate-download.h`) into `~/.local/share/vibeos-dictate/npu/ID/`, each file with its size
 and SHA-256. Whoever has downloaded one asks for the list: that starts the preparation.

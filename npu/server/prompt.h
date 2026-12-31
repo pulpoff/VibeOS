@@ -9,6 +9,7 @@ struct prompt {
 	const char *picture;	/* the newest picture, "data:image/...": still in the request; NULL: none */
 	int thinks;		/* the answer begins with a thought that is not passed on */
 	int looked;		/* the picture shows an app's screen and Vibe asks for the next step; else the user asks about it and gets an answer, no action */
+	int asked;		/* the last message is the user's: a question, not the next step of a task */
 	int tools_end, fixed;	/* text[0..tools_end) is the same for weeks, text[0..fixed) for one day */
 	int len;
 	char text[P_MAX];

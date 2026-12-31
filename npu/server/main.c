@@ -35,9 +35,9 @@
 #endif
 enum { CONNS = 8, IN = 6 << 20, OUT = 2 * sizeof(int16_t) * E_SOUND, SAID = 1 << 16, THOUGHT = 300, SWAP_BACK = 20000, STATES = 6 };
 enum at { FREE, COMING, WAITING, SERVED, GOING };		/* a connection: nobody, its request comes in, waits its turn, is worked on, its answer goes out */
-static struct conn { enum at at; int fd, len, sent, outlen; unsigned turn; char *body; int nbody; char in[IN], out[OUT]; } conns[CONNS];
+static struct conn { enum at at; int fd, len, sent, outlen; unsigned turn, born; char *body; int nbody; char in[IN], out[OUT]; } conns[CONNS];
 static const struct engine *const engines[] = { &engine_sm7150 }, *engine_here;
-static struct conn *busy; static unsigned turns;
+static struct conn *busy; static unsigned turns, births;
 static struct shared *sh; static int ep, go = -1, bell, engine_fd = -1, model_now = -1; static pid_t engine;
 #define DOING() __atomic_load_n(&sh->job, __ATOMIC_ACQUIRE)
 static char dir[256], cache[200]; static int rest = 240;	/* and gone after so many quiet seconds */
@@ -49,7 +49,7 @@ static uint64_t hash(const char *p, size_t n) { uint64_t h = 1469598103934665603
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 static void watch(int fd, uint32_t events, uint64_t what) { epoll_ctl(ep, EPOLL_CTL_ADD, fd, &(struct epoll_event){ events, { .u64 = what } }); }
-enum { BELL = 1000, DOOR, ENGINE, CONVERT };
+enum { BELL = 1000, DOOR, ENGINE, CONVERT, SLOTS = 1 << 16 };	/* a connection: its slot + SLOTS * its number, so that no old event reaches a new one */
 
 /* ---- the engine's process */
 void engine_ring(struct shared *s) { uint64_t x = 1; (void)s; if (write(bell, &x, 8) != 8) _exit(1); }
@@ -171,10 +171,11 @@ static void converted(void)
 	converting = NULL;
 	convert();
 }
-static void models(struct conn *c)
+static void models(struct conn *c, int again)	/* again: what failed is tried once more */
 {
 	static char b[4096]; int n = snprintf(b, sizeof b, "{\"object\":\"list\",\"chip\":\"%s\",\"data\":[", engine_here->name);
-	failed = 0; convert();		/* whoever asks may have downloaded one a moment ago */
+	if (again) failed = 0;
+	convert();		/* whoever asks may have downloaded one a moment ago */
 	for (const struct engine_pack *k = engine_here->packs; k->id; k++) {
 		int steps = 0; while (steps < 6 && k->step[steps].to) steps++;
 		n += snprintf(b + n, sizeof b - n, "%s{\"id\":\"%s\",\"object\":\"model\",\"owned_by\":\"phone\",\"kind\":\"%s\",\"state\":\"%s\"", k == engine_here->packs ? "" : ",", k->id, k->kind,
@@ -189,7 +190,7 @@ static void models(struct conn *c)
 /* ---- a chat: the picture is looked at, the beginning that every request shares is read (or comes from its file), then words are written */
 static struct prompt prompt; static struct { const void *tok; const int32_t *order; } vocabulary[2];
 static struct chat {
-	enum { LOOKING, READING, WRITING, AGAIN, LOADING } doing; const char *body; uint64_t picture; int model, max, n, shown, len, sent, calls; char said[SAID]; double began, first; } chat;
+	enum { LOOKING, READING, WRITING, AGAIN, LOADING } doing; const char *body; uint64_t picture; int have, upto, model, max, n, shown, len, sent, calls; char said[SAID]; double began, first; } chat;
 static const char *state_name(int upto)		/* the kept text after prompt.text[0..upto), named by what was read */
 {
 	static char p[2][256]; static int i; const uint64_t h = hash(prompt.text, upto);
@@ -217,7 +218,7 @@ static int encode(int from, int to, int max)
 }
 static void chat_read(int from, int to)		/* text[from..to) after the kept text[0..from) */
 {
-	chat.doing = READING; sh->model = chat.model;
+	chat.doing = READING; chat.upto = to; sh->model = chat.model;
 	snprintf(sh->from, sizeof sh->from, "%s", from ? state_name(from) : "");
 	snprintf(sh->keep, sizeof sh->keep, "%s", state_name(to));
 	sh->n = encode(from, to, E_CTX - 1024);
@@ -253,26 +254,27 @@ static void chat_write(int doing)
 	sh->nrules = prompt_rules(&prompt, tok, t + n, E_RULES, &sh->lrules);
 	engine_do(JOB_WRITE);
 }
+static int have(int upto) { return chat.have == upto || !access(state_name(upto), R_OK); }	/* read just now, the engine has it even where the disk is full */
 static void chat_go(void)	/* the state after everything that is the same for every question: kept in its file, or read now, in two parts */
 {
-	if (!access(state_name(prompt.fixed), R_OK)) {
+	if (have(prompt.fixed)) {
 		if (chat.max) { chat_write(WRITING); return; }
 		chat.doing = LOADING; sh->model = chat.model; snprintf(sh->from, sizeof sh->from, "%s", state_name(prompt.fixed));
 		engine_do(JOB_LOAD);
 	}
-	else if (prompt.tools_end && access(state_name(prompt.tools_end), R_OK)) chat_read(0, prompt.tools_end);
+	else if (prompt.tools_end && !have(prompt.tools_end)) chat_read(0, prompt.tools_end);
 	else chat_read(prompt.tools_end, prompt.fixed);
 }
 static void chat_begin(struct conn *c)
 {
 	const char *m = js_member(c->body, "max_tokens"); char sum[96], d[160]; const int words = has("lfm3"), sees = engine_here->can >> JOB_LOOK & 1 && has("lfm3-vl");
 	if (!words && !sees) { whole(c, "503 Service Unavailable", "{\"error\":{\"message\":\"The model is not on this phone yet.\",\"code\":\"absent\"}}\n"); return; }
-	chat.began = now(); chat.body = c->body; chat.max = m ? atoi(m) : 400; if (chat.max < 0) chat.max = 0; if (chat.max > 1000) chat.max = 1000;	/* 0: only get ready for the question that comes next */
+	chat.began = now(); chat.body = c->body; chat.have = -1; chat.max = m ? atoi(m) : 400; if (chat.max < 0) chat.max = 0; if (chat.max > 1000) chat.max = 1000;	/* 0: only get ready for the question that comes next */
 	prompt_build(&prompt, c->body, sees, 0);
 	chat.model = prompt.picture || !words ? MODEL_SEES : MODEL_WORDS;
 	if (!vocabulary[chat.model].tok && !engine_here->vocabulary(dir, chat.model, &vocabulary[chat.model].tok, &vocabulary[chat.model].order)) { whole(c, "500 Internal Server Error", "{\"error\":{\"message\":\"The model's file cannot be read.\"}}\n"); return; }
 	put(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n");
-	if (!prompt.picture && prompt_sum(sum)) { snprintf(d, sizeof d, "\"content\":\"%s\"", sum); event(c, d, "null"); event(c, "", "\"stop\""); put(c, "data: [DONE]\n\n"); end(c); return; }
+	if (prompt.asked && !prompt.picture && prompt_sum(sum)) { snprintf(d, sizeof d, "\"content\":\"%s\"", sum); event(c, d, "null"); event(c, "", "\"stop\""); put(c, "data: [DONE]\n\n"); end(c); return; }
 	flush(c);
 	chat.picture = prompt.picture ? hash(prompt.picture, js_over(prompt.picture) - prompt.picture) : 0;
 	if (prompt.picture && engine && seen == chat.picture) chat_go();		/* another question about it */
@@ -320,7 +322,7 @@ static void chat_done(void)		/* the engine has done its part */
 	}
 	switch (chat.doing) {
 	case LOOKING: chat_go(); break;
-	case READING: states_clean(); chat_go(); break;
+	case READING: states_clean(); chat.have = chat.upto; chat_go(); break;
 	case WRITING: chat_words(0); if (busy && !chat.sent && !prompt.thinks && prompt_doubtful(chat.said, sh->lead)) { chat_write(AGAIN); break; }	/* fall through */
 	case AGAIN: if (busy) chat_words(1); break;
 	case LOADING: event(busy, "", "\"stop\""); put(busy, "data: [DONE]\n\n"); end(busy); break;
@@ -331,7 +333,7 @@ static void chat_done(void)		/* the engine has done its part */
 static void begin(struct conn *c)
 {
 	busy = c; c->at = SERVED;
-	if (!strncmp(c->in, "POST ", 5) && strstr(c->in, "/chat/completions ")) chat_begin(c);
+	if (!strncmp(c->in, "POST ", 5) && strstr(c->in, "/v1/chat/completions ")) chat_begin(c);
 	else whole(c, "404 Not Found", "{\"error\":{\"message\":\"There is nothing here.\"}}\n");
 }
 static void next_one(void)	/* the one that waits longest */
@@ -353,11 +355,12 @@ static void readable(struct conn *c)
 	}
 	if (c->at != COMING) return;
 	c->in[c->len] = 0;
-	char *h = strstr(c->in, "\r\n\r\n"), *l = strcasestr(c->in, "\r\ncontent-length:"); const int n = h && l && l < h ? atoi(l + 17) : 0;
+	char *h = memmem(c->in, c->len, "\r\n\r\n", 4), *l = strcasestr(c->in, "\r\ncontent-length:"); const int n = h && l && l < h ? atoi(l + 17) : 0;
 	if (!h) return;
 	if (n < 0 || n > IN - 1 - (h + 4 - c->in)) { whole(c, "413 Content Too Large", ""); return; }
 	if (c->len < h + 4 - c->in + n) return;
-	if (!strncmp(c->in, "GET ", 4) && strstr(c->in, "/models ")) { models(c); return; }		/* needs no engine and never waits */
+	*strchrnul(c->in, '\r') = 0;		/* the request's line alone */
+	if (!strncmp(c->in, "GET ", 4) && strstr(c->in, "/v1/models")) { models(c, strstr(c->in, "?again") != NULL); return; }	/* needs no engine and never waits */
 	c->body = h + 4; c->nbody = n; c->at = WAITING; c->turn = turns++;
 	next_one();
 }
@@ -367,8 +370,8 @@ static void accept_all(int door)
 		int k = 0; while (k < CONNS && conns[k].at) k++;
 		if (k == CONNS) { close(s); continue; }
 		struct conn *c = conns + k;
-		c->at = COMING; c->fd = s; c->len = c->sent = c->outlen = 0;
-		watch(s, EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET, k);
+		c->at = COMING; c->fd = s; c->len = c->sent = c->outlen = 0; c->born = ++births ? births : ++births;
+		watch(s, EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET, k + (uint64_t)SLOTS * c->born);
 	}
 }
 static void engine_ended(void)
@@ -424,8 +427,8 @@ int main(void)
 			} else if (w == DOOR) accept_all(door);
 			else if (w == ENGINE) engine_ended(), next_one();
 			else if (w == CONVERT) converted();
-			else if (conns[w].at) {
-				struct conn *c = conns + w;
+			else if (w >= SLOTS && conns[w % SLOTS].at && conns[w % SLOTS].born == w / SLOTS) {
+				struct conn *c = conns + w % SLOTS;
 				if (e[i].events & (EPOLLRDHUP | EPOLLHUP | EPOLLERR)) { drop(c); continue; }
 				if (e[i].events & EPOLLIN) readable(c);
 				if (c->at && c->outlen) flush(c);

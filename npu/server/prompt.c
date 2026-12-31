@@ -103,7 +103,7 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 {
 	const char *ms = js_member(body, "messages"), *m = js_item(ms), *said = NULL; static char last[4096]; int system = 0;
 	p->tools = js_item(js_member(body, "tools")) ? js_member(body, "tools") : NULL;
-	p->picture = NULL; p->len = p->tools_end = 0; p->looked = from_vibe(ms);
+	p->picture = NULL; p->len = p->tools_end = p->asked = 0; p->looked = from_vibe(ms);
 	if (sees && p->tools && !p->looked) for (const char *u = m; u; u = js_next(u))		/* a question about a picture is answered, not acted on */
 		for (const char *i = js_item(js_member(u, "content")); i; i = js_next(i)) if (js_member(i, "image_url")) p->tools = NULL;
 	all_actions = 0;
@@ -127,6 +127,7 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 	}
 	for (; m; m = js_next(m)) {
 		const char *role = js_member(m, "role"), *c = js_member(m, "content");
+		p->asked = js_is(role, "user");
 		if (js_is(role, "user")) add(p, "<|im_start|>user\n"), add_content(p, c, sees), said = c;
 		else if (js_is(role, "system")) add(p, "<|im_start|>system\n"), add_content(p, c, sees);
 		else if (js_is(role, "tool")) add(p, "<|im_start|>tool\n<tool_response>\n"), add_content(p, c, sees), add(p, "\n</tool_response>");

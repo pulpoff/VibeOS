@@ -57,13 +57,15 @@ int main(void)
 	prompt_build(&p, body, 1, 0);
 	assert(p.picture && p.tools && p.thinks);
 
+	assert(p.asked);
+
 	/* what was said and done before */
 	snprintf(body, sizeof body, "{\"messages\": [{\"role\": \"user\", \"content\": \"Hi\"}, {\"role\": \"assistant\", \"content\": null, \"tool_calls\": [{\"function\": {\"name\": \"f\", \"arguments\": \"{\\\"a\\\": \\\"x\\\\ny\\\", \\\"b\\\": [1,2]}\"}}]},"
 		"{\"role\": \"tool\", \"content\": \"done\"}]}");
 	prompt_build(&p, body, 1, 0);
 	SAME(p.text, "<|startoftext|><|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=f>\n<parameter=a>\nx\ny\n</parameter>\n<parameter=b>\n[1, 2]\n</parameter>\n"
 		"</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\ndone\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>");
-	assert(prompt_doubtful("<tool_call>\n<function=get_time>\n", 3) && !prompt_doubtful("<tool_call>\n<function=get_time>\n", 5) && !prompt_doubtful("<tool_call>\n<function=set_alarm>\n", 0));
+	assert(!p.asked && prompt_doubtful("<tool_call>\n<function=get_time>\n", 3) && !prompt_doubtful("<tool_call>\n<function=get_time>\n", 5) && !prompt_doubtful("<tool_call>\n<function=set_alarm>\n", 0));
 
 	/* a long conversation loses its oldest questions, and begins with one */
 	snprintf(body, sizeof body, "{\"messages\": [{\"role\": \"system\", \"content\": \"S\"}, {\"role\": \"user\", \"content\": \"1\"}, {\"role\": \"assistant\", \"content\": \"2\"}, {\"role\": \"user\", \"content\": \"3\"}, {\"role\": \"assistant\", \"content\": \"4\"}, {\"role\": \"user\", \"content\": \"5\"}]}");

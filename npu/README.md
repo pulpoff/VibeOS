@@ -1,7 +1,7 @@
 # vibeos-npu: models on a phone's own chip
 
 A user service behind a socket (`API.md`) that runs language and seeing models on the chip a phone has for them. Vibe offers it as the chat
-model "On this phone" and downloads the models. Nothing that is said to it leaves the phone.
+model "This phone" and downloads the models. Nothing that is said to it leaves the phone.
 
 | Phone | Chip | What runs |
 |---|---|---|
