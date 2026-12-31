@@ -803,6 +803,20 @@ License: SGI-HP-CRCalc
  PURPOSE OR NON-INFRINGING. (The full notice, as the calculator shows it, is
  in apps/calculator/data/licenses.html.)
 
+Files: npu/speech/say.c
+       npu/speech/say.h
+       npu/speech/sayfile.h
+       npu/convert/say.c
+Copyright: 2026 VibeOS Project
+           2026 Muhammed Nazeem (tiny-voca)
+           2026 Evgeniy Chetvertkov (tiny-voca-ru)
+License: GPL-3+ and Apache-2.0
+Comment:
+ tiny-voca's network and its synthesis (https://github.com/n4ze3m/tiny-voca,
+ https://github.com/yilbegan/tiny-voca-ru, Apache License 2.0), written anew
+ in integers. No model is in this package: the voices are downloaded by the
+ user.
+
 Files: speech/src/dictate-ru.c
        speech/src/dictate-ru.h
        speech/src/dictate-ru-*.c

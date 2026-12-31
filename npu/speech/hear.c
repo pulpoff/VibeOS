@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 // hear.c: log-mel, subsampling by 8, conformer layers, CTC or transducer greedy decoding; see hear.h
 #include "hear.h"
+#include "letters.h"
 #include <string.h>
 #define DO(op, ...) do { u64 t0_ = stt_clock(); __VA_ARGS__; s->t[op] += stt_clock() - t0_; } while (0)
 #define LAYER ((int)(l - s->h->l))
@@ -25,9 +26,10 @@ u32 stt_plan(stt *s, const void *file, void *work)
 	TAKE(a, max(T * 4 * D, s->F2 * C)); TAKE(two, T * 32);  TAKE(au, T * D); TAKE(av8, T * D); TAKE(ak, T * D); TAKE(p, T * T32); TAKE(p2, T * T32);
 	TAKE(kp, T32 * K); TAKE(vp, UP(T, 8) * K); TAKE(rq, T); TAKE(rv, max(T, s->F2)); TAKE(ri, max(T, s->F2)); TAKE(rw, T); TAKE(rw2, T);
 	TAKE(pk, (UP(T, 8) + 8) * max(4 * D, s->F3 * C));
+	TAKE(only, nh);
 	TAKE(cell, h->hid * 2); TAKE(hs, h->hid * 2); TAKE(in, h->hid * 2); TAKE(gate, h->hid * 4);
 	TAKE(je, T * h->jenc.n); TAKE(jp, h->jenc.n); TAKE(js, h->jenc.n); TAKE(jo, nh); TAKE(ids, 4 * T);
-	if (work) { memset(s->zero, 0, 2 * max(D, C)); memset(s->bzero, 0, 128); }
+	if (work) { memset(s->only, 0, 2 * nh); memset(s->zero, 0, 2 * max(D, C)); memset(s->bzero, 0, 128); }
 	return o;
 }
 
@@ -310,12 +312,31 @@ static int transducer(stt *s, int T)
 	return k;
 }
 
+/* pieces that may not come get the least number there is, added twice so that nothing brings them back */
+void stt_only(stt *s, const char *language)
+{
+	const hdr *h = s->h; const u32 *o = AT(u32, h->pieces); const u8 *tx = AT(u8, h->text); int l = 0, N = sizeof LETTERS / sizeof *LETTERS;
+	while (l < N && !(language[0] == LETTERS[l].code[0] && language[1] == LETTERS[l].code[1] && !language[2])) l++;
+	for (u32 i = 0; i < h->vocab; i++) {
+		int ok = 1;
+		for (u32 a = o[i], n; l < N && a < o[i + 1] && ok; a += n) {
+			const u8 c = tx[a]; n = c < 128 ? 1 : c < 224 ? 2 : c < 240 ? 3 : 4;
+			if (c < 128) { ok = !((c | 32) >= 'a' && (c | 32) <= 'z') || LETTERS[l].latin; continue; }
+			if (n != 2) continue;				/* no letter of these languages: a dash, a quotation mark */
+			ok = (c == 0xc2) && tx[a + 1] != 0xbf && tx[a + 1] != 0xa1;	/* signs, but Spanish has two of its own */
+			for (const u8 *p = (const u8 *)LETTERS[l].letters; *p && !ok; p += 2) ok = p[0] == c && p[1] == tx[a + 1];
+		}
+		s->only[i] = ok ? 0 : -32768;
+	}
+}
+
 static int ctcgreedy(stt *s, int T)
 {
 	const hdr *h = s->h; int V = h->vocab, last = V, k = 0;
 	for (int t = 0; t < T; t += 8) {
 		int m = min(8, T - t);
 		fcq(s, &h->head, s->x + t * h->D, h->D, m, s->z, h->head.n); TAP("head", 0, s->z, m, h->head.n, V + 1);
+		for (int i = 0; i < m; i++) for (int j = 0; j < 2; j++) add_s16(s->z + i * h->head.n, s->only, h->head.n, s->z + i * h->head.n);
 		for (int i = 0; i < m; i++) { int y = argmax_s16(s->z + i * h->head.n, V + 1); if (y != V && y != last) s->ids[k++] = y; last = y; }
 	}
 	return k;

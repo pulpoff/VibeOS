@@ -52,6 +52,7 @@ def hear(pcm): a, b = post('transcriptions', pcm); return a, json.loads(b).get('
 def lower(pcm):		# 24 kHz -> 16 kHz
     x = array.array('h', pcm); return array.array('h', [x[i * 3 // 2] if i % 2 == 0 else (x[i * 3 // 2] + x[min(i * 3 // 2 + 1, len(x) - 1)]) // 2 for i in range(len(x) * 2 // 3)]).tobytes()
 p = start(models, T + '/c'); a, sound = speak(); b, text = hear(lower(sound)); check('said and heard', a == b == 200 and 'capital of Australia' in text and 'Sydney' in text, text)
+a, b = post('transcriptions?language=ru', lower(sound)); check('only the letters of Russian', a == 200 and not any('a' <= c <= 'z' for c in json.loads(b)['text'].lower()), b.decode().strip()); check('a language nobody knows', post('transcriptions?language=qqqqqqqqqqqq', lower(sound))[1] == post('transcriptions', lower(sound))[1])
 check('no sound at all, one sample, half a one', [hear(x) for x in (b'', b'\0\0', b'\0')] == [(200, '')] * 3); check('silence is no words', hear(bytes(320000)) == (200, ''))
 long = lower(sound) + bytes(16000); long = (long * 40)[:1920000]; t = time.time(); a, text = hear(long); check('a minute, cut where it is quiet', a == 200 and text.count('Sydney') > 13, '%d times, %.1f s' % (text.count('Sydney'), time.time() - t))
 check('more than a minute: 413', post('transcriptions', long + b'\0\0')[0] == 413)

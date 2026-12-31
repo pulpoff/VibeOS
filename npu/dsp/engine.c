@@ -255,9 +255,10 @@ static int hear(void)
 	}
 	*s->text = 0;
 	for (int at = 0; at < s->n && !s->stop;) {
-		uint32_t n = s->n - at > most ? quiet_place(s->sound + at, most) : s->n - at, o[2];
+		uint32_t n = s->n - at > most ? quiet_place(s->sound + at, most) : s->n - at, o[2]; struct { uint32_t n; char language[4]; } q = { n };
+		if (strlen(s->language) == 2) memcpy(q.language, s->language, 2);
 		memcpy(pcm.p, s->sound + at, 2 * n);
-		struct fastrpc_invoke_args a[] = { ARG(&n, 4), DMA(weights, weights.n), DMA(room, room.n), DMA(pcm, pcm.n), DMA(words, words.n), ARG(o, 8) };
+		struct fastrpc_invoke_args a[] = { ARG(&q, 8), DMA(weights, weights.n), DMA(room, room.n), DMA(pcm, pcm.n), DMA(words, words.n), ARG(o, 8) };
 		const int r = rpc_call(hears, SC(2, 4, 2), a);
 		if (r) { fprintf(stderr, "the DSP refused to hear: %x\n", r); return 0; }
 		if (o[0] && len + (int)o[0] + 2 < E_TEXT) { if (len) s->text[len++] = ' '; memcpy(s->text + len, words.p, o[0]); s->text[len += o[0]] = 0; }

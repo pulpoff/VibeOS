@@ -81,7 +81,8 @@ On the DSP the picture's rows lie still in its own memory and the weights stream
 ## Hearing and speaking
 
 `speech/hear.c` is NVIDIA's `stt_multilingual_fastconformer_hybrid_large_pc_blend_eu` (115 million parameters, 17 layers): Belarusian, Croatian, English, French,
-German, Italian, Polish, Russian, Spanish and Ukrainian with capitals and punctuation; nobody has to say which. Weights in 8 bits, everything between them
+German, Italian, Polish, Russian, Spanish and Ukrainian with capitals and punctuation; nobody has to say which, but when it is
+known, pieces with letters of other languages are left out (`speech/letters.h`): short Russian sentences came with Ukrainian letters now and then. Weights in 8 bits, everything between them
 in 16, every product in two passes of 8 bits. A recording longer than 30 seconds is cut where it is quietest.
 
 `speech/say.c` is tiny-voca, 4.5 million parameters: a network says how long each sound lasts, how high and how loud, and gives two filters for each 10.7 ms; pulses and

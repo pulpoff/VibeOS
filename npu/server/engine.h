@@ -28,7 +28,7 @@ enum engine_job {
 	JOB_WRITE,	/* read tokens[0..n) after the text kept in `from`, then write at most `max` tokens, until `end` */
 	JOB_LOOK,	/* `patches`: down * across rows of 768 bytes (colour, line, column, each value - 128; the four patches of a 2 x 2 block follow
 			 * each other).  Its result, down * across / 4 rows, stands where JOB_WRITE's tokens are negative: token -1 - i is row i */
-	JOB_HEAR,	/* sound[0..n): 16 kHz, one channel, 16 bits -> text (UTF-8); `language` is a code, "" when nobody knows */
+	JOB_HEAR,	/* sound[0..n): 16 kHz, one channel, 16 bits -> text (UTF-8); `language` is a code ("ru"): only what it is written with; "" when nobody knows */
 	JOB_SAY,	/* tokens[0..n): the own symbols of `voice` (a pack), stress[0..n) -> sound at `rate`, a piece at a time; rate 0: too long */
 	JOBS
 };

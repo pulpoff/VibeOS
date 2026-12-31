@@ -36,14 +36,14 @@ typedef union { struct { void *pv; u32 nLen; } buf; u64 h64; } remote_arg;
 extern int HAP_power_request(int, int, int);
 u64 stt_clock(void) { return 0; }
 
-/* 1: {}, weights -> bytes of work memory.  2: {samples}, weights, work, sound -> text, {length, microseconds} */
+/* 1: {}, weights -> bytes of work memory.  2: {samples, the language's two letters}, weights, work, sound -> text, {length, microseconds} */
 __attribute__((visibility("default"))) int hear_skel_invoke(u32 sc, remote_arg *a)
 {
 	static stt S;
 	if ((sc >> 24 & 31) == 1) { *(u32 *)a[2].buf.pv = stt_plan(&S, a[1].buf.pv, 0); return HAP_power_request(100, 100, 100); }
 	if (qurt_hvx_lock(1)) return -2;
 	const u64 t = HAP_perf_get_time_us(); u32 *o = a[5].buf.pv;
-	stt_plan(&S, a[1].buf.pv, a[2].buf.pv);
+	stt_plan(&S, a[1].buf.pv, a[2].buf.pv); stt_only(&S, (const char *)a[0].buf.pv + 4);
 	o[0] = stt_run(&S, a[3].buf.pv, *(u32 *)a[0].buf.pv, 1, a[4].buf.pv, a[4].buf.nLen);
 	o[1] = HAP_perf_get_time_us() - t;
 	qurt_hvx_unlock();

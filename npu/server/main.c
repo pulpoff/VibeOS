@@ -339,6 +339,8 @@ static void hear_begin(struct conn *c)		/* the body: 16-bit samples, the low byt
 	ear->n = c->nbody / 2;
 	if (ear->n > E_SOUND) { whole(c, "413 Content Too Large", "{\"error\":{\"message\":\"One minute at most.\"}}\n"); return; }
 	memcpy(ear->sound, c->body, 2 * ear->n);
+	const char *l = strstr(c->in, "language="); *ear->language = 0;
+	if (l) sscanf(l + 9, "%7[a-z]", ear->language);
 	engine_do(speech, JOB_HEAR);
 }
 static void hear_done(void)
@@ -381,14 +383,14 @@ static void say_sound(int done)
 }
 
 /* ---- requests */
-static int asks(const struct conn *c, const char *path) { return strstr(c->in, path) != NULL; }
+static int asks(const struct conn *c, const char *path) { const char *p = strstr(c->in, path); return p && (path[strlen(path) - 1] == '/' || strchr(" ?", p[strlen(path)])); }
 static struct lane *lane_of(const struct conn *c) { return asks(c, "/v1/audio/") ? speech : chats; }
 static void begin(struct conn *c)
 {
 	lane_of(c)->busy = c; c->at = SERVED;
-	if (!strncmp(c->in, "POST ", 5) && asks(c, "/v1/chat/completions ")) chat_begin(c);
-	else if (!strncmp(c->in, "POST ", 5) && asks(c, "/v1/audio/transcriptions ")) hear_begin(c);
-	else if (!strncmp(c->in, "POST ", 5) && asks(c, "/v1/audio/speech ")) say_begin(c);
+	if (!strncmp(c->in, "POST ", 5) && asks(c, "/v1/chat/completions")) chat_begin(c);
+	else if (!strncmp(c->in, "POST ", 5) && asks(c, "/v1/audio/transcriptions")) hear_begin(c);
+	else if (!strncmp(c->in, "POST ", 5) && asks(c, "/v1/audio/speech")) say_begin(c);
 	else whole(c, "404 Not Found", "{\"error\":{\"message\":\"There is nothing here.\"}}\n");
 }
 static void next_one(void)	/* in each lane the one that waits longest */
