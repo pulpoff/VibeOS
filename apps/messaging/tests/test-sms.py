@@ -31,7 +31,7 @@ failures = []
 
 
 def check(what, ok, detail=''):
-    print('%s %s%s' % ('ok  ' if ok else 'FAIL', what, (': %s' % detail) if detail and not ok else ''), flush=True)
+    print('%s %s%s' % ('ok  ' if ok else 'FAIL', what, (': %s' % (detail,)) if detail and not ok else ''), flush=True)
     if not ok:
         failures.append(what)
 
