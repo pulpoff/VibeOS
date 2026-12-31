@@ -1,5 +1,6 @@
 /* dictate-voice-find: see dictate-voice-find.h. */
 #include "dictate-voice-find.h"
+#include "dictate-npu.h"
 
 #include <string.h>
 
@@ -7,6 +8,9 @@
  * used for them */
 static const char *const TINY_VOCA_LANGUAGES[] = { "ru", NULL };
 #define TINY_VOCA_DIR   "tiny-voca"
+/* a voice on the phone's neural processor, in a directory of its own: npu.json (dictate-npu.h) and, for Russian, the
+ * front end's dictionary and models. Where there is one it is the language's own voice */
+#define NPU_DIR         "tiny-voca-npu"
 
 gboolean
 dictate_voice_has_genders (const char *language)
@@ -14,20 +18,38 @@ dictate_voice_has_genders (const char *language)
   return language && g_strv_contains (TINY_VOCA_LANGUAGES, language);
 }
 
-/* a tiny-voca voice whole in `dir`: the model, its symbols and its front end's dictionary and models */
 static gboolean
-tiny_voca_whole (const char *dir)
+has_files (const char *dir, const char *const *files)
 {
-  static const char *const FILES[] = { "model.onnx", "model.json", "stress.txt.gz", "accent.onnx", "omograph.onnx",
-                                       "omograph_vocab.txt.gz", NULL };
-
-  for (guint i = 0; FILES[i]; i++)
+  for (; *files; files++)
     {
-      g_autofree char *path = g_build_filename (dir, FILES[i], NULL);
+      g_autofree char *path = g_build_filename (dir, *files, NULL);
       if (!g_file_test (path, G_FILE_TEST_IS_REGULAR))
         return FALSE;
     }
   return TRUE;
+}
+
+/* Russian's front end: its dictionary and models */
+static const char *const RUSSIAN_FILES[] = { "stress.txt.gz", "accent.onnx", "omograph.onnx", "omograph_vocab.txt.gz",
+                                             NULL };
+
+/* a tiny-voca voice whole in `dir`: the model, its symbols and its front end's files */
+static gboolean
+tiny_voca_whole (const char *dir)
+{
+  static const char *const FILES[] = { "model.onnx", "model.json", NULL };
+
+  return has_files (dir, FILES) && has_files (dir, RUSSIAN_FILES);
+}
+
+/* a voice on the neural processor whole in `dir`, for `language`; its description's path */
+static char *
+npu_whole (const char *dir, const char *language)
+{
+  if (!dictate_npu_in (dir) || (g_str_equal (language, "ru") && !has_files (dir, RUSSIAN_FILES)))
+    return NULL;
+  return g_build_filename (dir, "npu.json", NULL);
 }
 
 static gint
@@ -146,6 +168,11 @@ dictate_voices_found (const char *language)
             }
           else if (!g_file_test (path, G_FILE_TEST_IS_DIR))
             continue;
+          else if (g_str_equal (entry, NPU_DIR))
+            {
+              if ((model = npu_whole (path, language)))
+                add_found (found, entry, model, i == 0);
+            }
           else if (g_str_equal (entry, TINY_VOCA_DIR))
             {
               if (tiny_voca_whole (path))
@@ -189,6 +216,14 @@ dictate_voice_find (const char *language)
   if (!plain_language (language))
     return NULL;
   dirs = voice_dirs (language);
+  for (guint i = 0; i < dirs->len; i++)
+    {
+      g_autofree char *path = g_build_filename (dirs->pdata[i], NPU_DIR, NULL);
+      char *npu = npu_whole (path, language);
+
+      if (npu)
+        return npu;
+    }
   for (guint i = 0; i < dirs->len; i++)
     {
       g_autoptr (GDir) dir = NULL;

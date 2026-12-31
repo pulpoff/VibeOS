@@ -529,6 +529,58 @@ test_russian (void)
   g_assert_cmpstr (in_use, ==, "tiny-voca");
 }
 
+/* a model and a voice on the neural processor (npu.json, dictate-npu.h): the language's own while they are there, by
+ * the names they give themselves; a voice of Russian's without its front end's files is none */
+static void
+test_npu (void)
+{
+  static const char *const FILES[] = { "stress.txt.gz", "accent.onnx", "omograph.onnx", "omograph_vocab.txt.gz" };
+  static const char MODEL[] = "{ \"url\": \"http://127.0.0.1:8000/v1\", \"title\": \"Parakeet\","
+                              " \"licence\": \"CC BY 4.0\" }";
+  static const char VOICE[] = "{ \"url\": \"http://127.0.0.1:8000/v1\", \"title\": \"tiny-voca\", \"voice\": \"ru\","
+                              " \"voices\": [\"F\", \"M\"] }";
+  g_autofree char *model_file = put (FALSE, "models/parakeet-npu-ru/npu.json", 1);
+  g_autofree char *voice_file = put (FALSE, "voices/ru/tiny-voca-npu/npu.json", 1);
+  g_autofree char *other = put_model (TRUE, "vosk-model-small-ru-0.22");
+  g_autofree char *before = dictate_voice_find ("ru"), *voice = NULL, *in_use = NULL;
+  g_autoptr (DictateModel) model = NULL;
+  g_autoptr (DictateOption) option = NULL;
+  DictateVoice *speaking;
+  g_autoptr (GError) error = NULL;
+
+  reset ();
+  g_assert_true (g_file_set_contents (model_file, MODEL, -1, NULL));
+  g_assert_true (g_file_set_contents (voice_file, VOICE, -1, NULL));
+  model = dictate_model_find ("ru");
+  g_assert_nonnull (model);
+  g_assert_cmpint (model->kind, ==, DICTATE_GIGAAM);
+  g_assert_true (g_str_has_suffix (model->dir, "/parakeet-npu-ru"));
+  option = dictate_catalogue_find ("ru", DICTATE_OPTION_RECOGNISER, "parakeet-npu-ru");
+  g_assert_nonnull (option);
+  g_assert_cmpint (option->state, ==, DICTATE_OPTION_SYSTEM);
+  g_assert_cmpstr (option->name, ==, "Neural processor");
+  g_assert_cmpstr (option->title, ==, "Parakeet");
+  g_assert_cmpstr (option->licence, ==, "CC BY 4.0");
+
+  g_assert_cmpstr (before, !=, voice_file);
+  for (guint i = 0; i < G_N_ELEMENTS (FILES); i++)
+    {
+      g_autofree char *path = g_build_filename ("voices", "ru", "tiny-voca-npu", FILES[i], NULL);
+      g_free (put (FALSE, path, 3));
+    }
+  voice = dictate_voice_find ("ru");
+  g_assert_cmpstr (voice, ==, voice_file);
+  in_use = dictate_catalogue_in_use (settings, "ru", DICTATE_OPTION_VOICE);
+  g_assert_cmpstr (in_use, ==, "tiny-voca-npu");
+  /* it is ready without its service, which starts when there is something to say; and speaks as either */
+  speaking = dictate_voice_load (voice, NULL, 0, &error);
+  g_assert_no_error (error);
+  g_assert_cmpuint (dictate_voice_get_rate (speaking), ==, 24000);
+  g_assert_true (dictate_voice_set_gender (speaking, "female"));
+  g_assert_true (dictate_voice_set_gender (speaking, "male"));
+  dictate_voice_free (speaking);
+}
+
 int
 main (int argc, char **argv)
 {
@@ -543,6 +595,7 @@ main (int argc, char **argv)
   g_test_add_func ("/catalogue/voices", test_voices);
   g_test_add_func ("/catalogue/russian", test_russian);
   g_test_add_func ("/catalogue/names", test_names);
+  g_test_add_func ("/catalogue/npu", test_npu);
   status = g_test_run ();
   g_object_unref (settings);
   return status;

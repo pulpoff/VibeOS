@@ -472,3 +472,9 @@ msgstr "Instalowanie"
 #: src/dictate-package.c
 msgid "Getting ready"
 msgstr "Przygotowywanie"
+
+#. TRANSLATORS: where a speech model or a voice runs, in the list of a language's: on the phone's neural processor
+#. * (NPU), a chip made for such work
+#: src/dictate-catalogue.c
+msgid "Neural processor"
+msgstr "Procesor neuronowy"

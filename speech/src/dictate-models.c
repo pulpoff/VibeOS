@@ -1,5 +1,6 @@
 /* dictate-models: see dictate-models.h. */
 #include "dictate-models.h"
+#include "dictate-npu.h"
 #include "moonshine-api.h"
 
 #include <string.h>
@@ -24,7 +25,10 @@ static const struct { const char *prefix; guint arch; } MOONSHINE[] = {
   { "base-streaming-", MOONSHINE_MODEL_ARCH_BASE_STREAMING },
   { "medium-streaming-", MOONSHINE_MODEL_ARCH_MEDIUM_STREAMING },
 };
-#define GIGAAM_RANK G_N_ELEMENTS (MOONSHINE)
+/* a model on the neural processor comes first: it hears as it is said, and leaves the processor's cores alone */
+#define NPU_RANK 0
+#define MOONSHINE_RANK (NPU_RANK + 1)
+#define GIGAAM_RANK (MOONSHINE_RANK + G_N_ELEMENTS (MOONSHINE))
 #define VOSK_RANK (GIGAAM_RANK + 1)
 
 const DictateLanguage *
@@ -82,12 +86,18 @@ rank (const char *dir, const char *name, DictateModel *model)
   /* the encoder's graph and the head's files are what gigaam.json names (dictate-gigaam.c) */
   static const char *const GIGAAM_FILES[] = { "gigaam.json", NULL };
 
+  if (dictate_npu_in (dir))
+    {
+      model->kind = DICTATE_GIGAAM;     /* (whose recogniser has the service hear) */
+      model->arch = 0;
+      return NPU_RANK;
+    }
   for (guint i = 0; i < G_N_ELEMENTS (MOONSHINE); i++)
     if (g_str_has_prefix (name, MOONSHINE[i].prefix) && has_files (dir, MOONSHINE_FILES))
       {
         model->kind = DICTATE_MOONSHINE;
         model->arch = MOONSHINE[i].arch;
-        return i;
+        return MOONSHINE_RANK + i;
       }
   if (g_str_has_prefix (name, "gigaam-") && has_files (dir, GIGAAM_FILES))
     {

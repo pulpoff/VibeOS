@@ -4,6 +4,7 @@
  * so that a list is never older than the phone's files (a download in another app, a package installed meanwhile). */
 #include "dictate-catalogue.h"
 #include "dictate-models.h"
+#include "dictate-npu.h"
 #include "dictate-voice.h"
 #include "dictate-voice-find.h"
 
@@ -149,6 +150,30 @@ option_new (const char *language, DictateOptionKind kind, const char *id, Dictat
   return option;
 }
 
+/* a model or voice on the neural processor says itself what it is: npu.json in `dir` */
+static void
+name_npu (DictateOption *option, const char *dir)
+{
+  g_autoptr (DictateNpu) npu = dictate_npu_in (dir) ? dictate_npu_read (dir, NULL) : NULL;
+
+  if (!npu)
+    return;
+  g_free (option->name);
+  /* TRANSLATORS: where a speech model or a voice runs, in the list of a language's: on the phone's neural processor
+   * (NPU), a chip made for such work */
+  option->name = g_strdup (_("Neural processor"));
+  if (npu->title)
+    {
+      g_free (option->title);
+      option->title = g_strdup (npu->title);
+    }
+  if (npu->licence)
+    {
+      g_free (option->licence);
+      option->licence = g_strdup (npu->licence);
+    }
+}
+
 /* a pack's own option on the phone, downloaded: what removing it frees is its files (and those of the voice it
  * replaces), which dictate-download.c counts as it removes them */
 static gboolean
@@ -182,6 +207,7 @@ list_recognisers (GPtrArray *options, const char *language)
                            downloaded (model->dir) ? DICTATE_OPTION_DOWNLOADED : DICTATE_OPTION_SYSTEM, pack,
                            pack ? NULL : package_of (language, id));
       option->path = g_strdup (model->dir);
+      name_npu (option, model->dir);
       option->size = own_download (option) ? dictate_download_pack_size_downloaded (pack)
                                            : dictate_download_tree_size (model->dir);
       g_ptr_array_add (options, option);
@@ -269,6 +295,10 @@ list_voices (GPtrArray *options, const char *language)
                            f->user ? DICTATE_OPTION_DOWNLOADED : DICTATE_OPTION_SYSTEM,
                            pack_of (language, DICTATE_PACK_VOICE, f->id), NULL);
       option->path = g_strdup (f->model);
+      {
+        g_autofree char *dir = g_path_get_dirname (f->model);
+        name_npu (option, dir);
+      }
       option->size = own_download (option) ? dictate_download_pack_size_downloaded (option->pack)
                                            : voice_size (f->model, f->id);
       g_ptr_array_add (options, option);
