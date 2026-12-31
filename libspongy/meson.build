@@ -24,6 +24,7 @@ if gtk4.found()
   # laid out both ways; skipped (77) without a display
   test('scroll-view', executable('test-scroll-view', 'tests/scroll-view.c',
     link_with: spongy_gtk_lib, dependencies: [gtk4, libm, spongy_dep]))
+  test('strips', executable('test-strips', 'tests/strips.c', dependencies: [gtk4, libm, spongy_dep]))
   if find_program('g-ir-scanner', required: false).found()
     import('gnome').generate_gir(spongy_gtk_lib,
       sources: ['spongy-gtk.h', 'spongy-gtk.c'],
