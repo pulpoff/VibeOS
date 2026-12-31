@@ -4,7 +4,10 @@
  * (apps/camera/src). Two readers take a frame each, over and over: one reads the picture as it is, which suits the
  * number, the other an evened out one, which suits the date (wallet-scan-image.h). A number has its check digit
  * against misreads; a date has nothing, so it is taken from the evened out picture alone, which gave no wrong one on
- * the test cards while the plain one did. Both count once they were read twice. */
+ * the test cards while the plain one did. Both count once they were read twice.
+ *
+ * The pictures are made on the main loop, SLICE_US at a time between two frames of the window, in buffers that each
+ * reader keeps; tesseract is a process, and its text comes back as an event. */
 #include "wallet-scan.h"
 
 #include <string.h>
@@ -23,6 +26,7 @@
 #define READS_TO_TRUST 2
 #define EXPIRY_WAIT_S  5             /* the number read, how long to go on for the date */
 #define HELP_AFTER_S   10
+#define SLICE_US       2000          /* of a picture at a time: a refresh of 8 ms keeps its time */
 
 enum { PLAIN, EVEN, N_READERS };
 
@@ -35,7 +39,6 @@ typedef struct {
   CamCamera         *camera;            /* the one that streams for the page, NULL while none does */
   GHashTable        *reads;             /* a number or a date → how often it was read */
   char              *number, *expiry;
-  gboolean           reading[N_READERS];
   guint              asked;             /* frames asked for */
   guint              help_timer, finish_timer;
 } Scan;
@@ -52,14 +55,19 @@ static struct {
   gboolean     starting;
 } camera;
 
+/* the two readers of the process, with their buffers: a text may still come when its page has gone, and the page after
+ * it waits for the reader */
 typedef struct {
-  guint           serial;
-  int             reader, orientation;
-  const char     *layout;               /* tesseract's page segmentation mode */
-  GstSample      *frame;
-  graphene_rect_t card;
-  gint64          asked, came;          /* when the frame was asked for, and when it came */
-} Read;
+  gboolean         busy;                /* from the asking for a frame to its text */
+  guint            serial;              /* the page it reads for */
+  int              orientation;
+  const char      *layout;              /* tesseract's page segmentation mode */
+  graphene_rect_t  card;
+  WalletScanImage *image;
+  gint64           asked, came;         /* when the frame was asked for, and when it came */
+} Reader;
+
+static Reader readers[N_READERS];
 
 static void sync_camera (void);
 static void read_next (int reader);
@@ -83,44 +91,6 @@ leave (GtkWidget *page)
 }
 
 /* ---- the reading ---- */
-
-static void
-read_free (gpointer data)
-{
-  Read *read = data;
-
-  g_clear_pointer (&read->frame, gst_sample_unref);
-  g_free (read);
-}
-
-/* a thread of its own: tesseract on the card's part of the frame */
-static void
-read_card (GTask *task, gpointer source, gpointer data, GCancellable *cancellable)
-{
-  Read *read = data;
-  g_autoptr (GBytes) image = wallet_scan_card_image (read->frame, &read->card, read->orientation,
-                                                    read->reader == EVEN);
-  g_autoptr (GBytes) text = NULL;
-  g_autoptr (GError) error = NULL;
-  g_autoptr (GSubprocessLauncher) launcher = NULL;
-  g_autoptr (GSubprocess) process = NULL;
-
-  if (!image) {
-    g_task_return_new_error (task, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "a frame that cannot be read");
-    return;
-  }
-  launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE
-                                        | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
-  /* one thread each: its own several only wait for each other on a picture this small */
-  g_subprocess_launcher_setenv (launcher, "OMP_THREAD_LIMIT", "1", TRUE);
-  process = g_subprocess_launcher_spawn (launcher, &error, "tesseract", "stdin", "stdout", "--psm", read->layout,
-                                         "-l", "eng", NULL);
-  if (!process || !g_subprocess_communicate (process, image, NULL, &text, NULL, &error)) {
-    g_task_return_error (task, g_steal_pointer (&error));
-    return;
-  }
-  g_task_return_pointer (task, g_strndup (g_bytes_get_data (text, NULL), g_bytes_get_size (text)), g_free);
-}
 
 static gboolean
 on_finish (gpointer data)
@@ -147,28 +117,51 @@ count (const char *value)
   return n >= READS_TO_TRUST;
 }
 
+/* the reader is free: for the page after the one it read for, if there is one by now */
 static void
-on_read (GObject *source, GAsyncResult *result, gpointer data)
+rest (Reader *reader)
 {
-  Read *read = g_task_get_task_data (G_TASK (result));
-  g_autoptr (GError) error = NULL;
-  g_autofree char *text = g_task_propagate_pointer (G_TASK (result), &error);
-  g_autoptr (GDateTime) now = g_date_time_new_now_local ();
-  g_autofree char *pan = text ? wallet_scan_find_pan (text) : NULL;
-  g_autofree char *exp = text && read->reader == EVEN ? wallet_scan_find_expiry (text, g_date_time_get_year (now)) : NULL;
+  reader->busy = FALSE;
+  if (scan && scan->done && scan->camera && reader->serial != scan_serial)
+    read_next (reader - readers);
+}
 
-  if (!scan || read->serial != scan_serial || !scan->done)
-    return;
-  /* what was found, never what it says */
-  g_debug ("scan: reader %d: frame after %d ms, read in %d ms:%s%s", read->reader,
-           (int) ((read->came - read->asked) / 1000), (int) ((g_get_monotonic_time () - read->came) / 1000),
-           pan ? " number" : "", exp ? " expiry" : "");
-  scan->reading[read->reader] = FALSE;
-  if (!text) {
-    g_warning ("scan: %s", error->message);
+static void
+cannot_read (Reader *reader, const char *why)
+{
+  g_warning ("scan: %s", why);
+  if (scan && reader->serial == scan_serial)
     say ("The card cannot be read on this phone. Enter its details by hand.", FALSE);
+  rest (reader);
+}
+
+static void
+on_text (GObject *process, GAsyncResult *result, gpointer data)
+{
+  Reader *reader = data;
+  gboolean even = reader == &readers[EVEN];
+  g_autoptr (GBytes) bytes = NULL;
+  g_autoptr (GError) error = NULL;
+
+  if (!g_subprocess_communicate_finish (G_SUBPROCESS (process), result, &bytes, NULL, &error)) {
+    cannot_read (reader, error->message);
     return;
   }
+  if (!scan || reader->serial != scan_serial || !scan->done) {
+    rest (reader);
+    return;
+  }
+
+  g_autofree char *text = g_strndup (g_bytes_get_data (bytes, NULL), g_bytes_get_size (bytes));
+  g_autoptr (GDateTime) now = g_date_time_new_now_local ();
+  g_autofree char *pan = wallet_scan_find_pan (text);
+  g_autofree char *exp = even ? wallet_scan_find_expiry (text, g_date_time_get_year (now)) : NULL;
+
+  /* what was found, never what it says */
+  g_debug ("scan: reader %d: frame after %d ms, read in %d ms:%s%s", even ? EVEN : PLAIN,
+           (int) ((reader->came - reader->asked) / 1000), (int) ((g_get_monotonic_time () - reader->came) / 1000),
+           pan ? " number" : "", exp ? " expiry" : "");
+  reader->busy = FALSE;
   if (!scan->number && count (pan)) {
     scan->number = g_strdup (pan);
     g_clear_handle_id (&scan->help_timer, g_source_remove);
@@ -184,7 +177,46 @@ on_read (GObject *source, GAsyncResult *result, gpointer data)
     on_finish (NULL);
     return;
   }
-  read_next (read->reader);
+  if (scan->camera)
+    read_next (reader - readers);
+}
+
+static void
+read_text (Reader *reader)
+{
+  g_autoptr (GBytes) image = wallet_scan_image_get (reader->image);
+  g_autoptr (GError) error = NULL;
+  g_autoptr (GSubprocessLauncher) launcher = NULL;
+  g_autoptr (GSubprocess) process = NULL;
+
+  launcher = g_subprocess_launcher_new (G_SUBPROCESS_FLAGS_STDIN_PIPE | G_SUBPROCESS_FLAGS_STDOUT_PIPE
+                                        | G_SUBPROCESS_FLAGS_STDERR_SILENCE);
+  /* one thread each: its own several only wait for each other on a picture this small */
+  g_subprocess_launcher_setenv (launcher, "OMP_THREAD_LIMIT", "1", TRUE);
+  process = g_subprocess_launcher_spawn (launcher, &error, "tesseract", "stdin", "stdout", "--psm", reader->layout,
+                                         "-l", "eng", NULL);
+  if (process)
+    g_subprocess_communicate_async (process, image, NULL, on_text, reader);
+  else
+    cannot_read (reader, error->message);
+}
+
+/* a slice of the picture, after what the window has to do */
+static gboolean
+on_slice (gpointer data)
+{
+  Reader *reader = data;
+  gint64 end = g_get_monotonic_time () + SLICE_US;
+
+  if (!scan || reader->serial != scan_serial) {
+    rest (reader);
+    return G_SOURCE_REMOVE;
+  }
+  while (wallet_scan_image_step (reader->image))
+    if (g_get_monotonic_time () >= end)
+      return G_SOURCE_CONTINUE;
+  read_text (reader);
+  return G_SOURCE_REMOVE;
 }
 
 /* where the guide is on the whole picture, 0 to 1, with a little around it: a card is not held exactly */
@@ -212,43 +244,39 @@ find_card (graphene_rect_t *card)
 }
 
 static void
-on_frame (GstSample *frame, gpointer data)
+on_frame (GstSample *sample, gpointer data)
 {
-  Read *read = data;
+  g_autoptr (GstSample) frame = sample;
+  Reader *reader = data;
 
-  read->frame = frame;
-  if (!scan || read->serial != scan_serial) {
-    read_free (read);
+  /* no frame: the stream stopped, and the next "streaming" starts the reader again */
+  if (!scan || reader->serial != scan_serial || !frame || !scan->camera || !find_card (&reader->card)) {
+    rest (reader);
     return;
   }
-  if (!frame || !scan->camera || !find_card (&read->card)) {
-    scan->reading[read->reader] = FALSE;        /* the stream stopped: the next "streaming" starts it again */
-    read_free (read);
-    return;
-  }
-  read->orientation = scan->camera->orientation;
-  read->came = g_get_monotonic_time ();
-
-  g_autoptr (GTask) task = g_task_new (NULL, NULL, on_read, NULL);
-  g_task_set_task_data (task, read, read_free);
-  g_task_run_in_thread (task, read_card);
+  reader->orientation = scan->camera->orientation;
+  reader->came = g_get_monotonic_time ();
+  if (!reader->image)
+    reader->image = wallet_scan_image_new ();
+  if (wallet_scan_image_start (reader->image, frame, &reader->card, reader->orientation, reader == &readers[EVEN]))
+    g_idle_add (on_slice, reader);
+  else
+    cannot_read (reader, "a frame that cannot be read");
 }
 
 static void
-read_next (int reader)
+read_next (int which)
 {
-  Read *read;
+  Reader *reader = &readers[which];
 
-  if (scan->reading[reader])
+  if (reader->busy)
     return;
-  scan->reading[reader] = TRUE;
-  read = g_new0 (Read, 1);
-  read->serial = scan_serial;
-  read->reader = reader;
+  reader->busy = TRUE;
+  reader->serial = scan_serial;
   /* one block of lines, or whatever text there is, wherever it stands: each finds dates that the other misses */
-  read->layout = reader == EVEN && scan->asked++ % 2 == 0 ? "11" : "6";
-  read->asked = g_get_monotonic_time ();
-  cam_pipeline_grab (camera.pipeline, on_frame, read);
+  reader->layout = which == EVEN && scan->asked++ % 2 == 0 ? "11" : "6";
+  reader->asked = g_get_monotonic_time ();
+  cam_pipeline_grab (camera.pipeline, on_frame, reader);
 }
 
 /* ---- the camera ---- */
