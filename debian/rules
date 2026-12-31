@@ -85,3 +85,12 @@ SHARED_LIBS := libspongy-1-0 libspongy-gtk-1-0 libtonal-1-0 libvibeos-1-0 libvib
 override_dh_makeshlibs:
 	set -e; for p in $(SHARED_LIBS); do dh_makeshlibs -p$$p -V "$$p (= $(DEB_VERSION))"; done
 	dh_makeshlibs $(foreach p,$(SHARED_LIBS),-N$(p))
+
+# vibeos-npu's programs for the phone's DSP are no ARM code: none of the tools for that can read them
+NOT_ARM := -Xlib/vibeos-npu/dsp
+override_dh_dwz:
+	dh_dwz $(NOT_ARM)
+override_dh_strip:
+	dh_strip $(NOT_ARM)
+override_dh_shlibdeps:
+	dh_shlibdeps $(NOT_ARM)
