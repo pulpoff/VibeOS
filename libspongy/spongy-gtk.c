@@ -7,7 +7,9 @@
  * then a row under it can still take the tap, and claiming it cancels the row's press.
  *
  * GTK's renderers have no custom shaders (GskGLShader only ran on the old GL renderer), so the stretch is drawn by
- * placing the child's render nodes again (see stretch_node). */
+ * placing the child's render nodes again (see stretch_node).
+ *
+ * A page that only moves is not drawn again for each frame: see "the strips". */
 #include "spongy-gtk.h"
 #include "spongy.h"
 
@@ -17,6 +19,28 @@
  * does not flash the row it began on; a tap quicker than that flashes it for PRESSED_STATE_DURATION */
 #define TAP_TIMEOUT_MS            100
 #define PRESSED_STATE_DURATION_MS 64
+
+/* the strips a scrolling page is drawn into (see "the strips") */
+#define STRIPS_PER_VIEW 4
+#define N_STRIPS        (2 * STRIPS_PER_VIEW)
+#define STRIPS_KEPT_MS  1000
+
+typedef struct {
+  int         index;           /* it shows the page from index x length on */
+  GdkTexture *texture;         /* NULL: free */
+} Strip;
+
+typedef struct {
+  GskRenderNode *page;         /* what they show: the child's drawing, the same object as long as nothing in it changes */
+  int            same;         /* for how many frames it has been */
+  int            width_px, length_px;
+  double         scale;
+  double         offset;       /* the frame's before, for the way it goes */
+  int            wanted;       /* the next one to draw, -1 for none */
+  Strip          strips[N_STRIPS];
+  gint64         used;
+  guint          draw_idle, drop_timer;
+} Strips;
 
 struct _SpongyScrollView {
   GtkWidget      parent_instance;
@@ -38,6 +62,7 @@ struct _SpongyScrollView {
   bool           overshot_top, overshot_bottom; /* edge-overshot sent for this touch */
   bool           dragged;      /* this touch scrolled the list: it snaps when let go */
   GdkSurface    *surface;      /* realized on: its scale is followed */
+  Strips         strips;
   GtkOrientation orientation;
   GtkEventController *scroll;  /* wheels and touchpads, along the axis */
   double         snap_interval;
@@ -694,6 +719,143 @@ stretch_node (const Stretch *s, GskRenderNode *node, const Affine *t)
   }
 }
 
+/* ---- the strips ----
+ *
+ * A page is laid out at its full height and moved by whole device pixels, so while it scrolls every frame shows the
+ * same drawing somewhere else; drawing all of it again for each took the GPU 2.8 ms of a refresh of 8.3 (POCO X3,
+ * 1080x2400). It is drawn once instead, into textures of a quarter of the view each, and a frame only places those.
+ *
+ * GTK keeps a widget's drawing (its render node) until something in it changes, so the strips are good for as long as
+ * the child's is the same object. One that changes from frame to frame (a spinner, a ripple) never has strips and is
+ * drawn as ever, as is one whose strips are not there yet: one is drawn after each frame, those in view first, then
+ * the next one on the way. */
+
+static void
+strips_clear (SpongyScrollView *self)
+{
+  Strips *st = &self->strips;
+
+  g_clear_handle_id (&st->draw_idle, g_source_remove);
+  g_clear_handle_id (&st->drop_timer, g_source_remove);
+  for (int i = 0; i < N_STRIPS; i++)
+    g_clear_object (&st->strips[i].texture);
+  g_clear_pointer (&st->page, gsk_render_node_unref);
+  st->same = 0;
+}
+
+static gboolean
+strips_drop (gpointer data)
+{
+  SpongyScrollView *self = data;
+
+  if (g_get_monotonic_time () - self->strips.used < STRIPS_KEPT_MS * 1000)
+    return G_SOURCE_CONTINUE;
+  self->strips.drop_timer = 0;
+  strips_clear (self);
+  return G_SOURCE_REMOVE;
+}
+
+static GdkTexture *
+strip_at (Strips *st, int index)
+{
+  for (int i = 0; i < N_STRIPS; i++)
+    if (st->strips[i].texture && st->strips[i].index == index)
+      return st->strips[i].texture;
+  return NULL;
+}
+
+static gboolean
+strip_draw (gpointer data)
+{
+  SpongyScrollView *self = data;
+  Strips *st = &self->strips;
+  GtkNative *native = gtk_widget_get_native (GTK_WIDGET (self));
+  GskRenderer *renderer = native ? gtk_native_get_renderer (native) : NULL;
+  Strip *slot = &st->strips[0];
+
+  st->draw_idle = 0;
+  if (!renderer || !st->page || st->wanted < 0 || strip_at (st, st->wanted))
+    return G_SOURCE_REMOVE;
+  /* a free place, or the one of the strip that is farthest away */
+  for (int i = 0; i < N_STRIPS; i++) {
+    if (!st->strips[i].texture) {
+      slot = &st->strips[i];
+      break;
+    }
+    if (abs (st->strips[i].index - st->wanted) > abs (slot->index - st->wanted))
+      slot = &st->strips[i];
+  }
+  g_clear_object (&slot->texture);
+
+  GskTransform *scale = gsk_transform_scale (NULL, st->scale, st->scale);
+  GskRenderNode *page = gsk_transform_node_new (st->page, scale);
+  slot->index = st->wanted;
+  slot->texture = gsk_renderer_render_texture (renderer, page,
+                                               &GRAPHENE_RECT_INIT (0, (float) st->wanted * st->length_px,
+                                                                    st->width_px, st->length_px));
+  gsk_render_node_unref (page);
+  gsk_transform_unref (scale);
+  if (!st->drop_timer)
+    st->drop_timer = g_timeout_add (STRIPS_KEPT_MS, strips_drop, self);
+  return G_SOURCE_REMOVE;
+}
+
+/* the child's drawing, `node`, from its strips if they can show this frame of W x H */
+static bool
+strips_show (SpongyScrollView *self, GtkSnapshot *snapshot, GskRenderNode *node, float W, float H)
+{
+  Strips *st = &self->strips;
+  GskRenderNode *page = node;
+  double scale = device_scale (self);
+  int width_px = (int) ceil (W * scale), length_px = (int) ceil (H * scale / STRIPS_PER_VIEW);
+  float dx = 0, dy = 0;
+
+  if (self->adj || horizontal (self))
+    return false;
+  if (gsk_render_node_get_node_type (node) == GSK_TRANSFORM_NODE) {
+    GskTransform *t = gsk_transform_node_get_transform (node);
+    if (gsk_transform_get_category (t) < GSK_TRANSFORM_CATEGORY_2D_TRANSLATE)
+      return false;
+    gsk_transform_to_translate (t, &dx, &dy);
+    page = gsk_transform_node_get_child (node);
+  }
+  if (page != st->page || st->width_px != width_px || st->length_px != length_px || st->scale != scale) {
+    strips_clear (self);
+    st->page = gsk_render_node_ref (page);
+    st->width_px = width_px;
+    st->length_px = length_px;
+    st->scale = scale;
+    st->offset = -dy;
+    return false;
+  }
+  if (dx != 0 || !self->tick || ++st->same < 2)
+    return false;
+
+  float length = length_px / scale;
+  int first = (int) floorf (-dy / length), last = (int) floorf ((-dy + H - .01f) / length);
+  int next = -dy >= st->offset ? last + 1 : first - 1;
+  bool all = true;
+
+  st->offset = -dy;
+  st->used = g_get_monotonic_time ();
+  st->wanted = -1;
+  for (int k = first; k <= last; k++)
+    if (!strip_at (st, k)) {
+      if (all)
+        st->wanted = k;
+      all = false;
+    }
+  if (all && next >= 0 && next * length < self->list.max_offset + H && !strip_at (st, next))
+    st->wanted = next;
+  if (st->wanted >= 0 && !st->draw_idle)
+    st->draw_idle = g_idle_add (strip_draw, self);
+  if (!all)
+    return false;
+  for (int k = first; k <= last; k++)
+    gtk_snapshot_append_texture (snapshot, strip_at (st, k), &GRAPHENE_RECT_INIT (0, dy + k * length, width_px / scale, length));
+  return true;
+}
+
 static void
 snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
 {
@@ -703,15 +865,14 @@ snapshot (GtkWidget *widget, GtkSnapshot *snapshot)
     return;
 
   gtk_snapshot_push_clip (snapshot, &GRAPHENE_RECT_INIT (0, 0, W, H));
-  if (self->stretch == 0 || size <= 0) {
-    gtk_widget_snapshot_child (widget, self->child, snapshot);
-    gtk_snapshot_pop (snapshot);
-    return;
-  }
   GtkSnapshot *sub = gtk_snapshot_new ();
   gtk_widget_snapshot_child (widget, self->child, sub);
   GskRenderNode *node = gtk_snapshot_free_to_node (sub);
-  if (node) {
+  if (node && (self->stretch == 0 || size <= 0)) {
+    if (!strips_show (self, snapshot, node, W, H))
+      gtk_snapshot_append_node (snapshot, node);
+    gsk_render_node_unref (node);
+  } else if (node) {
     Stretch s = { self->stretch, size, device_scale (self), horizontal (self) };
     Affine identity = { 1, 1, 0, 0 };
     GskRenderNode *out = stretch_node (&s, node, &identity);
@@ -767,6 +928,7 @@ unmap (GtkWidget *widget)
     self->tick = 0;
   }
   press_forget (self);
+  strips_clear (self);
   /* nothing is left half stretched or flinging for the next time it shows, nor between two snap points */
   spongy_list_cancel (&self->list, now_ms ());
   spongy_list_scroll_to (&self->list, self->list.offset);
@@ -947,6 +1109,7 @@ static void
 dispose (GObject *object)
 {
   SpongyScrollView *self = SPONGY_SCROLL_VIEW (object);
+  strips_clear (self);
   press_forget (self);
   spongy_scroll_view_set_child (self, NULL);
   if (self->own_adj)
