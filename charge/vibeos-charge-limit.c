@@ -18,7 +18,7 @@
  *
  * A phone that sleeps goes on charging, and no program runs. So while the cable is in and the battery charges, a
  * CLOCK_BOOTTIME_ALARM timer wakes the phone for the next look: after 15 s for each per cent that is left, which is
- * faster than any phone charges (2.4 C), and at most 5 minutes. With no cable nothing ever wakes the phone for this: the plug does, by the
+ * faster than any phone charges (2.4 C), and at most a minute. With no cable nothing ever wakes the phone for this: the plug does, by the
  * charger's uevent.
  *
  * The environment (a drop-in of vibeos-charge-limit.service, from the device package or the owner):
@@ -49,7 +49,7 @@
 #define DEFAULT_GAP 5
 #define SECONDS_PER_PERCENT 15   /* 2.4 C: no phone charges faster */
 #define LOOK_MIN_S 15
-#define LOOK_MAX_S 300
+#define LOOK_MAX_S 60            /* a gauge that goes by the voltage jumps 25 % as charging starts, and may say so a minute late */
 #define LOOK_HELD_S 600          /* stopped, the cable in: is it still stopped, may it start again? */
 #define LOOK_IDLE_S 300          /* no cable: only while the phone is awake anyway */
 #define AGAIN_S 60               /* stopped is written again this often: a driver sets its registers up on a plug-in */
