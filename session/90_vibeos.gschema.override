@@ -21,3 +21,11 @@ enable-fingerprint-authentication=false
 # vibeos-timezone follows the switch (vibeos-daemons, timezone/); Settings shows it on a device with a modem
 [org.gnome.desktop.datetime]
 automatic-timezone=true
+
+# the power key: in the session it is the extension's (power.js), and GNOME's own service has nothing to do with it.
+# GDM's login screen has no such extension, and shows after a crash of the desktop. GNOME's default there is to
+# suspend; logind says it can't (the phone's own sleepd does that), and what GNOME does instead is ask whether to
+# power off, and power off after a minute without an answer: one press of the key turned a phone off. GDM's login
+# screen reads this too.
+[org.gnome.settings-daemon.plugins.power]
+power-button-action='nothing'
