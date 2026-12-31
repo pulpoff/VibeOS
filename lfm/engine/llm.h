@@ -40,6 +40,7 @@ void llm_rewind(llm *m);			/* forget the text */
  * head: 0 none, 1 the best token of the last row, 2 of every row -> llm_best(), 0 when the text is full */
 int llm_forward(llm *m, const int32_t *tok, const int8_t *parent, int n, int head, int unit);	/* unit: 0; with two vector units both call it, 0 and 1 */
 void llm_units(llm *m, int n);
+void llm_taps(llm *m, int32_t *tap, const float c[5]);	/* room for [ROWS][5][H]: what the drafter reads */
 void llm_signs(llm *m, const void *signs);	/* the one-bit first look (signs.c), for single rows */
 int llm_best(const llm *m, int row);
 extern float llm_lead;

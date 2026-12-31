@@ -15,15 +15,15 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/timerfd.h>
-enum { CTX = 12288, KEEP = 96 << 20, WORK = 192 << 20, IN = 1 << 20, OUT = 1 << 18, CONNS = 8, STOP = 16000 };
+enum { CTX = 8192, KEEP = 64 << 20, WORK = (128 << 20) - 4096, IN = 1 << 20, OUT = 1 << 18, CONNS = 8, STOP = 16000 };
 int llm_cut(const struct file_head *h, uint32_t from[PIECES + 1])
 {
 	int n = 0;
 	for (int l = 0; l < L; l += 4) from[n++] = l ? h->layer[l].norm1 : 0;
-	from[n++] = h->fnorm; from[n++] = h->lo; from[n] = h->tok; return n;
+	from[n++] = h->fnorm; from[n++] = h->head + (uint64_t)(h->panels / 2 & ~7u) * (128 * (1 + 2048 / 128 + 2048 / 8)); from[n++] = h->lo; from[n] = h->tok; return n;
 }
 static struct conn { int fd, len, sent, end, want; char in[IN], out[OUT]; int outlen; } conns[CONNS];
-static uint32_t mod; static struct dma piece[PIECES], work, answer, signs; static int np, pieces_end, ep, timer; static const void *tk; static const int32_t *order;
+static uint32_t mod; static struct dma piece[PIECES], work, answer, signs, draft, draft2, room; static int np, pieces_end, ep, timer; static const void *tk; static const int32_t *order;
 static char prompt[IN * 2], tools[IN], said[OUT]; static int32_t *toks; static uint32_t fixed_hash; static int fixed_n, tools_end, stage;
 static struct conn *busy; static int job[2], finished[2], left, reading, ntoks, shown, saidlen, sentlen, calls, stream, maxout; static double began, first; static const char *tooldefs; static char lastcall[64];
 static int units = 2, act, broken, again; static float strict = 4; static float bar = 1;
@@ -231,12 +231,12 @@ static int build(const char *r)
 /* ---- the DSP */
 static void helper(int u)
 {
-	prctl(PR_SET_PDEATHSIG, SIGKILL);
+	prctl(PR_SET_PDEATHSIG, SIGKILL); signal(SIGTERM, SIG_IGN);
 	for (uint64_t x;;) {
 		if (read(job[u], &x, 8) != 8) _exit(0);
-		uint32_t *p = sh->par[u]; struct fastrpc_invoke_args a[6 + PIECES] = { ARG(p, 56), ARG(sh->tok, 4 * (p[0] + p[11])), DMA(work, work.n) };
+		uint32_t *p = sh->par[u]; struct fastrpc_invoke_args a[9 + PIECES] = { ARG(p, 56), ARG(sh->tok, 4 * (p[0] + p[11])), DMA(work, work.n) };
 		for (int i = 0; i < np; i++) a[3 + i] = (struct fastrpc_invoke_args)DMA(piece[i], piece[i].n);
-		int e = 3 + np; if (signs.p) a[e++] = (struct fastrpc_invoke_args)DMA(signs, signs.n);
+		int e = 3 + np; if (signs.p) a[e++] = (struct fastrpc_invoke_args)DMA(signs, signs.n); if (draft.p) { a[e++] = (struct fastrpc_invoke_args)DMA(draft, draft.n); a[e++] = (struct fastrpc_invoke_args)DMA(draft2, draft2.n); a[e++] = (struct fastrpc_invoke_args)DMA(room, room.n); }
 		a[e] = (struct fastrpc_invoke_args)DMA(answer, answer.n); a[e + 1] = (struct fastrpc_invoke_args)ARG(sh->q, 160);
 		sh->result[u] = u ? call(mod, SC(5, 2, 0), a) : call(mod, SC(3, e, 2), a);
 		x = 1; if (write(finished[u], &x, 8) != 8) _exit(1);
@@ -273,7 +273,7 @@ static void run(int from_state, int save, int n, int max)
 {
 	int32_t *o = answer.p; uint64_t x = 1; memset(o, 0xff, 4 * (max + 4 < STOP ? max + 4 : STOP)); o[STOP] = 0;
 	for (int u = 0; u < units; u++) {
-		uint32_t *p = sh->par[u]; p[0] = n; p[1] = max; p[2] = tok_special(tk, "<|im_end|>"); p[3] = CTX; p[4] = (save ? 2 : 0) | (from_state ? 1 : 0); p[5] = KEEP; p[6] = u; p[7] = units; p[8] = again ? 9900 : 100 * bar; p[9] = !save && tooldefs ? act : 0; p[10] = save ? 0 : nrules; p[11] = save ? 0 : lrules; p[12] = signs.p != NULL;
+		uint32_t *p = sh->par[u]; p[0] = n; p[1] = max; p[2] = tok_special(tk, "<|im_end|>"); p[3] = CTX; p[4] = (save ? 2 : 0) | (from_state ? 1 : 0); p[5] = KEEP; p[6] = u; p[7] = units; p[8] = again ? 9900 : 100 * bar; p[9] = !save && tooldefs ? act : 0; p[10] = save ? 0 : nrules; p[11] = save ? 0 : lrules; p[12] = (signs.p != NULL) + 3 * (draft.p != NULL); p[13] = tok_special(tk, "<|pad|>") | (uint32_t)(getenv("NODES") ? atoi(getenv("NODES")) : 7) << 24;
 		if (write(job[u], &x, 8) != 8) perror("helper");
 	}
 	left = units; reading = save; timerfd_settime(timer, 0, &(struct itimerspec){ { 0, save ? 0 : 20000000 }, { 0, save ? 0 : 20000000 } }, NULL);
@@ -349,13 +349,13 @@ static void words(int over_)	/* new words since the last look: text goes out, a 
 		if (call_) called(busy, call_);
 		event(busy, "", calls ? "\"tool_calls\"" : shown >= maxout ? "\"length\"" : "\"stop\"");
 		put(busy, "data: {\"id\":\"lfm\",\"object\":\"chat.completion.chunk\",\"model\":\"lfm3-1.7b\",\"choices\":[],\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}\n\ndata: [DONE]\n\n", ntoks, shown, ntoks + shown);
-		if (getenv("PRINTS")) { static const char *sn[] = { "pack", "products", "keys", "attention", "gate+up", "table", "input+commit", "rest" }; int np_ = sh->q[19] ? sh->q[19] : 1; fprintf(stderr, "ms a pass:"); for (int q = 0; q < 8; q++) fprintf(stderr, " %s %.1f,", sn[q], sh->q[4 + q] / 1190e3 / np_); fprintf(stderr, " | reading, ms a token:"); for (int q = 0; q < 6; q++) fprintf(stderr, " %s %.2f,", sn[q], sh->q[12 + q] / 1190e3 / (ntoks ? ntoks : 1)); fprintf(stderr, "\n"); }
-		busy->end = 1; fprintf(stderr, "%d new tokens read, first word after %.2f s, %d written in %d passes, %.2f s in all%s, sureness %.2f %s\n", ntoks, first - began, shown, (int)sh->q[19], now() - began, calls ? ", tool" : "", sh->q[17] / 100.0 - 100, lastcall);
+		if (getenv("PRINTS")) { static const char *sn[] = { "pack", "products", "keys", "attention", "gate+up", "table", "input+commit", "rest" }; int np_ = sh->q[19] ? sh->q[19] : 1; fprintf(stderr, "ms a pass:"); for (int q = 0; q < 8; q++) fprintf(stderr, " %s %.1f,", sn[q], sh->q[4 + q] / 1190e3 / np_); { const uint32_t *z = (const uint32_t *)answer.p + 15900; fprintf(stderr, " | guessing, us a pass: glue %u, attention %u, forward %u, table %u, sums %u, pairs %u, tree %u", z[0], z[1], z[2], z[3], z[4], z[5], z[6]); } { const uint32_t *z = (const uint32_t *)answer.p + 15908; fprintf(stderr, " | attention, us a pass: scores %u, softmax %u, weights %u, values %u", z[0], z[1], z[2], z[3]); } fprintf(stderr, " | reading, ms a token:"); for (int q = 0; q < 6; q++) fprintf(stderr, " %s %.2f,", sn[q], sh->q[12 + q] / 1190e3 / (ntoks ? ntoks : 1)); fprintf(stderr, "\n"); }
+		busy->end = 1; fprintf(stderr, "%d new tokens read, first word after %.2f s, %d written in %d passes, %.2f s in all%s, sureness %.2f %s; guessing %.0f, checking %.0f ms a pass\n", ntoks, first - began, shown, (int)sh->q[19], now() - began, calls ? ", tool" : "", sh->q[17] / 100.0 - 100, lastcall, sh->q[16] / 1e3 / (sh->q[19] ? sh->q[19] : 1), sh->q[18] / 1e3 / (sh->q[19] ? sh->q[19] : 1));
 	}
 	flush(busy);
 }
 /* the state after a fixed beginning, kept as a file: read back in some 20 ms where the DSP needs a minute */
-static const char *state_file(void) { static char n[64]; snprintf(n, sizeof n, "state/%08x.v1", fixed_hash); return n; }
+static const char *state_file(void) { static char n[64]; snprintf(n, sizeof n, "state/%08x.v2", fixed_hash); return n; }
 static void state_write(int size)
 {
 	char t[80]; snprintf(t, sizeof t, "%s.new", state_file()); mkdir("state", 0700); int f = open(t, O_CREAT | O_WRONLY | O_TRUNC, 0600); int32_t h[2] = { size, fixed_n };
@@ -424,6 +424,7 @@ int main(void)
 	work = take(WORK); answer = take(65536); sh = mmap(NULL, sizeof *sh, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
 	for (int i = 0; i < np; i++) { size_t n = from[i + 1] - from[i]; ssize_t r; piece[i] = take(n + 4096); for (size_t g = 0; g < n; g += r) if ((r = pread(f, (char *)piece[i].p + g, n - g, from[i] + g)) <= 0) { perror("read"); done(); return 1; } }
 	{ int g = open("llm/lfm3.sgn", O_RDONLY); struct stat z; if (g >= 0 && !fstat(g, &z)) { signs = take(z.st_size + 32768 + 4096); for (ssize_t r, k = 0; k < z.st_size && (r = pread(g, (char *)signs.p + k, z.st_size - k, k)) > 0; k += r) ; close(g); } }
+	if (signs.p && !getenv("PLAIN")) { int g = open("llm/draft.bin", O_RDONLY); struct stat z; if (g >= 0 && !fstat(g, &z)) { uint32_t cut; pread(g, &cut, 4, 16 + 4 * 40); draft = take(cut + 4096); draft2 = take(z.st_size - cut + 4096); room = take(8 << 20); for (ssize_t r, k = 0; k < cut && (r = pread(g, (char *)draft.p + k, cut - k, k)) > 0; k += r) ; for (ssize_t r, k = cut; k < z.st_size && (r = pread(g, (char *)draft2.p + k - cut, z.st_size - k, k)) > 0; k += r) ; close(g); } }
 	toks = sh->tok;
 	for (int u = 0; u < units; u++) { job[u] = eventfd(0, 0); finished[u] = eventfd(0, EFD_NONBLOCK); if (!fork()) helper(u); }
 	tk = file + h->tok; order = (const int32_t *)(file + h->order);

@@ -5,7 +5,7 @@
 static uint32_t seed;
 static uint32_t rnd(void) { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return seed; }
 static uint32_t hash(uint32_t h, const void *p, size_t n) { const uint8_t *b = p; while (n--) h = (h ^ *b++) * 16777619u; return h; }
-const char *const op_name[] = { "pack8 + panel_q4", "row_q4", "maxabs_s32, maxabs_s16", "scale_s32_s16", "sumsq_s16", "mulq15, mulr12, mulw", "quant_s16_s8", "swish_s16", "accum_s32", "fir_s16", "rope_s16, rope_row", "scores_block", "softmax, weigh, split_u14", "values_block", "first_look", 0 };
+const char *const op_name[] = { "pack8 + panel_q4", "row_q4", "maxabs_s32, maxabs_s16", "scale_s32_s16", "sumsq_s16", "mulq15, mulr12, mulw", "quant_s16_s8", "swish_s16", "accum_s32", "fir_s16", "rope_s16, rope_row", "scores_block", "softmax, weigh, split_u14", "values_block", "first_look", "dconv_s16", "shift_s32, max_s32", "follow16", "values_four", 0 };
 
 uint32_t op_check(int k, void *w)
 {
@@ -45,6 +45,10 @@ uint32_t op_check(int k, void *w)
 		case 12: { uint32_t mx, r[4]; for (int i = 0; i < 257; i++) t[i] = (int16_t)(32767 >> (i >> 4)); for (int i = 0; i < n; i++) z[i] >>= 8 - it;
 			r[0] = softmax_s16(z, n, it, 20000 + it * 5000, t, y); r[1] = weigh_s16(y, (const uint16_t *)x, (uint16_t *)y + 8192, n, &mx); r[2] = mx; r[3] = split_u14((const uint16_t *)y + 8192, n, 40000, 17, p8, p8 + 8192);
 			h = hash(hash(hash(hash(hash(h, r, 16), y, 2 * (size_t)n), y + 8192, 2 * (size_t)n), p8, (size_t)n), p8 + 8192, (size_t)n); break; }
+		case 15: { int f[4] = { (int)(rnd() & 16383), (int)(rnd() & 16383), (int)(rnd() & 16383), (int)(rnd() & 16383) }; dconv_s16(x, it & 1 ? x + 4096 : 0, x + 8192, x + 16384, f, o, 2048); h = hash(h, o, 8192); break; }
+		case 18: { int32_t *q[4] = { o, o + 64, o + 128, o + 32 }; for (int i = 0; i < 160; i++) o[i] = z[i]; for (int i = 0; i < 4096; i++) p8[i] = a[i] & 127; weave(p8, p8 + 2048, 512, 128 * (1 + it % 4), p8 + 4096); values_four(p8 + 4096, 32 * (1 + it), panel, q); h = hash(h, o, 640); break; }
+		case 16: o[0] = max_s32(z, 256); shift_s32(z, 2048, it + 1); h = hash(hash(h, o, 4), z, 8192); break;
+		case 17: { int32_t id[16]; for (int i = 0; i < 16; i++) id[i] = (int32_t)(rnd() & 127); follow16(a, x, (const int8_t *)panel, id, o); h = hash(h, o, 64); break; }
 		case 14: if (it > 1) break; for (int i = 0; i < 256; i++) ((uint16_t *)x)[i] = (uint16_t)rnd(); first_look(a, panel, (const uint16_t *)x, 2, o); h = hash(h, o, 256); break;
 		case 13: { uint32_t s = 0; for (int i = 0; i < n; i++) { p8[i] = a[i] & 127; p8[i + 8192] = (int8_t)panel[i] & 127; s += (uint32_t)(p8[i] * 128 + p8[i + 8192]); } for (int i = 0; i < n * 32; i++) if (!panel[i]) panel[i] = 1; values_block(p8, p8 + 8192, s, n, panel, o); h = hash(h, o, 128); break; }
 		}

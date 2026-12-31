@@ -194,9 +194,23 @@ void panel_q4(const int8_t *a, const int32_t *gsum, int rows, int K, const uint8
 }
 #endif
 
+static void copy_(uint8_t *to, const uint8_t *from, size_t n) { while (n--) *to++ = *from++; }
 void panels_q4(const int8_t *a, const int32_t *gsum, int rows, int K, const uint8_t *p, int N, int32_t *out, int stride, int unit, int units)
 {
 	(void)unit; (void)units;
+	if (K == 7680) {	/* the wide matrix lies in the order the DSP reads it: all factors, then sweeps of 1920 inputs: scales, weights */
+		uint8_t q[PANEL_BYTES(7680)];
+		for (int c = 0; c < N / 32; c++) {
+			copy_(q, p + c * 128, 128);
+			for (int j = 0; j < 4; j++) {
+				const uint8_t *s = p + N * 4 + (size_t)(j * (N / 32) + c) * 17 * 1920;
+				copy_(q + 128 + j * 1920, s, 1920);
+				copy_(q + 128 + 7680 + j * 1920 * 16, s + 1920, 1920 * 16);
+			}
+			panel_q4(a, gsum, rows, K, q, out + c * 32, stride);
+		}
+		return;
+	}
 	for (int c = 0; c < N; c += 32, p += PANEL_BYTES(K))
 		panel_q4(a, gsum, rows, K, p, out + c, stride);
 }
@@ -360,6 +374,23 @@ uint32_t split_u14(const uint16_t *w, int n, uint32_t m, int sh, int8_t *hi, int
 	return s;
 }
 
+void weave(const int8_t *hi, const int8_t *lo, size_t step, int n, int8_t *w)
+{
+	for (int t = 0; t < n; t++)
+		for (int q = 0; q < 4; q++) {
+			w[t / 4 * 32 + q * 4 + t % 4] = hi[q * step + t];
+			w[t / 4 * 32 + 16 + q * 4 + t % 4] = lo[q * step + t];
+		}
+}
+void values_four(const int8_t *w, int n, const uint8_t *v, int32_t *const out[4])
+{
+	for (int t = 0; t < n; t += 4, w += 32, v += 128)
+		for (int q = 0; q < 4; q++)
+			for (int c = 0; c < 32; c++)
+				for (int i = 0; i < 4; i++)
+					out[q][c] = (int32_t)((uint32_t)out[q][c] + (uint32_t)(v[c * 4 + i] * (w[q * 4 + i] * 128 + w[16 + q * 4 + i])));
+}
+
 void values_block(const int8_t *hi, const int8_t *lo, uint32_t wsum, int n, const uint8_t *v, int32_t *out)
 {
 	int32_t h[32] = { 0 }, l[32] = { 0 };
@@ -418,5 +449,34 @@ void first_look(const int8_t *a, const uint8_t *w, const uint16_t *f, int blocks
 			for (; k && val[k - 1] < v; k--) { val[k] = val[k - 1]; id[k] = id[k - 1]; }
 			val[k] = v; id[k] = b * 128 + c;
 		}
+	}
+}
+
+void dconv_s16(const int16_t *x0, const int16_t *x1, const int16_t *base, const int16_t *kc, const int f[4], int32_t *y, int n)
+{
+	for (int i = 0; i < n; i++) {
+		y[i] = sat16((base[i] * f[0] + kc[i / 16] * f[1] + 16384) >> 15) * x0[i];
+		if (x1)
+			y[i] += sat16((base[n + i] * f[2] + kc[128 + i / 16] * f[3] + 16384) >> 15) * x1[i];
+	}
+}
+void shift_s32(int32_t *x, int n, int s)
+{
+	for (int i = 0; i < n; i++)
+		x[i] >>= s;
+}
+int32_t max_s32(const int32_t *x, int n)
+{
+	int32_t m = x[0];
+	for (int i = 1; i < n; i++)
+		m = x[i] > m ? x[i] : m;
+	return m;
+}
+void follow16(const int8_t *p, const int16_t *h, const int8_t *s, const int32_t id[16], int32_t out[16])
+{
+	for (int c = 0; c < 16; c++) {
+		out[c] = 0;
+		for (int i = 0; i < 256; i++)
+			out[c] += ((p[i] * h[i] + 128) >> 8) * s[(size_t)id[c] * 256 + i];
 	}
 }

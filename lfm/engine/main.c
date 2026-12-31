@@ -3,6 +3,7 @@
 #define _DEFAULT_SOURCE
 #include "llm.h"
 #include "tok.h"
+#include "draft.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -18,7 +19,7 @@ static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
 int main(int argc, char **argv)
 {
 	const char *ppl = NULL, *ref = NULL, *file = argc > 1 ? argv[1] : "", *msg = NULL, *sys = NULL, *state = NULL;
-	int from = 0, count = 0;
+	int from = 0, count = 0, dblock = 0, dnodes = 0, dvocab = 0, hide = 0; const char *dfile = NULL;
 	int ctx = 2048, max = 200, think = 0, ids = 0, same = 0, fd = open(file, O_RDONLY), chunk = ROWS;
 	struct stat st;
 	static char text[1 << 16];
@@ -35,6 +36,7 @@ int main(int argc, char **argv)
 		else if (!strcmp(argv[i], "-i")) ids = 1;
 		else if (!strcmp(argv[i], "-S")) { sys = argv[++i]; state = argv[++i]; }	/* fixed beginning, file for its state */
 		else if (!strcmp(argv[i], "-q")) { msg = argv[++i]; from = atoi(argv[++i]); count = atoi(argv[++i]); }	/* questions, one a line */
+		else if (!strcmp(argv[i], "-D")) { dfile = argv[++i]; dblock = atoi(argv[++i]); dnodes = atoi(argv[++i]); dvocab = atoi(argv[++i]); hide = atoi(argv[++i]); }	/* drafter: file, block, nodes, columns, hide the prompt */
 		else msg = argv[i];
 	if (fd < 0 || fstat(fd, &st) || (!ppl && !msg && !ref)) {
 		fprintf(stderr, "usage: lfm3 FILE [-n tokens] [-c context] [-b rows] [-t] [-i] \"message\" | -p tokens.bin | -r reference.bin\n");
@@ -152,6 +154,26 @@ int main(int argc, char **argv)
 		return 0;
 	}
 	snprintf(text, sizeof text, "<|startoftext|><|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n%s", msg, think ? "<think>" : "<think></think>");
+	if (dfile) {		/* the same text with guesses: words a pass */
+		int k = tok_encode(tok, text, strlen(text), 1, t, ctx - 1), end = tok_special(tok, "<|im_end|>"), mask = tok_special(tok, "<|pad|>"), passes = 0, out = 0, hist[20] = { 0 }; struct stat z; int g = open(dfile, O_RDONLY); fstat(g, &z);
+		const void *df = mmap(NULL, z.st_size, PROT_READ, MAP_SHARED, g, 0); size_t sz = draft_size(1024); void *w2 = mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0); draft *d = draft_init(w2, df, NULL, 1024, dvocab, mask);
+		static int32_t tap[ROWS * 5 * H], tk[32]; int8_t pa[32]; float c5[5] = { 1, 1, 1, 1, 1 }; if (getenv("TAPC")) sscanf(getenv("TAPC"), "%f,%f,%f,%f,%f", c5, c5 + 1, c5 + 2, c5 + 3, c5 + 4);
+		llm_taps(m, tap, c5); int32_t *all = malloc(1 << 18), next = 0; double t0, tv = 0, td = 0;
+		for (int i = 0; i < k; i += 16) { int c = k - i < 16 ? k - i : 16; llm_forward(m, t + i, NULL, c, i + c == k, 0); if (!hide) draft_context(d, m, NULL, c, 0); llm_commit(m, NULL, c); if (i + c == k) next = llm_best(m, c - 1); }
+		if (hide) draft_restart(d, k);
+		t0 = now();
+		while (out < max && next != end) {
+			double a = now(); int n = draft_tree(d, m, next, dblock, dnodes, tk, pa, 0); td += now() - a; a = now(); uint8_t path[32]; int cur = 0, kept = 1; path[0] = 0;
+			if (getenv("SHOWTREE")) { for (int i = 0; i < n; i++) { int len; const char *q = tok_text(tok, order, tk[i], &len); fprintf(stderr, "%d<-%d '%.*s'  ", i, pa[i], len, q); } fprintf(stderr, "\n"); }
+			if (!llm_forward(m, tk, pa, n, 2, 0)) break;
+			tv += now() - a; all[out++] = next;
+			for (;;) { int want = llm_best(m, cur), hit = 0; for (int i = 1; i < n; i++) if (pa[i] == cur && tk[i] == want) { hit = i; break; } next = want; if (!hit || want == end) break; path[kept++] = hit; cur = hit; all[out++] = want; }
+			draft_context(d, m, path, kept, 0); llm_commit(m, path, kept); passes++; hist[kept]++;
+		}
+		for (int i = 0; i < out && i < max; i++) { int len; const char *q = tok_text(tok, order, all[i], &len); if (ids) printf("%d ", order[all[i]]); else fwrite(q, 1, len, stdout); }
+		printf("\n"); fprintf(stderr, "[%d words in %d passes: %.2f a pass; draft %.0f ms, check %.0f ms; %.1f/s here; passes by words:", out, passes, (double)out / passes, td * 1e3 / passes, tv * 1e3 / passes, out / (now() - t0)); for (int i = 1; i < 17; i++) fprintf(stderr, " %d", hist[i]); fprintf(stderr, "]\n");
+		return 0;
+	}
 	int k = tok_encode(tok, text, strlen(text), 1, t, ctx - 1), end = tok_special(tok, "<|im_end|>"), out = 0;
 	double t0 = now(), t1;
 	for (int i = 0; i < k; i += chunk) {

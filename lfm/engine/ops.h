@@ -77,9 +77,20 @@ uint32_t weigh_s16(const int16_t *p, const uint16_t *vs, uint16_t *w, int n, uin
 uint32_t split_u14(const uint16_t *w, int n, uint32_t m, int sh, int8_t *hi, int8_t *lo);
 /* V cache: per head and per 32 dimensions a run of vectors, value + 128 of token t, dimension d in byte (t/4)*128 + d*4 + t%4.
  * out[r*32+d] = 128 * sum hi*v + sum lo*v over n tokens (multiple of 32); wsum = sum of the 14-bit weights */
+/* the weights of four queries side by side: for every four tokens the high parts of query 0..3, then the low parts; those of query q begin at q * step */
+void weave(const int8_t *hi, const int8_t *lo, size_t step, int n, int8_t *w);
+/* four queries over n tokens of 32 dimensions each: out[q] += the sum of (128 hi + lo) * v */
+void values_four(const int8_t *w, int n, const uint8_t *v, int32_t *const out[4]);
 void values_block(const int8_t *hi, const int8_t *lo, uint32_t wsum, int n, const uint8_t *v, int32_t *out);
 /* one-bit first look at the output table (signs.c): for each token, sum over its 512 groups of four inputs of (+-a +-a +-a +-a) >> 1,
  * added with saturation in 16 bits, times factor >> 16.  The 64 largest tokens, best first (equal ones: the lower number first) */
 enum { LOOK = 64 };
 void first_look(const int8_t *a, const uint8_t *signs, const uint16_t *factor, int blocks, int32_t id[LOOK]);
+/* the drafter: y = c0 * x0 + c1 * x1, c0 = sat16((base[i] * f[0] + kc[i / 16] * f[1] + 2^14) >> 15), c1 the same from base + n, kc + 128, f[2], f[3];
+ * x1 NULL: only the first */
+void dconv_s16(const int16_t *x0, const int16_t *x1, const int16_t *base, const int16_t *kc, const int f[4], int32_t *y, int n);
+void shift_s32(int32_t *x, int n, int s);		/* x >>= s */
+int32_t max_s32(const int32_t *x, int n);
+/* out[c] = sum of ((p[i] * h[i] + 128) >> 8) * s[id[c]][i] over 256 places */
+void follow16(const int8_t *p, const int16_t *h, const int8_t *s, const int32_t id[16], int32_t out[16]);
 #endif

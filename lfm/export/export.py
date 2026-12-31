@@ -1,5 +1,5 @@
 # writes the engine's file from the QAD GGUF: 4-bit panels in reading order, 8-bit group scales, 16-bit norms, tables
-import sys,struct,json,numpy as np; sys.path.insert(0,__file__.rsplit('/',1)[0] if '/' in __file__ else '.')
+import sys,struct,json,numpy as np; sys.path.insert(0,__import__('os').path.dirname(__import__('os').path.abspath(__file__)))
 import gguf_read as G
 R=__import__('os').environ.get('LFM_DIR','./'); TY='ccfcscfcscfcscfcscfcscfc'; H,I=2048,7680
 kv,T=G.read(R+'dl/gguf-target/qad-q4_0.gguf'); cal=json.load(open(R+'out/ranges.json'))   # {'c':{matrix:[per group factor <=1]},'v':[..],'u':[..]}
@@ -22,6 +22,8 @@ def pack(q,s,M):
     q=q.reshape(n,32,K//8,2,4); w=(q[:,:,:,0]|(q[:,:,:,1]<<4)).transpose(0,2,1,3).reshape(n,-1)                     # [panel][vector][column][4]
     s=s.reshape(n,32,g//4,2,2).transpose(0,2,3,1,4).reshape(n,-1)                                                    # [panel][g/4][pair][column][g%2]
     return np.concatenate([M.reshape(n,32).view(np.uint8).reshape(n,-1),s.view(np.uint8),w],1)
+def swept(p):                                                      # the wide matrix in the order the DSP reads it: all factors, then four sweeps over 1920 inputs: scales, weights
+    K=7680; a=p[0]; n=len(a); w=a[:,128+K:].reshape(n,4,-1); return np.concatenate([a[:,:128].ravel()]+[np.concatenate([a[:,128+j*1920:128+(j+1)*1920],w[:,j]],1).ravel() for j in range(4)]),p[1]
 def mat(*names): L=[G.q4(*T[n]) for n in names]; return np.concatenate([a for a,b in L]),np.concatenate([b for a,b in L])
 def vec(n): return G.dense(*T[n]).reshape(-1)
 layers=[]
@@ -49,7 +51,7 @@ for i,t in enumerate(TY):
         m(panels(*mat(b+'attn_output.weight')),'fm2'); F['vunit']=cal['v'][str(i)]*2/127/65535
     norm('post_attention_norm','fnorm2'); norm('ffn_norm','fnorm3',C('w1')); c2=C('w2'); g,dg=mat(b+'ffn_gate.weight'); up,du=mat(b+'ffn_up.weight'); il=lambda a,z:np.stack([a.reshape(240,32,-1),z.reshape(240,32,-1)],1).reshape(2*I,-1)
     co=None if c2 is None else np.stack([np.ones((240,32)),(1/rep(c2)).reshape(240,32)],1).reshape(-1)
-    m(panels(il(g,up),il(dg,du),C('w1'),co),'fw13'); m(panels(*mat(b+'ffn_down.weight'),c2),'fw2'); norm('post_ffw_norm','fnorm4'); F['uunit']=cal['u'][str(i)]*2/32767
+    m(panels(il(g,up),il(dg,du),C('w1'),co),'fw13'); m(swept(panels(*mat(b+'ffn_down.weight'),c2)),'fw2'); norm('post_ffw_norm','fnorm4'); F['uunit']=cal['u'][str(i)]*2/32767
     names=['fnorm1','fm1','fq','fk','fm2','fnorm2','fnorm3','fw13','fw2','fnorm4','ffir','vunit','uunit']
     layers.append(struct.pack('<II9Q13f31f',ord(t),0,*O,*[F.get(k,0.) for k in names],*[0.]*31)); print(i,t,f'{f.tell()/1e6:.0f} MB',flush=True)
 fn,ff=s16(vec('output_norm.weight')); ofn=put(fn.tobytes())

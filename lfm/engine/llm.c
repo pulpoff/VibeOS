@@ -8,10 +8,16 @@ struct llm_count llm_count;
 extern unsigned long long HAP_perf_get_pcycles(void);
 static uint64_t stage_t[8], stage_0;
 #define STAGE(k) if (!u) { uint64_t z = HAP_perf_get_pcycles(); stage_t[k] += z - stage_0; stage_0 = z; }
+static volatile uint64_t astage_t[4]; static uint64_t astage_0;
+#define ASTART if (!u) astage_0 = HAP_perf_get_pcycles();
+#define ASTAGE(k) if (!u) { uint64_t z = HAP_perf_get_pcycles(); astage_t[k] += z - astage_0; astage_0 = z; }
 #else
 #define STAGE(k)
+#define ASTART
+#define ASTAGE(k)
 #endif
 
+enum { MANY = 16, NEARBY = 512 };		/* queries whose weights wait for the values */
 struct mem {			/* everything lives in the work buffer, 128-byte aligned */
 	int32_t X[ROWS][H];		/* residual stream, Q20 */
 	int32_t T[ROWS][3 * H];		/* output of a big product */
@@ -32,6 +38,8 @@ struct mem {			/* everything lives in the work buffer, 128-byte aligned */
 struct llm {
 	struct weights f;
 	const uint8_t *signs;		/* the one-bit first look, or none */
+	int32_t *tap;			/* [rows][5][H] residuals behind layers 2, 6, 10, 18, 22, for the drafter; or none */
+	float tapc[5];
 	const struct file_head *h;
 	struct mem *m;
 	int ctx, pos, n;
@@ -44,7 +52,7 @@ struct llm {
 	uint8_t *K[NATT], *V[NATT];	/* caches: [head][slots rounded to 32][128] */
 	uint16_t *KS[NATT], *VS[NATT];	/* their scales [head][slots] */
 	int slots[NATT];
-	struct wide { int32_t *S; int16_t *p; uint16_t *w; int8_t *hi, *lo; } u[2];	/* attention scores of 8 rows, weights of one */
+	struct wide { int32_t *S; int16_t *p; uint16_t *w; int8_t *hi, *lo, *woven; } u[2];	/* attention scores of 8 rows, weights of MANY */
 	int units, k;			/* vector units there are; at work in this pass */
 };
 
@@ -62,6 +70,7 @@ int llm_cut(const struct file_head *h, uint32_t from[PIECES + 1])
 	for (int l = 0; l < L; l += 4)
 		from[n++] = l ? (uint32_t)h->layer[l].norm1 : 0;
 	from[n++] = (uint32_t)h->fnorm;
+	from[n++] = (uint32_t)(h->head + (uint64_t)(h->panels / 2 & ~7u) * (128 * (1 + 2048 / 128 + 2048 / 8)));	/* every piece under 128 MB: larger ones take twice the room in the DSP's address window */
 	from[n++] = (uint32_t)h->lo;
 	from[n] = (uint32_t)h->tok;
 	return n;
@@ -86,17 +95,24 @@ static void copy(uint8_t *to, const uint8_t *from, size_t n)
 #define SYNC_ALL(m, u) ((void)(u))
 #define SOON(p, n)
 #endif
+#ifndef HOLD
+#define HOLD(m, u, p, n) (p)	/* on the DSP: a copy in its own memory, made and read by both units */
+#endif
 #ifndef NEAR
 #define NEAR(p, n) ;
 #endif
 #define MY_ROWS(r, m, u) for (int r = (u); r < (m)->n; r += (m)->k)
 
 #define AL(x) (((x) + 127) & ~(size_t)127)
-static size_t slots_of(int type, int ctx) { return type == 's' ? RING : (size_t)ctx + ROWS; }
+static size_t slots_of(int type, int ctx) { return type == 's' ? RING : ((size_t)ctx + ROWS + NEARBY - 1) / NEARBY * NEARBY; }
+/* A head's values lie in the order they are read: NEARBY tokens at a time (a ring as a whole), of these the four quarters of the 128 dimensions,
+ * of these four tokens in 128 bytes.  Quarter by quarter for all tokens, they lay 257 KB apart, on the same places of the cache. */
+static inline int near_of(int N) { return N == RING ? RING : NEARBY; }
+static inline size_t vplace(int N, int s, int i) { const int C = near_of(N); return (size_t)(s / C) * C * HD + (size_t)(i / 32) * C * 32 + s % C / 4 * 128 + i % 32 * 4 + s % 4; }
 
 size_t llm_size(int ctx)
 {
-	size_t T = slots_of('f', ctx), n = AL(sizeof(struct llm)) + AL(sizeof(struct mem)) + 2 * (AL(T * 9 * 4) + 2 * AL(T * 2) + 2 * AL(T));
+	size_t T = slots_of('f', ctx), n = AL(sizeof(struct llm)) + AL(sizeof(struct mem)) + 2 * (AL(T * (MANY + 1) * 4) + 2 * AL(T * 2) + 2 * MANY * AL(T) + NEARBY * 8);
 	for (int l = 0, f = 6; l < NATT; l++, f--)
 		n += (f > 0 ? T : RING) * (2 * NK * HD + 2 * NK * 2) + 4 * 128;
 	return n;
@@ -113,14 +129,16 @@ llm *llm_attach(void *work, const struct weights *w, int ctx)
 	m->f = *w; m->h = h; m->ctx = ctx;
 	m->m = (struct mem *)b; b += AL(sizeof(struct mem));
 	for (int u = 0; u < 2; u++) {
-		m->u[u].S = (int32_t *)b; b += AL(T * 9 * 4);
+		m->u[u].S = (int32_t *)b; b += AL(T * (MANY + 1) * 4);
 		m->u[u].p = (int16_t *)b; b += AL(T * 2);
 		m->u[u].w = (uint16_t *)b; b += AL(T * 2);
-		m->u[u].hi = (int8_t *)b; b += AL(T);
-		m->u[u].lo = (int8_t *)b; b += AL(T);
+		m->u[u].hi = (int8_t *)b; b += MANY * AL(T);
+		m->u[u].lo = (int8_t *)b; b += MANY * AL(T);
+		m->u[u].woven = (int8_t *)b; b += NEARBY * 8;
 	}
 	m->units = 1;
 	m->signs = NULL;
+	m->tap = NULL;
 	for (int l = 0, a = 0; l < L; l++)
 		if (h->layer[l].type != 'c') {
 			size_t s = slots_of(h->layer[l].type, ctx);
@@ -159,8 +177,7 @@ static size_t walk(llm *m, uint8_t *b, int how)		/* 0 size, 1 save, 2 load */
 		const int N = m->slots[a], used = N == RING ? RING : (m->pos + 31) & ~31;
 		for (int h = 0; h < NK; h++) {
 			PART(m->K[a] + (size_t)h * N * HD, (size_t)used * HD)
-			for (int d = 0; d < 4; d++)
-				PART(m->V[a] + ((size_t)h * N * 4 + (size_t)d * N) * 32, (size_t)used * 32)
+			PART(m->V[a] + (size_t)h * N * HD, (size_t)(used + near_of(N) - 1) / near_of(N) * near_of(N) * HD)
 			PART(m->KS[a] + h * N, (size_t)used * 2)
 			PART(m->VS[a] + h * N, (size_t)used * 2)
 		}
@@ -174,6 +191,7 @@ void llm_load(llm *m, const void *from) { walk(m, (uint8_t *)from, 2); }
 
 void llm_units(llm *m, int n) { m->units = n; }
 void llm_signs(llm *m, const void *s) { m->signs = s; }
+void llm_taps(llm *m, int32_t *t, const float c[5]) { m->tap = t; for (int i = 0; i < 5; i++) m->tapc[i] = c[i]; }
 int llm_pos(const llm *m) { return m->pos; }
 int llm_best(const llm *m, int row) { return m->best[row]; }
 
@@ -274,7 +292,7 @@ static void product(llm *m, uint64_t off, int N, int K, int rows, int32_t *out, 
 	STAGE(0)
 	panels_q4(m->m->A8, m->m->G, rows, K, at(m, off), N, out, stride, u, m->k);
 	SYNC(m, u);
-	STAGE(1)
+	STAGE(K > 2048 ? 2 : 1)
 	if (!u) {
 		llm_count.weight_bytes += (uint64_t)(N / 32) * PANEL_BYTES(K);
 		llm_count.macs += (uint64_t)N * K * rows;
@@ -372,7 +390,7 @@ static void attention(llm *m, const struct layer_file *l, int a, int u)
 	struct scratch *z = b->u + u;
 	const struct wide *W = m->u + u;
 	const int16_t *qn = (const int16_t *)(at(m, l->aux)), *kn = qn + HD, *expo = (const int16_t *)(at(m, m->h->expo));
-	const int type = l->type, slots = m->slots[a], T = type == 's' ? RING : (m->pos + m->n + 31) & ~31;
+	const int type = l->type, slots = m->slots[a], C = near_of(slots), T = type == 's' ? RING : (m->pos + m->n + 31) & ~31;
 	const float kunit = l->fk * (11.3137085f * 32768.0f / 127.0f / 65535.0f);	/* a normed key's norm is at most sqrt(128) max(g) */
 
 	product(m, l->m1, KQVG, H, m->n, b->T[0], 3 * H, u);
@@ -400,70 +418,97 @@ static void attention(llm *m, const struct layer_file *l, int a, int u)
 		}
 		for (int h = 0; h < NK; h++) {
 			int8_t *q = (int8_t *)z->Z;
-			uint8_t *k = m->V[a] + (size_t)h * slots * HD + s / 4 * 128 + s % 4;
+			uint8_t *k = m->V[a] + (size_t)h * slots * HD;
 			float x = quant(z->Cv, q, HD, to16(b->T[r] + (NQ + NK + h) * HD, z->Cv, HD, f), 0);
 			for (int i = 0; i < HD; i++)
-				k[(size_t)(i / 32) * slots * 32 + i % 32 * 4] = (uint8_t)(q[i] + 128);
+				k[vplace(slots, s, i)] = (uint8_t)(q[i] + 128);
 			x = x * rcp(l->vunit) + 0.5f;
 			m->VS[a][h * slots + s] = x > 65535 ? 65535 : (uint16_t)x;
 		}
 	}
 	SYNC(m, u);
 	STAGE(2)
-	for (int g = 0; g < NK; g++)
-		for (int r0 = 0; r0 < m->n * 4; r0 += 8) {
-			if ((g + r0 / 8) % m->k != u)
-				continue;
-			const int rows = m->n * 4 - r0 < 8 ? m->n * 4 - r0 : 8;
-			const uint8_t *kg = m->K[a] + (size_t)g * slots * HD, *vg = m->V[a] + (size_t)g * slots * HD;
-			NEAR(kg, (size_t)(T < 256 ? T : 256) * HD)
-			for (int t = 0; t < T; t += 32) {
-				if (t % 256 == 0 && t + 256 < T)
-					NEAR(kg + (size_t)(t + 256) * HD, (size_t)(T - t - 256 < 256 ? T - t - 256 : 256) * HD)
-				scores_block(b->Q[g][r0], b->QS[g] + r0, rows, m->K[a] + ((size_t)g * slots + t) * HD, m->KS[a] + g * slots + t, W->S + t * 8);
+	/* Both units work on the same head group at the same time, each on MANY queries of its own.  A block of keys is read from memory once and
+	 * used by all of them, so is a block of values; four queries go through the values together, so that their weights stay in the first-level cache. */
+	for (int g = 0; g < NK; g++) {
+		const uint8_t *kg = m->K[a] + (size_t)g * slots * HD, *vg = m->V[a] + (size_t)g * slots * HD;
+		const int mine = 8 * m->k;		/* from one eight of my queries to the next */
+		SYNC(m, u);
+		for (int round = 0; round < m->n * 4; round += mine * (MANY / 8)) {	/* a unit without queries takes part all the same: the blocks are copied together */
+			const int r1 = round + 8 * u;
+			uint32_t wsum[MANY];
+			int32_t *to[MANY];
+			int have = 0;
+			ASTART
+			NEAR(kg, (size_t)(T < C ? T : C) * HD)
+			for (int t0 = 0; t0 < T; t0 += C) {
+				const int n = T - t0 < C ? T - t0 : C;
+				const uint8_t *k = HOLD(m, u, kg + (size_t)t0 * HD, (size_t)n * HD);
+				if (t0 + n < T)
+					NEAR(kg + (size_t)(t0 + n) * HD, (size_t)(T - t0 - n < C ? T - t0 - n : C) * HD)
+				for (int e = 0, r0 = r1; e < MANY / 8 && r0 < m->n * 4; e++, r0 += mine)
+					for (int t = 0; t < n; t += 32)
+						scores_block(b->Q[g][r0], b->QS[g] + r0, m->n * 4 - r0 < 8 ? m->n * 4 - r0 : 8, k + (size_t)t * HD, m->KS[a] + g * slots + t0 + t, W->S + ((size_t)e * T + t0 + t) * 8);
 			}
-			for (int d = 0; d < 4; d++)
-				NEAR(vg + (size_t)d * slots * 32, (size_t)T * 32)		/* the values, wanted after the weights are worked out */
-			for (int i = 0; i < rows; i++) {
-				const int r = (r0 + i) / 4, h = g * 4 + i % 4, p = m->pos + m->depth[r];
-				int32_t *s = W->S + 8 * (size_t)T;		/* one row, gathered behind the blocks */
-				int e, sh;
-				uint32_t k, sum, mx, ws;
-				float f;
-				for (int t = 0; t < T; t += 32)
-					COPY((uint8_t *)(s + t), (const uint8_t *)(W->S + t * 8 + i * 32), 128);
-				if (type == 's') {		/* only tokens at most 255 back */
-					for (int t = 0; t < T; t++)
-						if (m->slotpos[t] < 0 || m->slotpos[t] <= p - WIN)
+			ASTAGE(0)
+			for (int e = 0, r0 = r1; e < MANY / 8 && r0 < m->n * 4; e++, r0 += mine)
+				for (int i = 0; i < 8 && r0 + i < m->n * 4; i++, have++) {
+					const int r = (r0 + i) / 4, h = g * 4 + i % 4, p = m->pos + m->depth[r];
+					const int32_t *S = W->S + (size_t)e * T * 8;
+					int32_t *s = W->S + MANY * (size_t)T;		/* one row, gathered behind the blocks */
+					int ex, sh;
+					uint32_t k, sum, mx, ws;
+					float f;
+					for (int t = 0; t < T; t += 32)
+						COPY((uint8_t *)(s + t), (const uint8_t *)(S + t * 8 + i * 32), 128);
+					if (type == 's') {		/* only tokens at most 255 back */
+						for (int t = 0; t < T; t++)
+							if (m->slotpos[t] < 0 || m->slotpos[t] <= p - WIN)
+								s[t] = -(1 << 30);
+					} else
+						for (int t = m->pos; t < T; t++)
 							s[t] = -(1 << 30);
-				} else
-					for (int t = m->pos; t < T; t++)
-						s[t] = -(1 << 30);
-				for (int j = 0; j <= r; j++)
-					if (m->anc[r] >> j & 1) {
-						int t = slot(type, m->pos + j);
-						s[t] = W->S[t / 32 * 32 * 8 + i * 32 + t % 32];
+					for (int j = 0; j <= r; j++)
+						if (m->anc[r] >> j & 1) {
+							int t = slot(type, m->pos + j);
+							s[t] = S[t / 32 * 32 * 8 + i * 32 + t % 32];
+						}
+					k = split(m->qunit[r][h] * kunit * (128.0f / 11.3137085f * 4096.0f), &ex);	/* to Q12 */
+					sh = -ex - 15;
+					if (sh < 0) { sh = 0; k = 65535; }
+					sum = softmax_s16(s, T, sh, k, expo, W->p);
+					ASTAGE(1)
+					ws = weigh_s16(W->p, m->VS[a] + g * slots, W->w, T, &mx);
+					f = 16383.0f * rcp((float)(mx ? mx : 1));
+					if (f * (float)ws > 4194304.0f)
+						f = 4194304.0f * rcp((float)ws);
+					k = split(f, &ex);
+					wsum[have] = split_u14(W->w, T, k, -ex, W->hi + have * AL(T), W->lo + have * AL(T));
+					to[have] = b->O[r][h];
+					m->ounit[r][h] = 32768.0f * l->vunit * rcp(f * (float)sum)
+						* sigmoid(m, (float)b->T[r][(NQ + 2 * NK) * HD + h] * m->aunit[r] * l->fm1);
+					ASTAGE(2)
+				}
+			for (int q = 0; q < have; q++)
+				for (int c = 0; c < HD; c++)
+					to[q][c] = (int32_t)(-128 * wsum[q]);
+			NEAR(vg, (size_t)C * HD)
+			for (int t = 0; t < T; t += C) {
+				const int n = T - t < C ? T - t : C;
+				const uint8_t *v = HOLD(m, u, vg + (size_t)t * HD, (size_t)C * HD);
+				if (t + C < T)
+					NEAR(vg + (size_t)(t + C) * HD, (size_t)C * HD)
+				for (int q = 0; q < have; q += 4) {
+					weave(W->hi + q * AL(T) + t, W->lo + q * AL(T) + t, AL(T), n, W->woven);
+					for (int d = 0; d < HD; d += 32) {
+						int32_t *const o[4] = { to[q] + d, to[q + 1] + d, to[q + 2] + d, to[q + 3] + d };
+						values_four(W->woven, n, v + (size_t)d * C, o);
 					}
-				k = split(m->qunit[r][h] * kunit * (128.0f / 11.3137085f * 4096.0f), &e);	/* to Q12 */
-				sh = -e - 15;
-				if (sh < 0) { sh = 0; k = 65535; }
-				sum = softmax_s16(s, T, sh, k, expo, W->p);
-				ws = weigh_s16(W->p, m->VS[a] + g * slots, W->w, T, &mx);
-				f = 16383.0f * rcp((float)(mx ? mx : 1));
-				if (f * (float)ws > 4194304.0f)
-					f = 4194304.0f * rcp((float)ws);
-				k = split(f, &e);
-				ws = split_u14(W->w, T, k, -e, W->hi, W->lo);
-				for (int d = 0; d < 4; d++)
-					values_block(W->hi, W->lo, ws, T, m->V[a] + ((size_t)g * slots * 4 + (size_t)d * slots) * 32, b->O[r][h] + d * 32);
-				m->ounit[r][h] = 32768.0f * l->vunit * rcp(f * (float)sum)
-					* sigmoid(m, (float)b->T[r][(NQ + 2 * NK) * HD + h] * m->aunit[r] * l->fm1);
+				}
 			}
-			if (m->k == 1) {
-				llm_count.cache_bytes += (uint64_t)T * HD * 2;
-				llm_count.macs += (uint64_t)T * HD * 3 * rows;
-			}
+			ASTAGE(3)
 		}
+	}
 	SYNC(m, u);
 	STAGE(3)
 	MY_ROWS(r, m, u) {		/* all heads to one unit, then 8 bits */
@@ -517,7 +562,7 @@ static void feed_forward(llm *m, const struct layer_file *l, int u)
 }
 
 /* token t's embedding: 16 * (high nibble) + (low nibble), both centred, times group scale and column multiplier */
-static const uint8_t *head_panel(const llm *m, int t) { return at(m, m->h->head) + (uint64_t)(t / 32) * PANEL_BYTES(H); }
+static const uint8_t *head_panel(const llm *m, int t) { return at(m, m->h->head + (uint64_t)(t / 32) * PANEL_BYTES(H)); }	/* the table lies in two pieces */
 static inline int gscale(const uint8_t *p, int c, int g) { return ((const int8_t *)p)[128 + 128 * (g / 4) + 64 * (g % 4 / 2) + 2 * c + g % 2]; }
 
 static void embed(llm *m, int t, int32_t *X, int16_t *Y)
@@ -561,6 +606,7 @@ static void output(llm *m, int first, int u)	/* the high nibbles choose TOPK can
 {
 	struct mem *b = m->m;
 	const int rows = m->n - first, P = m->h->panels;
+	SYNC(m, u);	/* the last row may be the other unit's: it still adds the last layer to it */
 	STAGE(7)
 	head_input(m, first, u);
 	for (int r = first + u; r < m->n; r += m->k)
@@ -656,10 +702,8 @@ int llm_forward(llm *m, const int32_t *tok, const int8_t *parent, int n, int hea
 		}
 	}
 	SYNC_ALL(m, u);
-	if (u >= m->k) {
-		SYNC_ALL(m, u);
-		return 1;
-	}
+	if (u >= m->k)
+		goto last;
 	MY_ROWS(r, m, u) {
 		embed(m, tok[r], m->m->X[r], m->m->u[u].Y);
 		for (int k = 0; k < 2; k++)	/* position = 64 * a + b: tables [kind][128 rows for a, 64 for b][128] */
@@ -691,9 +735,13 @@ int llm_forward(llm *m, const int32_t *tok, const int8_t *parent, int n, int hea
 		SYNC(m, u);
 #endif
 		feed_forward(m, f, u);
+		if (m->tap && (l == 2 || l == 6 || l == 10 || l == 18 || l == 22))
+			MY_ROWS(r, m, u)
+				COPY((uint8_t *)(m->tap + ((size_t)r * 5 + (l == 18 ? 3 : l == 22 ? 4 : l / 4)) * H), (const uint8_t *)m->m->X[r], 4 * H);
 	}
 	if (head)
 		output(m, head == 1 ? n - 1 : 0, u);
+last:
 	SYNC_ALL(m, u);
 	return 1;
 }
@@ -713,7 +761,7 @@ void llm_commit(llm *m, const uint8_t *row, int n)
 				uint8_t *k = m->K[a] + (size_t)h * N * HD, *v = m->V[a] + (size_t)h * N * HD;
 				for (int j = 0; j < HD; j++) {
 					k[d / 32 * 4096 + j / 4 * 128 + d % 32 * 4 + j % 4] = k[s / 32 * 4096 + j / 4 * 128 + s % 32 * 4 + j % 4];
-					v[(size_t)(j / 32) * N * 32 + d / 4 * 128 + j % 32 * 4 + d % 4] = v[(size_t)(j / 32) * N * 32 + s / 4 * 128 + j % 32 * 4 + s % 4];
+					v[vplace(N, d, j)] = v[vplace(N, s, j)];
 				}
 				m->KS[a][h * N + d] = m->KS[a][h * N + s];
 				m->VS[a][h * N + d] = m->VS[a][h * N + s];
@@ -748,3 +796,5 @@ void llm_logits(llm *m, int row, float *out)
 	}
 	m->k = k;
 }
+
+#include "draft.c"

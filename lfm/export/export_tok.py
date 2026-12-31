@@ -9,6 +9,13 @@ for k,i in v.items(): S[i]=bytes(u2b[c] for c in k)
 base=len(v)
 for a in t['added_tokens']: S[a['id']]=a['content'].encode(); assert a['id']>=base
 f=np.load(R+'dl/lfm3-metal/token_freq_mix.npy',allow_pickle=False).astype(np.float64); f=np.pad(f,(0,max(0,nt-len(f))))[:nt]; f[base:]=f.max()*2; f[np.array([i for i in range(base) if len(S[i])==1])]+=1
+# CYR: every token with a Cyrillic letter comes before place 48,000, where the drafter's list ends
+_bs=list(range(33,127))+list(range(161,173))+list(range(174,256)); _u={chr(b):b for b in _bs}; _n=0
+for _b in range(256):
+    if _b not in _bs: _u[chr(256+_n)]=_b; _n+=1
+_cut=np.sort(f)[::-1][20000]
+for _k,_i in v.items():
+    if _i<len(f) and any(0xd0<=_u.get(c,0)<=0xd3 for c in _k) and f[_i]<_cut: f[_i]=_cut
 order=np.lexsort((np.arange(nt),-f)); np.save(R+'out/order.npy',order.astype(np.int64)); col=np.empty(nt,np.int32); col[order]=np.arange(nt)
 def h(b):
     x=2166136261

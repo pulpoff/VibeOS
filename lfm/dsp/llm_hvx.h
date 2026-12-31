@@ -5,10 +5,10 @@
 #define RMPY Q6_Vw_vrmpyacc_VwVubRb
 #define UH(m) ((m) * 0x10001u)
 
-/* one row (plain, not interleaved): two groups at a time, so that both multipliers have an accumulator of their own */
-static void q4_row1(const s8 *a, const s32 *gs, int K, const u8 *p, s32 *out)
+/* one row (plain, not interleaved): two groups at a time, so that both multipliers have an accumulator of their own; S runs on */
+static inline V q4_sum1(const s8 *a, const s32 *gs, int K, const u8 *scales, const u8 *weights, V S)
 {
-	const V *sc = (const V *)(p + 128), *w = (const V *)(p + 128 + K), low = SPW(0x0f0f0f0f); const s32 *x = (const s32 *)a; V S = Q6_V_vzero();
+	const V *sc = (const V *)scales, *w = (const V *)weights, low = SPW(0x0f0f0f0f); const s32 *x = (const s32 *)a;
 	for (int g = 0; g < K / 32; g += 4) {
 		W s = Q6_Wh_vunpack_Vb(*sc++);
 		for (int h = 0; h < 2; h++, gs += 2, x += 16, w += 8) {
@@ -20,8 +20,9 @@ static void q4_row1(const s8 *a, const s32 *gs, int K, const u8 *p, s32 *out)
 			S = Q6_Vw_vdmpyacc_VwVhVh_sat(S, Q6_Vh_vshuffe_VhVh(u, t), sh);
 		}
 	}
-	*(V *)out = Q6_Vw_vmpye_VwVuh(S, *(const V *)p);
+	return S;
 }
+static void q4_row1(const s8 *a, const s32 *gs, int K, const u8 *p, s32 *out) { *(V *)out = Q6_Vw_vmpye_VwVuh(q4_sum1(a, gs, K, p + 128, p + 128 + K, Q6_V_vzero()), *(const V *)p); }
 /* up to eight packed rows */
 static void q4_row8(const s8 *a, const s32 *gs, int rows, int K, const u8 *p, s32 *out, int stride)
 {
@@ -45,17 +46,18 @@ static void q4_row8(const s8 *a, const s32 *gs, int rows, int K, const u8 *p, s3
 	for (int r = 0; r < rows; r++) *(V *)(out + r * stride) = Q6_Vw_vmpye_VwVuh(S[r], *(const V *)p);
 }
 #include "q4_kern8.h"
+#include "q4_kernn.h"
 /* the matrix w (N outputs in panels of 32) times rows of K inputs.  More than 2048 inputs go in parts, so that a part of eight rows stays in the
  * first-level cache.  Weights are fetched one part ahead of the one in work. */
 enum { PART = 2048, RB = 4 };				/* at most 32 rows */
 /* what the kernel reads again for every panel lies in the DSP's own memory (VTCM): in the cache the passing weights pushed out 7 % of it a panel */
-typedef struct { V corr[RB][PART / 64 * 8 + 8], even[RB][PART / 64 + 2], splat[8], room[2][PART / 64 + 2 + 8]; } own_t;
+typedef struct { V corr[RB][PART / 64 * 8 + 8], even[RB][PART / 64 + 2], splat[8], room[2][PART / 64 + 2 + 8], acc[2048 / 32 * 8]; } own_t;
+enum { MODE0 = 16 };
 static own_t own_ram __attribute__((aligned(128))), *own = &own_ram;
 #define corr own->corr
 #define even own->even
 #define splat own->splat
 static volatile u32 sum_calls;				/* new inputs: count of group_sums() */
-static u32 variant;
 /* fetch ahead, but never past the end of a buffer: an address nobody owns brings the whole program down */
 static const u8 *ends[16]; static int nends;
 static inline void ahead(const void *q, u32 n, const void *from)
@@ -69,13 +71,9 @@ static inline void ahead(const void *q, u32 n, const void *from)
 static struct { volatile u32 n; u32 pad[31]; } came[2] __attribute__((aligned(128)));
 static volatile u32 lonely;				/* the other did not come within two seconds: give up waiting */
 extern u64 HAP_perf_get_time_us(void);
-static s32 came_n(int u) { return came[u].n; }
-static volatile s32 *trace[2];			/* where each unit was last, written through to memory: it survives a crash of the DSP */
 extern int qurt_mem_cache_clean(u32 addr, u32 size, int op, int type);
-static void mark(int u, int where, s32 a, s32 b) { volatile s32 *t = trace[u]; if (!t) return; t[0]++; t[1] = where; t[2] = a; t[3] = b; t[4] = came_n(u); qurt_mem_cache_clean((u32)t, 32, 0, 1); }
 static void __attribute__((noinline)) meet(int u)	/* never inlined: no read may move across it */
 {
-	mark(u, 0, (s32)__builtin_return_address(0), 0);
 	u32 me = came[u].n + 1, spin = 0; u64 t = 0;
 	asm volatile("barrier" : : : "memory"); came[u].n = me;
 	while ((s32)(came[!u].n - me) < 0) { asm volatile("pause(#8)"); if (++spin == 100000) { u64 z = HAP_perf_get_time_us(); spin = 0; if (!t) t = z; if (z - t > 2000000 || lonely) { lonely = 1; return; } } }
@@ -94,38 +92,56 @@ static void spread(const s32 *gs, int rows, int G, int g0, int n, int u, int k)	
 	}
 	if (one && k > 1) meet(u);
 }
-/* two units: more than eight rows are shared by rows, so both read the same panel at the same time and it comes from memory once;
- * up to eight rows are shared by panels, taken in pairs.  Unit 0 fetches for both. */
+/* A matrix lies in panels of 32 outputs: 128 bytes of factors, the scales, the weights.  More than 2048 inputs are read in several sweeps, so that
+ * eight rows of a sweep's inputs stay in the first-level cache.  The model's own wide matrices (7680 inputs) lie in the file in just this order:
+ * the factors of all 64 panels, then sweep by sweep scales and weights; in panels they lay 128 KB apart, on the same few places of the cache. */
+enum { SWEEP = 1920, WIDE = 4 * SWEEP, HEADS = 64 * 128 };
+static inline const u8 *swept(const u8 *w, int c, int j) { return w + HEADS + (j / SWEEP * 64 + c) * 17 * SWEEP; }
+/* asks for panel c of the sweep that begins at input j; past the last panel comes the next sweep, past the last sweep the next matrix */
+static inline void soon_panel(const u8 *w, int c, int P, int j, int part, int K, int B)
+{
+	if (K == WIDE) { ahead(swept(w, c, j), 17 * SWEEP, w); return; }
+	if (part == K) { ahead(w + c * B, B, w); return; }
+	if (c >= P) { c -= P; j += part; if (j >= K) return; }
+	ahead(j ? w + c * B + 128 + j : w + c * B, j ? part : part + 128, w); ahead(w + c * B + 128 + K + j * 16, part * 16, w);
+}
+/* two units: up to eight rows are shared by panels, each unit runs through its own and they meet after every sweep; more rows are shared by
+ * rows, both read the same panel at the same time and it comes from memory once */
 static void v_panels_q4(const s8 *p8, const s32 *gs, int rows, int K, const u8 *w, int N, s32 *out, int stride, int u, int k)
 {
-	const int B = 128 * (1 + K / 128 + K / 8), part = K <= PART ? K : 1920, alone = rows % 8 == 1, R = rows - alone, byrow = k > 1 && R > 8, step = k > 1 && !byrow ? 2 : 1;
-	V *scale = own->room[u], *S = own->room[u] + PART / 64 + 2;	/* not on the stack: the second caller's is small */
+	const int B = 128 * (1 + K / 128 + K / 8), P = N / 32, wide = K == WIDE, part = K <= PART ? K : wide ? SWEEP : PART, alone = rows % 8 == 1, R = rows - alone;
+	const int byrow = k > 1 && R > 8, step = byrow ? 1 : k, mine = byrow ? 0 : u;
+	/* unfinished sums stay in the DSP's own memory, or the weights would push them out of the cache; there too, not on the stack: the second caller's is small */
+	const int stay = part < K && R <= 8 && P <= 64;
+	V *scale = own->room[u], *S = own->room[u] + PART / 64 + 2;
 	if (alone) {
-		for (int c = 32 * u; c < N; c += 32 * k) { const u8 *p = w + c / 32 * B; ahead(p + k * B, B, p); q4_row1(p8 + R * K, gs + R * K / 32, K, p, out + R * stride + c); }
+		const s8 *a = p8 + R * K; const s32 *g = gs + R * K / 32; s32 *o = out + R * stride;
+		if (!wide) for (int c = u; c < P; c += k) { const u8 *p = w + c * B; ahead(p + k * B, B, p); q4_row1(a, g, K, p, o + c * 32); }
+		else for (int j = 0; j < K; j += part) for (int c = u; c < P; c += k) {
+			const u8 *q = swept(w, c, j); V *s = own->acc + c;
+			ahead(q + k * 17 * SWEEP, 17 * SWEEP, w);
+			*s = q4_sum1(a + j, g + j / 32, part, q, q + SWEEP, j ? *s : Q6_V_vzero());
+			if (j + part == K) *(V *)(o + c * 32) = Q6_Vw_vmpye_VwVuh(*s, ((const V *)w)[c]);
+		}
 		if (!R) return;
 		if (k > 1) meet(u);
 	}
 	for (int j = 0; j < K; j += part) {
 		if (j && k > 1 && !byrow) meet(u);		/* the other may still be reading the first values of the part before */
 		spread(gs, R, K / 32, j / 32, part / 32, u, k);
-		for (int c = 0; c < N; c += 32 * step) {
-			const u8 *q = w + c / 32 * B + 128 + K + j * 16;
-			const int pieces = variant & 4 ? 4 : 1;	/* the next panel is fetched whole, or in quarters while this one is in work */
-			if (!u && !(variant & 8) && pieces == 1) for (int i = 0; i < step; i++) {
-				const int a = variant & 1 ? 2 : 1;	/* panels ahead */
-				if (a == 2 && !c) ahead(q + (step + i) * B, part * 16, q);
-				ahead(c + 32 * a * step < N || part == K ? q + (a * step + i) * B : w + i * B + 128 + K + (j + part) * 16, part * 16, w);
-			}
-			if (k > 1) meet(u);
-			if (step == 2) { q += u * B; if (c + 32 * u >= N) break; }
-			const u8 *p = q - j * 16 - K - 128; const V *sc = (const V *)(p + 128 + j), M = *(const V *)p; const int cc = c + (step == 2 ? 32 * u : 0);
+		if (wide && !u && j + part == K) ahead(w, HEADS, w);
+		for (int c = mine; c < P; c += step) {
+			if (!byrow || !u) soon_panel(w, c + step, P, j, part, K, B);
+			if (byrow) meet(u);
+			const u8 *p = w + c * B, *q = wide ? swept(w, c, j) + SWEEP : p + 128 + K + j * 16; const V *sc = (const V *)(wide ? q - SWEEP : p + 128 + j);
 			for (int i = 0; i < part / 128; i++) { W h = Q6_Wh_vunpack_Vb(sc[i]); scale[2 * i] = LO(h); scale[2 * i + 1] = HI(h); }
 			for (int b = byrow ? u : 0; b * 8 < R; b += byrow ? k : 1) {
-				const int n = R - b * 8 < 8 ? R - b * 8 : 8; s32 *o = out + b * 8 * stride + cc;
-				for (int r = 0; r < 8; r++) S[r] = j && r < n ? *(V *)(o + r * stride) : Q6_V_vzero();
-				if (pieces == 1) q4_kern8(p8 + b * 8 * K + 8 * j, q, corr[b], even[b], scale, splat, S, part / 64);
-				else for (int i = 0; i < 4; i++) { const int h = part / 256; ahead(q + step * B + i * h * 1024, h * 1024, q); q4_kern8(p8 + b * 8 * K + 8 * j + i * h * 512, q + i * h * 1024, corr[b] + i * h * 8, even[b] + i * h, scale + i * h, splat, S, h); }
-				for (int r = 0; r < n; r++) *(V *)(o + r * stride) = j + part < K ? S[r] : Q6_Vw_vmpye_VwVuh(S[r], M);
+				const int n = R - b * 8 < 8 ? R - b * 8 : 8; s32 *o = out + b * 8 * stride + c * 32;
+				if (stay) S = own->acc + c * 8;
+				if (!stay || !j) for (int r = 0; r < 8; r++) S[r] = j && r < n ? *(V *)(o + r * stride) : Q6_V_vzero();
+				(n <= 4 ? q4_kern4 : n <= 6 ? q4_kern6 : q4_kern8)(p8 + b * 8 * K + 8 * j, q, corr[b], even[b], scale, splat, S, part / 64);
+				if (j + part == K) { const V M = wide ? ((const V *)w)[c] : *(const V *)p; for (int r = 0; r < n; r++) *(V *)(o + r * stride) = Q6_Vw_vmpye_VwVuh(S[r], M); }
+				else if (!stay) for (int r = 0; r < n; r++) *(V *)(o + r * stride) = S[r];
 			}
 		}
 	}
@@ -143,14 +159,21 @@ static void l_pack8(const s8 *a, int lda, int m, int k, s8 *o)
 	v_pack8(a, lda, n, k, o);
 	if (alone) for (int j = 0; j < k; j += 128) ST(o + n * k + j, LD(a + n * lda + j));
 }
+static lut_t sig_t, exp_t; static const s16 *sig_of, *exp_of; static u8 spread_ix[2][128] __attribute__((aligned(128)));
+static void sig_load(const s16 *sig) { lut_load(&sig_t, sig); sig_of = sig; }
+static void exp_load(const s16 *tab) { static s16 v[512] __attribute__((aligned(128))); for (int i = 0; i < 256; i++) v[i] = tab[i], v[i + 256] = tab[i] - tab[i + 1]; lut_load(&exp_t, v); exp_of = tab; }
+static void ix_load(void)
+{
+	for (int i = 0; i < 64; i++) spread_ix[0][2 * i] = i / 16, spread_ix[0][2 * i + 1] = 4 + i / 16, spread_ix[1][2 * i] = 8 + i / 16, spread_ix[1][2 * i + 1] = 12 + i / 16;
+}
+static void tables(const s16 *sig, const s16 *tab) { sig_load(sig); exp_load(tab); ix_load(); }	/* unit 0, before the units first meet: later nobody writes them */
 static void l_swish_s16(const s16 *x, int n, int shl, const s16 *sig, s16 *y)
 {
-	static lut_t t; static const s16 *have;
-	if (have != sig) { lut_load(&t, sig); have = sig; }
+	if (sig_of != sig) sig_load(sig);
 	for (int i = 0; i < n; i += 128) {
 		V a = LD(x + i), b = LD(x + i + 64), p = a, q = b; W s;
 		for (int k = 0; k < shl; k++) p = Q6_Vh_vadd_VhVh_sat(p, p), q = Q6_Vh_vadd_VhVh_sat(q, q);
-		s = lut_s16(&t, p, q); ST(y + i, MULR(a, LO(s))); if (n - i > 64) ST(y + i + 64, MULR(b, HI(s)));
+		s = lut_s16(&sig_t, p, q); ST(y + i, MULR(a, LO(s))); if (n - i > 64) ST(y + i + 64, MULR(b, HI(s)));
 	}
 }
 static void v_group_sums(const s8 *a, int K, s32 *g)	/* four vectors = 128 inputs give four sums */
@@ -239,14 +262,14 @@ static void v_scores_block(const s8 *q, const s32 *qsum, int rows, const u8 *k, 
 }
 static u32 v_softmax_s16(const s32 *s, int n, int sh, u32 m, const s16 *tab, s16 *p)
 {
-	static lut_t t; static const s16 *have; V mx = LD(s), sum = Q6_V_vzero(), low = SPH(255);
-	if (have != tab) { static s16 v[512]; for (int i = 0; i < 256; i++) v[i] = tab[i], v[i + 256] = tab[i] - tab[i + 1]; lut_load(&t, v); have = tab; }
+	V mx = LD(s), sum = Q6_V_vzero(), low = SPH(255);
+	if (exp_of != tab) exp_load(tab);
 	for (int i = 32; i < n; i += 32) mx = Q6_Vw_vmax_VwVw(mx, LD(s + i));
 	mx = SPW(maxw(mx));
 	for (int i = 0; i < n; i += 128) {
 #define D(o) Q6_Vuw_vlsr_VuwR(Q6_Vw_vsub_VwVw(mx, LD(s + i + o)), sh)
 #define Z(o) ({ W z = Q6_Wuw_vmpy_VuhRuh(Q6_Vh_vdeal_Vh(Q6_Vuh_vsat_VuwVuw(D(o + 32), D(o))), UH(m)); Q6_Vuh_vsat_VuwVuw(Q6_Vuw_vlsr_VuwR(HI(z), 15), Q6_Vuw_vlsr_VuwR(LO(z), 15)); })
-		V a = Z(0), b = n - i > 64 ? Z(64) : a, x = Q6_Vb_vshuffo_VbVb(b, a); W v = lut16(x, t.v), d = lut16(x, t.v + 4), e;
+		V a = Z(0), b = n - i > 64 ? Z(64) : a, x = Q6_Vb_vshuffo_VbVb(b, a); W v = lut16(x, exp_t.v), d = lut16(x, exp_t.v + 4), e;
 #define P(u, z) ({ e = Q6_Wuw_vmpy_VuhVuh(u(d), Q6_V_vand_VV(z, low)); Q6_Vh_vsub_VhVh(u(v), Q6_Vuh_vasr_VuwVuwR_sat(HI(e), LO(e), 8)); })
 		a = P(LO, a); a = first(a, 2 * (n - i)); ST(p + i, a); sum = Q6_Vw_vdmpyacc_VwVhRb(sum, a, 0x01010101);
 		if (n - i > 64) { b = P(HI, b); b = first(b, 2 * (n - i - 64)); ST(p + i + 64, b); sum = Q6_Vw_vdmpyacc_VwVhRb(sum, b, 0x01010101); }
@@ -286,6 +309,30 @@ static void v_values_block(const s8 *hi, const s8 *lo, u32 wsum, int n, const u8
 	for (int t = 0; t < n / 4; t++) h = RMPY(h, b[t], x[t]), l = RMPY(l, b[t], y[t]);
 	ST(out, Q6_Vw_vsub_VwVw(Q6_Vw_vadd_VwVw(Q6_Vw_vasl_VwR(h, 7), l), SPW(128 * wsum)));
 }
+static void v_weave(const s8 *hi, const s8 *lo, u32 step, int n, s8 *w)
+{
+	for (int t = 0; t < n; t += 128, w += 1024) {	/* eight vectors, riffled three times */
+		V a[8], b[8];
+		for (int q = 0; q < 4; q++) a[q] = LD(hi + q * step + t), a[q + 4] = LD(lo + q * step + t);
+#define RIFFLE(x, y) for (int i = 0; i < 4; i++) { W r = Q6_W_vshuff_VVR(x[i + 4], x[i], -4); y[2 * i] = LO(r); y[2 * i + 1] = HI(r); }
+		RIFFLE(a, b) RIFFLE(b, a) RIFFLE(a, b)
+#undef RIFFLE
+		for (int i = 0; i < 8; i++) ST(w + 128 * i, b[i]);
+	}
+}
+/* every vector of values is loaded once for four queries */
+static void v_values_four(const s8 *w, int n, const u8 *v, s32 *const out[4])
+{
+	const V *b = (const V *)v; V h0 = Q6_V_vzero(), h1 = h0, h2 = h0, h3 = h0, l0 = h0, l1 = h0, l2 = h0, l3 = h0; const u64 *x = (const u64 *)w;
+	for (int t = 0; t < n / 4; t++, x += 4) {
+		const V k = b[t]; const u64 p = x[0], q = x[1], r = x[2], s = x[3];
+		h0 = RMPY(h0, k, (s32)p); h1 = RMPY(h1, k, (s32)(p >> 32)); h2 = RMPY(h2, k, (s32)q); h3 = RMPY(h3, k, (s32)(q >> 32));
+		l0 = RMPY(l0, k, (s32)r); l1 = RMPY(l1, k, (s32)(r >> 32)); l2 = RMPY(l2, k, (s32)s); l3 = RMPY(l3, k, (s32)(s >> 32));
+	}
+#define OUT(q) ST(out[q], Q6_Vw_vadd_VwVw(LD(out[q]), Q6_Vw_vadd_VwVw(Q6_Vw_vasl_VwR(h##q, 7), l##q)));
+	OUT(0) OUT(1) OUT(2) OUT(3)
+#undef OUT
+}
 
 /* 128 tokens at a time: each byte holds two groups of four signs, each group is one look into a table of its 16 sums */
 static void v_first_look(const s8 *a, const u8 *w, const u16 *f, int blocks, s32 *id)
@@ -312,4 +359,35 @@ static void v_first_look(const s8 *a, const u8 *w, const u16 *f, int blocks, s32
 		ST(v, e); ST(v + 64, o);
 		for (int c = 0; c < 128; c++) { int k = 63, z = v[c]; if (z <= val[k]) continue; for (; k && val[k - 1] < z; k--) val[k] = val[k - 1], id[k] = id[k - 1]; val[k] = z; id[k] = b * 128 + c; }
 	}
+}
+
+/* ---- the drafter's */
+static void v_dconv_s16(const s16 *x0, const s16 *x1, const s16 *base, const s16 *kc, const int f[4], s32 *y, int n)
+{
+	const s32 f0 = UH(f[0]), f1 = UH(f[1]), f2 = UH(f[2]), f3 = UH(f[3]);
+	if (!spread_ix[1][1]) ix_load();
+	for (int g = 0; g < n / 256; g++) {	/* 16 coefficients, each for 16 channels: spread by table */
+		V t0 = Q6_Vh_vshuff_Vh(LD(kc + g / 4 * 64)), t1 = Q6_Vh_vshuff_Vh(LD(kc + 128 + g / 4 * 64));
+		for (int j = 0; j < 2; j++) {
+			V i = *(V *)spread_ix[j]; W k0 = Q6_Wh_vlut16_VbVhR_nomatch(i, t0, g & 3), k1 = Q6_Wh_vlut16_VbVhR_nomatch(i, t1, g & 3);
+			for (int h = 0; h < 2; h++) {
+				const int c = g * 256 + j * 128 + h * 64; W p, r;
+				p = Q6_Ww_vmpy_VhRh(LD(base + c), f0); r = Q6_Ww_vmpy_VhRh(h ? HI(k0) : LO(k0), f1); p = Q6_Ww_vadd_WwWw(p, r);
+				V a = Q6_Vh_vasr_VwVwR_rnd_sat(HI(p), LO(p), 15); r = Q6_Ww_vmpy_VhVh(a, LD(x0 + c));
+				if (x1) {
+					W q = Q6_Ww_vmpy_VhRh(LD(base + n + c), f2), e = Q6_Ww_vmpy_VhRh(h ? HI(k1) : LO(k1), f3); q = Q6_Ww_vadd_WwWw(q, e);
+					a = Q6_Vh_vasr_VwVwR_rnd_sat(HI(q), LO(q), 15); r = Q6_Ww_vadd_WwWw(r, Q6_Ww_vmpy_VhVh(a, LD(x1 + c)));
+				}
+				r = WORDS(r); ST(y + c, LO(r)); ST(y + c + 32, HI(r));
+			}
+		}
+	}
+}
+static void v_shift_s32(s32 *x, int n, int s) { for (int i = 0; i < n; i += 32) ST(x + i, Q6_Vw_vasr_VwR(LD(x + i), s)); }
+static s32 v_max_s32(const s32 *x, int n) { V m = LD(x); for (int i = 32; i < n; i += 32) m = Q6_Vw_vmax_VwVw(m, LD(x + i)); return maxw(m); }
+static void v_follow16(const s8 *p, const s16 *h, const s8 *s, const s32 id[16], s32 out[16])
+{
+	V a[4];
+	for (int i = 0; i < 2; i++) { W x = Q6_Wh_vunpack_Vb(LD(p + 128 * i)), l = Q6_Ww_vmpy_VhVh(LO(x), LD(h + 128 * i)), g = Q6_Ww_vmpy_VhVh(HI(x), LD(h + 128 * i + 64)); a[2 * i] = Q6_Vh_vasr_VwVwR_rnd_sat(HI(l), LO(l), 8); a[2 * i + 1] = Q6_Vh_vasr_VwVwR_rnd_sat(HI(g), LO(g), 8); }
+	for (int c = 0; c < 16; c++) { const s8 *y = s + (size_t)id[c] * 256; W k = Q6_Wh_vunpack_Vb(LD(y)), l = Q6_Wh_vunpack_Vb(LD(y + 128)); V t = Q6_Vw_vdmpy_VhVh_sat(a[0], LO(k)); t = Q6_Vw_vdmpyacc_VwVhVh_sat(t, a[1], HI(k)); t = Q6_Vw_vdmpyacc_VwVhVh_sat(t, a[2], LO(l)); t = Q6_Vw_vdmpyacc_VwVhVh_sat(t, a[3], HI(l)); out[c] = sumw(t); }
 }

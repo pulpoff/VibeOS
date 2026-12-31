@@ -13,3 +13,7 @@ c3dabc27 rope_s16, rope_row
 155c84dc softmax, weigh, split_u14
 ac5294ce values_block
 5ca9efa4 first_look
+82add460 dconv_s16
+1cf7b8ae shift_s32, max_s32
+1d9e425b follow16
+d12b0b44 values_four
