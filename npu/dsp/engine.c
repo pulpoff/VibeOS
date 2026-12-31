@@ -7,6 +7,7 @@
 #include "../engine/draft.h"
 #include "../engine/tok.h"
 #include "../engine/eye.h"
+#include "../hear/quiet.h"
 #include "rpc.h"
 #include "ring.h"
 #include <poll.h>
@@ -104,6 +105,7 @@ static void read_words(int u)	/* a unit's call: unit 1 works with the addresses 
 	a[e] = (struct fastrpc_invoke_args)DMA(answer, answer.n); a[e + 1] = (struct fastrpc_invoke_args)ARG(side->q, 160);
 	side->result[u] = rpc_call(module, SC(3, e, 2), a);
 }
+static int ring_ready(void) { static int is; if (!is && !(is = ring_open(&ring))) perror("io_uring"); return is; }
 static int words_open(void)	/* the memory, once, large enough for either model */
 {
 	const struct file_head *h = NULL; struct stat st; int f; size_t cut = 0;
@@ -124,7 +126,7 @@ static int words_open(void)	/* the memory, once, large enough for either model *
 	work = rpc_take(WORK); answer = rpc_take(65536); seen = rpc_take(E_ROWS * E_WIDTH * 4);
 	for (int i = 0; i < np; i++) piece[i] = rpc_take(cuts[i + 1] - cuts[i] + 4096);
 	signs = rpc_take(nsigns + 32768 + 4096); draft_ = rpc_take(dcut + 4096); draft2 = rpc_take(ndraft - dcut + 4096); room = rpc_take(8 << 20);
-	if (!ring_open(&ring)) { perror("io_uring"); return 0; }
+	if (!ring_ready()) return 0;
 	team_start(&readers, read_words);
 	return 1;
 }
@@ -233,6 +235,37 @@ static int look(void)	/* it looks while the words' weights come in */
 	return 1;
 }
 
+/* ---- hearing: one vector unit is a dozen times faster than anyone speaks */
+enum { FRAME = 1280 };		/* samples */
+static int hear(void)
+{
+	static struct dma weights, room, pcm, words; static uint32_t hears; static int most; const double t = now(); int len = 0;
+	if (!most) {
+		char p[512]; uint32_t none = 0, need = 0, h[9];		/* hear/fmt.h: magic, size, ..., the longest piece in 80 ms */
+		snprintf(p, sizeof p, "%s/fastconformer/hear.bin", dir);
+		int f = open(p, O_RDONLY | O_CLOEXEC | O_DIRECT), g = open(p, O_RDONLY | O_CLOEXEC);
+		if (f < 0 || g < 0 || pread(g, &h, sizeof h, 0) != sizeof h || h[0] != 0x32545453) return 0;
+		if (!ring_ready()) return 0;
+		weights = rpc_take(h[1] + 4096); const int ok = ring_read(&ring, f, 0, h[1], weights.p); close(f); close(g);
+		if (!ok || (!hears && !(hears = rpc_module("hear")))) return 0;
+		struct fastrpc_invoke_args a[] = { ARG(&none, 4), DMA(weights, weights.n), ARG(&need, 4) };
+		if (rpc_call(hears, SC(1, 2, 1), a) || !need) return 0;
+		room = rpc_take(need); pcm = rpc_take(2 * h[8] * FRAME); words = rpc_take(E_TEXT); most = h[8] * FRAME;
+	}
+	*s->text = 0;
+	for (int at = 0; at < s->n && !s->stop;) {
+		uint32_t n = s->n - at > most ? quiet_place(s->sound + at, most) : s->n - at, o[2];
+		memcpy(pcm.p, s->sound + at, 2 * n);
+		struct fastrpc_invoke_args a[] = { ARG(&n, 4), DMA(weights, weights.n), DMA(room, room.n), DMA(pcm, pcm.n), DMA(words, words.n), ARG(o, 8) };
+		const int r = rpc_call(hears, SC(2, 4, 2), a);
+		if (r) { fprintf(stderr, "the DSP refused to hear: %x\n", r); return 0; }
+		if (o[0] && len + (int)o[0] + 2 < E_TEXT) { if (len) s->text[len++] = ' '; memcpy(s->text + len, words.p, o[0]); s->text[len += o[0]] = 0; }
+		at += n;
+	}
+	fprintf(stderr, "%.1f s heard in %.2f s\n", s->n / 16000., now() - t);
+	return 1;
+}
+
 /* ---- */
 #define DEVICE "/dev/fastrpc-cdsp"
 static int dsp_here(void)	/* the DSP's version, its two vector units and the shell are this chip's */
@@ -257,6 +290,7 @@ static int dsp_serve(struct shared *shared)
 	case JOB_READ: return words(0);
 	case JOB_WRITE: return words(1);
 	case JOB_LOOK: return look();
+	case JOB_HEAR: return hear();
 	}
 	return 0;
 }
@@ -274,9 +308,10 @@ static const struct engine_pack packs[] = {
 	{ "lfm3-vl", "eyes", {
 		{ "model", "LFM3-VL-2B-QAD-Q4_0.gguf", "vl.bin" }, { "signs", "vl.bin", "vl.sgn" }, { "draft", "LFM3-VL-2B-DFlash2-Q4_0.gguf", "vl.draft" },
 		{ "eye", "mmproj-LFM3-VL-2B-F16.gguf", "eye.bin" } } },
+	{ "fastconformer", "hearing", { { "hear", "model.onnx", "hear.bin" } } },
 	{ 0 }
 };
 const struct engine engine_sm7150 = {
-	.name = "DSP", .here = dsp_here, .can = 1 << JOB_LOAD | 1 << JOB_READ | 1 << JOB_WRITE | 1 << JOB_LOOK,
+	.name = "DSP", .here = dsp_here, .can = 1 << JOB_LOAD | 1 << JOB_READ | 1 << JOB_WRITE | 1 << JOB_LOOK | 1 << JOB_HEAR,
 	.packs = packs, .state = "dsp2", .vocabulary = dsp_vocabulary, .open = dsp_open, .serve = dsp_serve,
 };

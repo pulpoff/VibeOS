@@ -12,7 +12,7 @@ typedef struct {
 	int F1, F2, F3, block;			/* block: rows taken through a feed-forward pair at a time */
 	s16 *lm, *mel, *r0, *r1, *px, *flat, *zero, *x, *y, *z, *q, *k, *v, *av, *mulk, *rk, *mxk, *two;
 	s32 (*re)[32], (*im)[32], (*pw)[32], *acc, *score, *bzero;
-	s8 *a, *au, *av8, *ak, *p, *p2; u8 *kp, *vp; rowq *rq, *rv; rowin *ri, *rw, *rw2;
+	s8 *pk, *a, *au, *av8, *ak, *p, *p2; u8 *kp, *vp; rowq *rq, *rv; rowin *ri, *rw, *rw2;
 	s16 *cell, *hs, *in, *gate, *je, *jp, *js, *jo; int *ids;
 	u64 mac[OP_N], t[OP_N]; u32 clamped;	/* rows whose factor did not fit: has to stay 0 */
 } stt;

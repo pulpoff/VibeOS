@@ -38,7 +38,7 @@ enum at { FREE, COMING, WAITING, SERVED, GOING };		/* a connection: nobody, its 
 static struct conn { enum at at; int fd, len, sent, outlen; unsigned turn, born; char *body; int nbody; char in[IN], out[OUT]; } conns[CONNS];
 static const struct engine *const engines[] = { &engine_sm7150 }, *engine_here;
 static struct conn *busy; static unsigned turns, births;
-static struct shared *sh; static int ep, go = -1, bell, engine_fd = -1, model_now = -1; static pid_t engine;
+static struct shared *sh; static int ep, go = -1, bell, engine_fd = -1, model_now = -1; static pid_t engine; static enum engine_job did;	/* the newest job */
 #define DOING() __atomic_load_n(&sh->job, __ATOMIC_ACQUIRE)
 static char dir[256], cache[200]; static int rest = 240;	/* and gone after so many quiet seconds */
 
@@ -75,7 +75,7 @@ static void engine_do(enum engine_job job)
 		engine_fd = syscall(SYS_pidfd_open, engine, 0);
 		watch(engine_fd, EPOLLIN, ENGINE);
 	}
-	sh->stop = 0; sh->written = 0;
+	sh->stop = 0; sh->written = 0; did = job;
 	if (job == JOB_LOOK) sh->model = MODEL_SEES;
 	if (job == JOB_READ || ((job == JOB_LOAD || job == JOB_LOOK) && sh->model != model_now)) live.len = 0;
 	if (job <= JOB_LOOK) model_now = sh->model;
@@ -135,6 +135,7 @@ static int ready(const struct engine_pack *k)
 	return 1;
 }
 static const struct engine_pack *pack(const char *id) { for (const struct engine_pack *k = engine_here->packs; k->id; k++) if (!strcmp(k->id, id)) return k; return NULL; }
+static int kind_ready(const char *kind) { for (const struct engine_pack *k = engine_here->packs; k->id; k++) if (!strcmp(k->kind, kind) && ready(k)) return 1; return 0; }
 static int has(const char *id) { const struct engine_pack *k = pack(id); return k && ready(k); }
 static void convert(void)	/* the next step that can be done */
 {
@@ -329,11 +330,30 @@ static void chat_done(void)		/* the engine has done its part */
 	}
 }
 
+/* ---- hearing */
+static void hear_begin(struct conn *c)		/* the body: 16-bit samples, the low byte first, one channel, 16 kHz */
+{
+	if (!(engine_here->can >> JOB_HEAR & 1) || !kind_ready("hearing")) { whole(c, "503 Service Unavailable", "{\"error\":{\"message\":\"The model is not on this phone yet.\",\"code\":\"absent\"}}\n"); return; }
+	sh->n = c->nbody / 2;
+	if (sh->n > E_SOUND) { whole(c, "413 Content Too Large", "{\"error\":{\"message\":\"One minute at most.\"}}\n"); return; }
+	memcpy(sh->sound, c->body, 2 * sh->n);
+	engine_do(JOB_HEAR);
+}
+static void hear_done(void)
+{
+	static char said[2 * E_TEXT + 32]; const int n = snprintf(said, sizeof said, "{\"text\":\"");
+	const int m = js_quoted(sh->text, strlen(sh->text), said + n, sizeof said - n - 8);
+	(void)m; strcat(said, "\"}\n");
+	whole(busy, "200 OK", said);
+}
+
 /* ---- requests */
+static int asks(const struct conn *c, const char *path) { return strstr(c->in, path) != NULL; }
 static void begin(struct conn *c)
 {
 	busy = c; c->at = SERVED;
-	if (!strncmp(c->in, "POST ", 5) && strstr(c->in, "/v1/chat/completions ")) chat_begin(c);
+	if (!strncmp(c->in, "POST ", 5) && asks(c, "/v1/chat/completions ")) chat_begin(c);
+	else if (!strncmp(c->in, "POST ", 5) && asks(c, "/v1/audio/transcriptions ")) hear_begin(c);
 	else whole(c, "404 Not Found", "{\"error\":{\"message\":\"There is nothing here.\"}}\n");
 }
 static void next_one(void)	/* the one that waits longest */
@@ -379,7 +399,7 @@ static void engine_ended(void)
 	int status; waitpid(engine, &status, 0); close(engine_fd);
 	fprintf(stderr, "the engine has ended (%x)\n", status);
 	engine = 0; sh->job = JOB_NONE; model_now = -1; live.len = 0; seen = 0;
-	if (busy) { if (strstr(busy->in, "/chat/completions ")) put(busy, "data: {\"error\":{\"message\":\"The phone's %s gave up.\",\"code\":\"engine\"}}\n\n", engine_here->name); end(busy); }
+	if (busy) { if (did <= JOB_LOOK) put(busy, "data: {\"error\":{\"message\":\"The phone's %s gave up.\",\"code\":\"engine\"}}\n\n", engine_here->name), end(busy); else whole(busy, "500 Internal Server Error", "{\"error\":{\"message\":\"The phone's chip gave up.\",\"code\":\"engine\"}}\n"); }
 }
 static int door_open(void)	/* systemd's, or our own when started by hand */
 {
@@ -423,7 +443,7 @@ int main(void)
 				if (read(bell, &x, 8) != 8) continue;
 				const int job = DOING();
 				if (busy && job == JOB_WRITE) chat_words(0);
-				else if (!job) { if (busy) chat_done(); else live.len = 0; next_one(); }
+				else if (!job) { if (!busy) live.len = did <= JOB_LOOK ? 0 : live.len; else if (did == JOB_HEAR) hear_done(); else chat_done(); next_one(); }
 			} else if (w == DOOR) accept_all(door);
 			else if (w == ENGINE) engine_ended(), next_one();
 			else if (w == CONVERT) converted();

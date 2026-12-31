@@ -23,7 +23,8 @@ u32 stt_plan(stt *s, const void *file, void *work)
 	TAKE(mulk, T32); TAKE(rk, K); TAKE(mxk, K);
 	TAKE(re, 256); TAKE(im, 256); TAKE(pw, 257); TAKE(acc, 32 * T); TAKE(score, T * (T32 + 64)); TAKE(bzero, 32);
 	TAKE(a, max(T * 4 * D, s->F2 * C)); TAKE(two, T * 32);  TAKE(au, T * D); TAKE(av8, T * D); TAKE(ak, T * D); TAKE(p, T * T32); TAKE(p2, T * T32);
-	TAKE(kp, T32 * K); TAKE(vp, UP(T, 4) * K); TAKE(rq, T); TAKE(rv, max(T, s->F2)); TAKE(ri, max(T, s->F2)); TAKE(rw, T); TAKE(rw2, T);
+	TAKE(kp, T32 * K); TAKE(vp, UP(T, 8) * K); TAKE(rq, T); TAKE(rv, max(T, s->F2)); TAKE(ri, max(T, s->F2)); TAKE(rw, T); TAKE(rw2, T);
+	TAKE(pk, (UP(T, 8) + 8) * max(4 * D, s->F3 * C));
 	TAKE(cell, h->hid * 2); TAKE(hs, h->hid * 2); TAKE(in, h->hid * 2); TAKE(gate, h->hid * 4);
 	TAKE(je, T * h->jenc.n); TAKE(jp, h->jenc.n); TAKE(js, h->jenc.n); TAKE(jo, nh); TAKE(ids, 4 * T);
 	if (work) { memset(s->zero, 0, 2 * max(D, C)); memset(s->bzero, 0, 128); }
@@ -61,8 +62,11 @@ static void fcrun(stt *s, const fc *f, const s8 *a, int lda, const rowin *r, int
 {
 	rowq *q = s->rv;
 	for (int i = 0; i < m; i++) rowset(s, q + i, f->f * r[i].f * (1 / 16.f), r[i].sum);
-	for (u32 c = 0; c < f->n; c += 32) {
-		DO(OP_MATMUL, matmul_s8u8(a, lda, m, f->k, AT(u8, f->w) + c * f->k, s->acc));
+	const u8 *w = AT(u8, f->w); const u32 pan = 32 * f->k;
+	soon(w, pan);
+	DO(OP_QUANT, pack8(a, lda, m, f->k, s->pk));
+	for (u32 c = 0; c < f->n; c += 32, w += pan) {
+		DO(OP_MATMUL, matmul_p8(s->pk, m, f->k, w, s->acc, c + 32 < f->n ? w + pan : 0));
 		if (!part) DO(OP_REQUANT, requant_s32_s16(s->acc, m, q, AT(s16, f->mul) + c, AT(s32, f->bias) + c, y + c, ld));
 		else DO(OP_REQUANT, requant_s32_s16(s->acc, m, q, AT(s16, f->mul) + c, s->bzero, s->two, 32); for (int i = 0; i < m; i++) add_s16(y + i * ld + c, s->two + i * 32, 32, y + i * ld + c));
 	}
@@ -165,7 +169,7 @@ static void feed(stt *s, const norm *n, const fc *a, const fc *b, int shl, int T
 static void attention(stt *s, const layer *l, int T)
 {
 	const hdr *h = s->h;
-	int D = h->D, H = h->H, K = D / H, T32 = UP(T, 32), T4 = UP(T, 4), ld = T32 + 64, off = h->tmax - 1, i, j, c, g, e, R, m, lo, hi = 254, part;
+	int D = h->D, H = h->H, K = D / H, T32 = UP(T, 32), T8 = UP(T, 8), ld = T32 + 64, off = h->tmax - 1, i, j, c, g, e, R, m, lo, hi = 254, part;
 	s32 *sc = s->score + 32;
 	float inv, kunit;
 
@@ -186,20 +190,22 @@ static void attention(stt *s, const layer *l, int T)
 	for (i = 0; i < T32; i++) s->mulk[i] = i < T ? min((int)(s->ri[i].f * inv * 32768), 32767) : 0;
 	for (g = 0; g < H; g++) {
 		DO(OP_ATT_PACK, pack_k_u8(s->ak + g * K, D, T, K, s->kp); memset(s->score, 0, 4 * T * ld));
+		s8 *pq = s->pk, *pv = s->pk + T8 * K;
 		DO(OP_QUANT, quant(s->q + g * K, D, T, K, s->au, K, s->rw); quant(s->y + g * K, D, T, K, s->av8, K, s->rw2));
 		for (part = 0; ; part++) {
 			for (i = 0; i < T; i++) { rowset(s, s->rq + i, l->fac * kunit * s->rw[i].f, s->rw[i].sum); rowset(s, s->rv + i, l->fbd * s->rw2[i].f, s->rw2[i].sum); }
+			DO(OP_ATT_PACK, pack8(s->au, K, T, K, pq); pack8(s->av8, K, T, K, pv));
 			for (c = 0; c < T32; c += 32) {
-				DO(OP_ATT_MATMUL, matmul_s8u8(s->au, K, T, K, s->kp + c * K, s->acc));
+				DO(OP_ATT_MATMUL, matmul_p8(pq, T, K, s->kp + c * K, s->acc, 0));
 				DO(OP_ATT_REQUANT, requant_add_s32(s->acc, T, s->rq, s->mulk + c, sc + c, ld));
 			}
 			s->mac[OP_ATT_MATMUL] += (u64)T * T32 * K;
 			/* column c of the table is position tmax-1-c, so row i finds frame j in column tmax-1-i+j: one row down, one column along */
 			for (c = 0; c < (int)h->P; c += 32) {
-				int i0 = max(0, off - 31 - c), i1 = min(T, off + T - c);
+				int i0 = max(0, off - 31 - c), i1 = min(T, off + T - c), i8 = i0 & ~7;
 				if (i0 >= i1) continue;
-				DO(OP_ATT_MATMUL, matmul_s8u8(s->av8 + i0 * K, K, i1 - i0, K, AT(u8, l->pos) + (g * h->P + c) * K, s->acc));
-				DO(OP_ATT_REQUANT, requant_add_s32(s->acc, i1 - i0, s->rv + i0, AT(s16, l->pmul) + g * h->P + c, sc + i0 * ld + c - off + i0, ld + 1));
+				DO(OP_ATT_MATMUL, matmul_p8(pv + i8 * K, i1 - i8, K, AT(u8, l->pos) + (g * h->P + c) * K, s->acc, c + 32 < (int)h->P ? AT(u8, l->pos) + (g * h->P + c + 32) * K : 0));
+				DO(OP_ATT_REQUANT, requant_add_s32(s->acc + 32 * (i0 - i8), i1 - i0, s->rv + i0, AT(s16, l->pmul) + g * h->P + c, sc + i0 * ld + c - off + i0, ld + 1));
 				s->mac[OP_ATT_MATMUL] += (u64)(i1 - i0) * 32 * K;
 			}
 			if (part || !l->wq) break;
@@ -209,7 +215,7 @@ static void attention(stt *s, const layer *l, int T)
 			for (lo = 32767, hi = 254, c = 0; c < K; c++) { m = max(s->mxk[c], 254); lo = min(lo, m); hi = max(hi, m); }
 			e = scale8(lo, &R); inv = rcp((float)hi);
 			for (c = 0; c < K; c++) { m = max(s->mxk[c], 254); s->rk[c] = (127u << (15 + e)) / m; s->mxk[c] = min((int)(m * inv * 32768), 32767); }
-			pack_v_u8(s->v + g * K, D, T, K, s->rk, e, s->vp));
+			pack_v_u8(s->v + g * K, D, T, K, s->rk, e, s->vp, 8));
 		/* probabilities as bytes, divided by their own sum, so their unit falls out */
 		DO(OP_SOFTMAX, for (i = 0; i < T; i++) {
 			s32 su[2]; float u;
@@ -218,14 +224,16 @@ static void attention(stt *s, const layer *l, int T)
 			u = l->fav * (1 / 16.f) * (hi * (1 / 127.f)) * rcp(l->wp ? su[0] + su[1] * (1 / 128.f) : (float)su[0]);
 			rowset(s, s->rq + i, u, su[0]); rowset(s, s->rv + i, u * (1 / 128.f), su[1]);
 		});
+		s8 *p2 = s->pk + T8 * T8;
+		DO(OP_ATT_PACK, pack8(s->p, T32, T, T8, s->pk); if (l->wp) pack8(s->p2, T32, T, T8, p2));
 		for (c = 0; c < K; c += 32) {
-			DO(OP_ATT_MATMUL, matmul_s8u8(s->p, T32, T, T4, s->vp + c * T4, s->acc));
+			DO(OP_ATT_MATMUL, matmul_p8(s->pk, T, T8, s->vp + c * T8, s->acc, 0));
 			DO(OP_ATT_REQUANT, requant_s32_s16(s->acc, T, s->rq, s->mxk + c, s->bzero, s->av + g * K + c, D));
 			if (!l->wp) continue;
-			DO(OP_ATT_MATMUL, matmul_s8u8(s->p2, T32, T, T4, s->vp + c * T4, s->acc));
+			DO(OP_ATT_MATMUL, matmul_p8(p2, T, T8, s->vp + c * T8, s->acc, 0));
 			DO(OP_ATT_REQUANT, requant_s32_s16(s->acc, T, s->rv, s->mxk + c, s->bzero, s->two, 32); for (i = 0; i < T; i++) add_s16(s->av + i * D + g * K + c, s->two + i * 32, 32, s->av + i * D + g * K + c));
 		}
-		s->mac[OP_ATT_MATMUL] += (u64)T * T4 * K << l->wp;
+		s->mac[OP_ATT_MATMUL] += (u64)T * T8 * K << l->wp;
 	}
 	fcq(s, &l->o, s->av, D, T, s->y, D);
 	DO(OP_ADD, add_s16(s->x, s->y, T * D, s->x));

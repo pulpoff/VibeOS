@@ -39,7 +39,9 @@ s32 rest_s16_s8(const s16 *x, int n, int R, int e, const s8 *a, s8 *b)
 	return s;
 }
 
-void matmul_s8u8(const s8 *a, int lda, int m, int k, const u8 *w, s32 *acc)
+/* here rows wait one behind the other; the vector version weaves eight at a time */
+void pack8(const s8 *a, int lda, int m, int k, s8 *o) { for (int i = 0; i < m; i++) memcpy(o + (size_t)i * k, a + (size_t)i * lda, k); }
+static void matmul_s8u8(const s8 *a, int lda, int m, int k, const u8 *w, s32 *acc)
 {
 	for (int i = 0; i < m; i++, a += lda, acc += 32) {
 #ifdef __ARM_FEATURE_DOTPROD
@@ -64,6 +66,8 @@ void matmul_s8u8(const s8 *a, int lda, int m, int k, const u8 *w, s32 *acc)
 #endif
 	}
 }
+
+void matmul_p8(const s8 *p, int m, int k, const u8 *w, s32 *acc, const u8 *next) { (void)next; matmul_s8u8(p, k, m, k, w, acc); }
 
 void requant_s32_s16(const s32 *acc, int m, const rowq *q, const s16 *mul, const s32 *bias, s16 *y, int ldy)
 {
@@ -147,9 +151,9 @@ void maxabs_cols_s16(const s16 *x, int ldx, int m, int n, s16 *mx)
 	for (int i = 0; i < m; i++, x += ldx) for (int c = 0; c < n; c++) { s16 v = sat16(x[c] < 0 ? -x[c] : x[c]); mx[c] = v > mx[c] ? v : mx[c]; }
 }
 
-void pack_v_u8(const s16 *v, int ldv, int m, int n, const s16 *R, int e, u8 *w)
+void pack_v_u8(const s16 *v, int ldv, int m, int n, const s16 *R, int e, u8 *w, int up)
 {
-	int m4 = (m + 3) & ~3;
+	int m4 = (m + up - 1) & ~(up - 1);
 	for (int p = 0; p < n; p += 32, w += 32 * m4) for (int r = 0; r < m4; r++) for (int c = 0; c < 32; c++) {
 		s32 t = r < m ? rshr((v[r * ldv + p + c] * R[p + c] + 16384) >> 15, e) : 0;
 		w[32 * (r & ~3) + 4 * c + (r & 3)] = (t > 127 ? 127 : t < -127 ? -127 : t) + 128;
