@@ -44,8 +44,11 @@
  * wake), and deep sleep is then off for good (deep-off says when and why;
  * removing it turns deep sleep on again at the daemon's next start), unless the
  * battery was nearly empty (15 % or less then, 5 % or less now): that was the
- * battery running out.  Each sleep is one line in the log: how it slept, how
- * long, what woke it.  It stays awake while
+ * battery running out.  With a wake guard (GUARD, a module that restarts a phone
+ * whose sleep hangs) a hang costs a restart, not a dead phone: deep-hangs keeps
+ * the days they came, and only HANGS_MAX within HANGS_DAYS turn deep sleep off.
+ * Each sleep is one line in the log: how it slept, how long, what woke it.  It
+ * stays awake while
  *  - the screen is on: org.gnome.ScreenSaver of the active session (with
  *    the AOD the panel stays lit, but the screen saver is active);
  *  - a logind block inhibitor covers sleep (an install, a test, a service
@@ -1337,6 +1340,34 @@ load_conf (void)
 	}
 }
 
+#define GUARD "/sys/module/s10e_wake_guard"
+#define HANGS_MAX 4
+#define HANGS_DAYS 7
+
+/* One more hang that ended by itself, in FILE: whether there are HANGS_MAX of them within HANGS_DAYS now */
+static gboolean
+too_many_hangs (const char *file)
+{
+	gint64 now = g_get_real_time () / G_USEC_PER_SEC;
+	g_autofree char *old = NULL;
+	g_autoptr (GString) keep = g_string_new (NULL);
+	int n = 1;
+	if (g_file_get_contents (file, &old, NULL, NULL)) {
+		g_auto (GStrv) l = g_strsplit (old, "\n", -1);
+		for (int i = 0; l[i]; i++) {
+			gint64 t = g_ascii_strtoll (l[i], NULL, 10);
+			if (t > now - HANGS_DAYS * 86400 && t <= now) {
+				g_string_append_printf (keep, "%" G_GINT64_FORMAT "\n", t);
+				n++;
+			}
+		}
+	}
+	g_string_append_printf (keep, "%" G_GINT64_FORMAT "\n", now);
+	if (!g_file_set_contents (file, keep->str, -1, NULL))
+		g_warning ("%s: cannot write", file);
+	return n >= HANGS_MAX;
+}
+
 /* At the start, with deep sleep on: is it off for good (deep-off)? Did the last boot end in a deep sleep (its mark)?
  * And deep_hook resume -1, for what a daemon stopped between a prepare and its resume left armed. */
 static void
@@ -1348,6 +1379,7 @@ deep_start (void)
 		*dot = 0;
 	g_autofree char *dir = g_build_filename (ROOT "/var/lib", name, NULL);
 	g_autofree char *off = g_build_filename (dir, "deep-off", NULL);
+	g_autofree char *hangs = g_build_filename (dir, "deep-hangs", NULL);
 	g_free (d.mark);
 	d.mark = g_build_filename (dir, "deep-asleep", NULL);
 	if (g_mkdir_with_parents (dir, 0755) < 0)
@@ -1361,6 +1393,9 @@ deep_start (void)
 			if ((then >= 0 && then <= 15) || (now >= 0 && now <= 5)) {
 				g_message ("the last boot ended in a deep sleep (begun %s, battery %d %%, now %d %%): "
 					   "taken for an empty battery", f[1] ? f[1] : "?", then, now);
+			} else if (g_file_test (ROOT GUARD, G_FILE_TEST_IS_DIR) && !too_many_hangs (hangs)) {
+				g_message ("the deep sleep begun %s (battery %d %%) hung, and the wake guard restarted "
+					   "the phone: deep sleep stays on", f[1] ? f[1] : "?", then);
 			} else {
 				g_autofree char *text = g_strdup_printf (
 					"the deep sleep begun %s (battery %d %%) never came back: the phone was restarted "

@@ -382,6 +382,29 @@ start
 check "taken for an empty battery" wait_log "taken for an empty battery" 3
 check "no deep-off" sh -c "[ ! -e $R/var/lib/s10e-sleepd/deep-off ]"
 check "deep stays on" wait_log "on: deep sleep when" 3
+mark "8c: with the wake guard: the phone restarted itself out of a hung sleep, deep stays on, the day kept"
+stop
+mkdir -p "$R/sys/module/s10e_wake_guard"
+printf 'another-boot\n2026-12-19 03:00:00\n80\n' > "$R/var/lib/s10e-sleepd/deep-asleep"
+start
+check "said, and deep stays on" wait_log "hung, and the wake guard restarted the phone: deep sleep stays on" 3
+check "the start line says deep" wait_log "on: deep sleep when" 3
+check "one day kept, no deep-off, no mark" sh -c "[ \"\$(wc -l < $R/var/lib/s10e-sleepd/deep-hangs)\" -eq 1 ] && [ ! -e $R/var/lib/s10e-sleepd/deep-off ] && [ ! -e $R/var/lib/s10e-sleepd/deep-asleep ]"
+mark "8d: the fourth within a week turns it off; one of nine days ago does not count"
+stop
+now=$(date +%s)
+printf '%s\n' $((now - 9 * 86400)) $((now - 5 * 86400)) $((now - 86400)) > "$R/var/lib/s10e-sleepd/deep-hangs"
+printf 'another-boot\n2026-12-19 03:00:00\n80\n' > "$R/var/lib/s10e-sleepd/deep-asleep"
+start
+check "the third in a week: deep stays on" wait_log "deep sleep stays on" 3
+check "the old one dropped, three kept" sh -c "[ \"\$(wc -l < $R/var/lib/s10e-sleepd/deep-hangs)\" -eq 3 ]"
+stop
+printf 'another-boot\n2026-12-19 03:00:00\n80\n' > "$R/var/lib/s10e-sleepd/deep-asleep"
+MARK=$(($(wc -l < "$T/sleepd.log") + 1))
+start
+check "the fourth: off" wait_log "deep sleep OFF: the deep sleep begun 2026-12-19 03:00:00" 3
+rm -rf "$R/sys/module/s10e_wake_guard" "$R/var/lib/s10e-sleepd/deep-hangs" "$R/var/lib/s10e-sleepd/deep-off"
+stop; start
 
 # ---- 9: the AOD's clock ----
 mark "9: the AOD up: its clock alarm wakes a deep sleep and is said so"
