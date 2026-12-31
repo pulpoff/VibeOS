@@ -1,0 +1,13 @@
+diff --git a/hexagonrpcd/rpcd.c b/hexagonrpcd/rpcd.c
+index 600237b..aebb45f 100644
+--- a/hexagonrpcd/rpcd.c
++++ b/hexagonrpcd/rpcd.c
+@@ -89,7 +89,7 @@ static int create_shell_pd(int fd, const char *create_shell)
+ 	struct fastrpc_alloc_dma_buf dmabuf;
+ 	long page_size;
+ 	struct fastrpc_init_create init = {
+-		.attrs = 0,
++		.attrs = getenv("DSP_UNSIGNED") ? FASTRPC_MODE_UNSIGNED_MODULE : 0,
+ 		.siglen = 0,
+ 	};
+ 
