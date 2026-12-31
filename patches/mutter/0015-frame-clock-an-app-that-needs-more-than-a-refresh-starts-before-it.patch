@@ -1,0 +1,70 @@
+From: pulpoff <40654959+pulpoff@users.noreply.github.com>
+Subject: [PATCH] frame-clock: An app that needs more than a refresh starts before it
+
+With 0012 an app that takes a few tenths of a millisecond too long, with the
+compositor's drawing, misses every time: each of its frames is shown at the
+second refresh, and every other refresh shows nothing new. The Browser is one,
+with 9 ms at 120 Hz.
+
+The compositor has handed its own frame over some 2 ms before the refresh, and
+the app may start then. Where the last frames took longer than a refresh, it
+is told to draw that much before the next one, 2 ms for the hand-over and for
+slower frames added, 3.5 ms at most. All others start as they did with 0014.
+
+Only with MUTTER_TOUCH_ONE_REFRESH=1 and while a finger is down.
+
+For mutter-mobile 51.1.mobile.22 with 0001-0014.
+---
+--- a/clutter/clutter/clutter-frame-clock.c
++++ b/clutter/clutter/clutter-frame-clock.c
+@@ -51,6 +51,10 @@
+ #define ONE_REFRESH_LEAD_US 5300
+ /* What is left for a client and compositor that take longer than they did */
+ #define CLIENT_MARGIN_US 2500
++/* The same for those that need more than a refresh, and how long before one they
++ * start at most: the compositor's frame has been handed over by then */
++#define EARLY_CLIENT_MARGIN_US 2000
++#define MAX_EARLY_CLIENT_US 3500
+ 
+ #define MINIMUM_REFRESH_RATE 30.f
+ 
+@@ -1527,16 +1531,24 @@
+ 
+ /* How long after a refresh the clients are told to draw: as late as they and the
+  * compositor can still make the next one, with the newest input. 0 where both
+- * need the whole refresh.
++ * need the whole refresh, and less than that, so before the refresh, where they
++ * need a little more: one that is a few tenths of a millisecond late every time
++ * would be shown at every second refresh.
+  */
+ int64_t
+ clutter_frame_clock_get_client_delay_us (ClutterFrameClock *frame_clock)
+ {
++  int64_t spare_us;
++
+   if (!frame_clock->one_refresh || frame_clock->client_cycles.n_durations < 4)
+     return 0;
+ 
+-  return CLAMP (frame_clock->refresh_interval_us - CLIENT_MARGIN_US -
+-                frame_clock->client_cycles.max_duration_us,
++  spare_us = frame_clock->refresh_interval_us -
++             frame_clock->client_cycles.max_duration_us;
++  if (spare_us < 0)
++    return MAX (spare_us - EARLY_CLIENT_MARGIN_US, -MAX_EARLY_CLIENT_US);
++
++  return CLAMP (spare_us - CLIENT_MARGIN_US,
+                 0, frame_clock->refresh_interval_us / 2);
+ }
+ 
+--- a/src/wayland/meta-wayland.c
++++ b/src/wayland/meta-wayland.c
+@@ -459,7 +459,8 @@
+   if (callbacks->refresh_interval_us > 0)
+     next_us = callbacks->flip_time_us +
+               ((now_us - callbacks->flip_time_us) / callbacks->refresh_interval_us + 1) *
+-              callbacks->refresh_interval_us + MAX (delay_us, 600);
++              callbacks->refresh_interval_us +
++              (delay_us < 0 ? delay_us : MAX (delay_us, 600));
+ 
+   callbacks->held = TRUE;
+   g_source_set_ready_time (source, next_us);
