@@ -1,0 +1,18 @@
+#!/bin/sh
+# prepare: before the service starts, what no package can carry: Samsung's firmware of the neural processor, copied from
+# this phone's own vendor partition (mounted read-only), and then the driver (exynos9820-npu, linux-beyond0lte)
+set -eu
+F=/usr/lib/firmware/NPU.bin
+SUM=d822075147f1b5cde0d86a5c89c850c5fce6f11927b5e0a3069b05a2757dc287
+known() { [ -s "$1" ] && [ "$(sha256sum < "$1" | cut -d' ' -f1)" = $SUM ]; }
+if ! known $F; then
+	V=$(mktemp -d /run/npu-vendor.XXXXXX)
+	trap 'umount "$V" 2>/dev/null || :; rmdir "$V"' EXIT
+	D=/dev/disk/by-partlabel/vendor
+	mount -t ext4 -o ro,noload,nosuid,nodev $D "$V" 2>/dev/null || mount -t erofs -o ro,nosuid,nodev $D "$V"
+	# another version's memory map may differ, and our own program (m7.c) runs inside it: not tried, so not started
+	known "$V/firmware/NPU.bin" || { echo "the vendor partition's NPU.bin is missing, or a version this was not made for" >&2; exit 1; }
+	cp "$V/firmware/NPU.bin" $F.part
+	mv $F.part $F
+fi
+[ -e /dev/npu0 ] || modprobe exynos9820-npu

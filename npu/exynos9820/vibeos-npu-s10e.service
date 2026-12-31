@@ -1,0 +1,31 @@
+[Unit]
+Description=Hearing, answering and speaking on the phone's neural processor
+Requires=vibeos-npu-s10e.socket vibeos-npu-s10e-prepare.service
+After=vibeos-npu-s10e-prepare.service
+ConditionPathExists=/usr/share/vibeos-npu-s10e/npu.pack
+
+[Service]
+Environment=MODELS=/usr/share/vibeos-npu-s10e IDLE=300
+ExecStart=/usr/lib/vibeos-npu-s10e/serve
+SuccessExitStatus=15
+Nice=-2
+# it holds up to 2.5 GB: when the phone runs out of memory, this goes and not the desktop; the next request starts it again
+OOMScoreAdjust=600
+
+# what it hears and reads stays on the phone: the process has no network at all, only the connections the socket hands it
+PrivateNetwork=yes
+# root for /dev/npu0 alone, and nothing else of root's: a wrong program can jam the processor until the phone restarts
+DevicePolicy=closed
+DeviceAllow=/dev/npu0 rw
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX
+# the state behind Vibe's instructions, read once: no words of the user's are in it
+StateDirectory=vibeos-npu-s10e
+StateDirectoryMode=0700

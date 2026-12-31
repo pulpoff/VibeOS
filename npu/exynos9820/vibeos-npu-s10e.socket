@@ -1,0 +1,11 @@
+[Unit]
+Description=Hearing, answering and speaking on the neural processor, for Vibe: listens, and starts it with the first request
+Documentation=https://github.com/pulpoff/VibeOS/blob/main/npu/API.md
+
+[Socket]
+# for every user of the phone, and for nobody else: no web page and nothing on the network can open it
+ListenStream=/run/vibeos-npu/api
+SocketMode=0666
+
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,7 @@
+[Unit]
+Description=The neural processor's firmware, from this phone's own vendor partition, and its driver
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/vibeos-npu-s10e/prepare

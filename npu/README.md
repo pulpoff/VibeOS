@@ -6,6 +6,7 @@ the chat model "This phone" and among each language's speech models and voices, 
 | Phone | Chip | What runs |
 |---|---|---|
 | POCO X3 NFC (SM7150) | compute DSP, Hexagon v65, both vector units | LFM3-1.7B with its drafter, LFM3-VL-2B (pictures), a FastConformer (hears ten languages), tiny-voca (speaks Russian and English) |
+| Galaxy S10e (Exynos 9820) | neural processor | LFM3-1.7B, Parakeet (hearing), tiny-voca (voice): a service of its own with the same socket protocol, `exynos9820/` |
 
 Another phone is one more file: `server/engine.h` is all the server asks of a chip.
 
