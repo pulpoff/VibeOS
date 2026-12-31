@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* main.c: vibeos-npu, the language, seeing, hearing and speaking models of this phone's own chip behind a socket (../API.md).
  *
- * One process in epoll: connections, the engine's bell (eventfd) and the end of a child (pidfd).  One request is worked on at a time, the others wait
- * in the order they came.  All buffers are fixed.  What the chip does happens in the engine's process, see engine.h. */
+ * One process in epoll: connections, the engines' bells (eventfd) and the end of a child (pidfd).  Language and pictures are one queue, hearing and
+ * speaking another where the chip can do both at once; in each, one request is worked on at a time, the others wait in the order they came.  All
+ * buffers are fixed.  What the chip does happens in the engine's processes, one for each queue, see engine.h. */
 #define _GNU_SOURCE
 #include "engine.h"
 #include "json.h"
@@ -37,9 +38,10 @@ enum { CONNS = 8, IN = 6 << 20, OUT = 2 * sizeof(int16_t) * E_SOUND + 4096, SAID
 enum at { FREE, COMING, WAITING, SERVED, GOING };		/* a connection: nobody, its request comes in, waits its turn, is worked on, its answer goes out */
 static struct conn { enum at at; int fd, len, sent, outlen; unsigned turn, born; char *body; int nbody; char in[IN], out[OUT]; } conns[CONNS];
 static const struct engine *const engines[] = { &engine_sm7150 }, *engine_here;
-static struct conn *busy; static unsigned turns, births;
-static struct shared *sh; static int ep, go = -1, bell, engine_fd = -1, model_now = -1; static pid_t engine; static enum engine_job did;	/* the newest job */
-#define DOING() __atomic_load_n(&sh->job, __ATOMIC_ACQUIRE)
+static unsigned turns, births; static int ep, model_now = -1;
+static struct lane { struct shared *sh; struct conn *busy; pid_t engine; int fd, go, bell; enum engine_job did; } lanes[2], *const chats = lanes, *speech = lanes + 1;	/* did: the newest job */
+static struct shared *sh, *ear;		/* the first lane's and the second's */
+static int doing(const struct lane *l) { return __atomic_load_n(&l->sh->job, __ATOMIC_ACQUIRE); }
 static char dir[256], cache[200]; static int rest = 240;	/* and gone after so many quiet seconds */
 
 /* what the engine has read and written last, as it stands in the chip: the next question of the same conversation goes on behind it.  As text, not as
@@ -49,38 +51,38 @@ static uint64_t hash(const char *p, size_t n) { uint64_t h = 1469598103934665603
 
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
 static void watch(int fd, uint32_t events, uint64_t what) { epoll_ctl(ep, EPOLL_CTL_ADD, fd, &(struct epoll_event){ events, { .u64 = what } }); }
-enum { BELL = 1000, DOOR, ENGINE, CONVERT, SLOTS = 1 << 16 };	/* a connection: its slot + SLOTS * its number, so that no old event reaches a new one */
+enum { BELL = 1000, ENGINE = 1010, DOOR = 1020, CONVERT, SLOTS = 1 << 16 };	/* a connection: its slot + SLOTS * its number, so that no old event reaches a new one */
 
 /* ---- the engine's process */
-void engine_ring(struct shared *s) { uint64_t x = 1; (void)s; if (write(bell, &x, 8) != 8) _exit(1); }
-static void engine_live(void)
+void engine_ring(struct shared *s) { uint64_t x = 1; if (write((s == sh ? chats : speech)->bell, &x, 8) != 8) _exit(1); }
+static void engine_live(struct lane *l)
 {
 	prctl(PR_SET_PDEATHSIG, SIGKILL);
 	for (int i = 0; i < CONNS; i++) if (conns[i].at) close(conns[i].fd);		/* a request's connection has to end with the server's copy */
-	if (!engine_here->open(dir, sh)) _exit(1);
-	for (uint64_t x; read(go, &x, 8) == 8;) {
-		if (!engine_here->serve(sh)) _exit(1);
-		__atomic_store_n(&sh->job, JOB_NONE, __ATOMIC_RELEASE);
-		engine_ring(sh);
+	if (!engine_here->open(dir, l->sh)) _exit(1);
+	for (uint64_t x; read(l->go, &x, 8) == 8;) {
+		if (!engine_here->serve(l->sh)) _exit(1);
+		__atomic_store_n(&l->sh->job, JOB_NONE, __ATOMIC_RELEASE);
+		engine_ring(l->sh);
 	}
 	_exit(0);
 }
-static void engine_do(enum engine_job job)
+static void engine_do(struct lane *l, enum engine_job job)
 {
 	uint64_t x = 1;
-	if (!engine) {
-		if (go >= 0) close(go);
-		go = eventfd(0, EFD_CLOEXEC);
-		if (!(engine = fork())) engine_live();
-		engine_fd = syscall(SYS_pidfd_open, engine, 0);
-		watch(engine_fd, EPOLLIN, ENGINE);
+	if (!l->engine) {
+		if (l->go) close(l->go);
+		l->go = eventfd(0, EFD_CLOEXEC);
+		if (!(l->engine = fork())) engine_live(l);
+		l->fd = syscall(SYS_pidfd_open, l->engine, 0);
+		watch(l->fd, EPOLLIN, ENGINE + (l - lanes));
 	}
-	sh->stop = 0; sh->written = 0; did = job;
+	l->sh->stop = 0; l->sh->written = 0; l->did = job;
 	if (job == JOB_LOOK) sh->model = MODEL_SEES;
 	if (job == JOB_READ || ((job == JOB_LOAD || job == JOB_LOOK) && sh->model != model_now)) live.len = 0;
 	if (job <= JOB_LOOK) model_now = sh->model;
-	__atomic_store_n(&sh->job, job, __ATOMIC_RELEASE);
-	if (write(go, &x, 8) != 8) perror("engine");
+	__atomic_store_n(&l->sh->job, job, __ATOMIC_RELEASE);
+	if (write(l->go, &x, 8) != 8) perror("engine");
 }
 
 /* ---- answers */
@@ -93,7 +95,7 @@ static void put(struct conn *c, const char *f, ...)
 }
 static void drop(struct conn *c)
 {
-	if (c == busy) sh->stop = 1, busy = NULL;
+	for (int i = 0; i < 2; i++) if (c == lanes[i].busy) lanes[i].sh->stop = 1, lanes[i].busy = NULL;
 	close(c->fd); c->at = FREE;
 }
 static void flush(struct conn *c)
@@ -107,7 +109,7 @@ static void flush(struct conn *c)
 	c->sent = c->outlen = 0;
 	if (c->at == GOING) drop(c);
 }
-static void end(struct conn *c) { if (c == busy) busy = NULL; c->at = GOING; flush(c); }
+static void end(struct conn *c) { for (int i = 0; i < 2; i++) if (c == lanes[i].busy) lanes[i].busy = NULL; c->at = GOING; flush(c); }
 static void whole(struct conn *c, const char *status, const char *body)	/* a short answer, all at once */
 {
 	put(c, "HTTP/1.1 %s\r\nContent-Type: application/json\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n%s", status, strlen(body), body);
@@ -224,7 +226,7 @@ static void chat_read(int from, int to)		/* text[from..to) after the kept text[0
 	snprintf(sh->keep, sizeof sh->keep, "%s", state_name(to));
 	sh->n = encode(from, to, E_CTX - 1024);
 	fprintf(stderr, "a new beginning: %d tokens to read\n", sh->n);
-	engine_do(JOB_READ);
+	engine_do(chats, JOB_READ);
 }
 static void chat_write(int doing)
 {
@@ -253,7 +255,7 @@ static void chat_write(int doing)
 	sh->model = chat.model; sh->n = n; sh->max = chat.max + (prompt.thinks ? THOUGHT : 0); sh->end = tok_special(tok, "<|im_end|>");
 	sh->act = prompt.tools ? act[0] : 0; sh->bar = doing == AGAIN ? 99 : 1;
 	sh->nrules = prompt_rules(&prompt, tok, t + n, E_RULES, &sh->lrules);
-	engine_do(JOB_WRITE);
+	engine_do(chats, JOB_WRITE);
 }
 static int have(int upto) { return chat.have == upto || !access(state_name(upto), R_OK); }	/* read just now, the engine has it even where the disk is full */
 static void chat_go(void)	/* the state after everything that is the same for every question: kept in its file, or read now, in two parts */
@@ -261,7 +263,7 @@ static void chat_go(void)	/* the state after everything that is the same for eve
 	if (have(prompt.fixed)) {
 		if (chat.max) { chat_write(WRITING); return; }
 		chat.doing = LOADING; sh->model = chat.model; snprintf(sh->from, sizeof sh->from, "%s", state_name(prompt.fixed));
-		engine_do(JOB_LOAD);
+		engine_do(chats, JOB_LOAD);
 	}
 	else if (prompt.tools_end && !have(prompt.tools_end)) chat_read(0, prompt.tools_end);
 	else chat_read(prompt.tools_end, prompt.fixed);
@@ -278,8 +280,8 @@ static void chat_begin(struct conn *c)
 	if (prompt.asked && !prompt.picture && prompt_sum(sum)) { snprintf(d, sizeof d, "\"content\":\"%s\"", sum); event(c, d, "null"); event(c, "", "\"stop\""); put(c, "data: [DONE]\n\n"); end(c); return; }
 	flush(c);
 	chat.picture = prompt.picture ? hash(prompt.picture, js_over(prompt.picture) - prompt.picture) : 0;
-	if (prompt.picture && engine && seen == chat.picture) chat_go();		/* another question about it */
-	else if (prompt.picture && picture_patches(prompt.picture, sh)) seen = chat.picture, chat.doing = LOOKING, engine_do(JOB_LOOK);
+	if (prompt.picture && chats->engine && seen == chat.picture) chat_go();		/* another question about it */
+	else if (prompt.picture && picture_patches(prompt.picture, sh)) seen = chat.picture, chat.doing = LOOKING, engine_do(chats, JOB_LOOK);
 	else chat.picture = 0, prompt.picture = NULL, chat_go();
 }
 static void chat_call(void *to, int i, const char *name, const char *args)
@@ -307,13 +309,13 @@ static void chat_words(int done)	/* new words since the last look: text goes out
 	if (more && more - s < upto) upto = more - s > chat.sent ? more - s : chat.sent;		/* what comes behind it says the same again */
 	if (!action && !done && !ended && (open = strrchr(s + chat.sent, '<')) && (!strncmp(open, "<tool_call>", strlen(open)) || !strncmp(open, "</think>", strlen(open)))) upto = open - s;
 	while (!done && upto > chat.sent && (s[upto] & 0xc0) == 0x80) upto--;
-	if (upto > chat.sent) { js_quoted(s + chat.sent, upto - chat.sent, esc, sizeof esc); snprintf(d, sizeof d, "\"content\":\"%s\"", esc); event(busy, d, "null"); chat.sent = upto; }
-	if (!done) { flush(busy); return; }
-	if (action) chat.calls = prompt_called(&prompt, action, chat_call, busy);
-	event(busy, "", chat.calls ? "\"tool_calls\"" : chat.shown >= sh->max ? "\"length\"" : "\"stop\"");
-	put(busy, "data: {\"id\":\"npu\",\"object\":\"chat.completion.chunk\",\"model\":\"lfm3\",\"choices\":[],\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}\n\ndata: [DONE]\n\n", chat.n, chat.shown, chat.n + chat.shown);
+	if (upto > chat.sent) { js_quoted(s + chat.sent, upto - chat.sent, esc, sizeof esc); snprintf(d, sizeof d, "\"content\":\"%s\"", esc); event(chats->busy, d, "null"); chat.sent = upto; }
+	if (!done) { flush(chats->busy); return; }
+	if (action) chat.calls = prompt_called(&prompt, action, chat_call, chats->busy);
+	event(chats->busy, "", chat.calls ? "\"tool_calls\"" : chat.shown >= sh->max ? "\"length\"" : "\"stop\"");
+	put(chats->busy, "data: {\"id\":\"npu\",\"object\":\"chat.completion.chunk\",\"model\":\"lfm3\",\"choices\":[],\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}\n\ndata: [DONE]\n\n", chat.n, chat.shown, chat.n + chat.shown);
 	fprintf(stderr, "%d of %d tokens read, first word after %.2f s, %d written in %d passes, %.2f s in all%s, lead %.2f\n", sh->n, chat.n, chat.first - chat.began, chat.shown, sh->passes, now() - chat.began, chat.calls ? ", an action" : "", sh->lead);
-	end(busy);
+	end(chats->busy);
 }
 static void chat_done(void)		/* the engine has done its part */
 {
@@ -324,9 +326,9 @@ static void chat_done(void)		/* the engine has done its part */
 	switch (chat.doing) {
 	case LOOKING: chat_go(); break;
 	case READING: states_clean(); chat.have = chat.upto; chat_go(); break;
-	case WRITING: chat_words(0); if (busy && !chat.sent && !prompt.thinks && prompt_doubtful(chat.said, sh->lead)) { chat_write(AGAIN); break; }	/* fall through */
-	case AGAIN: if (busy) chat_words(1); break;
-	case LOADING: event(busy, "", "\"stop\""); put(busy, "data: [DONE]\n\n"); end(busy); break;
+	case WRITING: chat_words(0); if (chats->busy && !chat.sent && !prompt.thinks && prompt_doubtful(chat.said, sh->lead)) { chat_write(AGAIN); break; }	/* fall through */
+	case AGAIN: if (chats->busy) chat_words(1); break;
+	case LOADING: event(chats->busy, "", "\"stop\""); put(chats->busy, "data: [DONE]\n\n"); end(chats->busy); break;
 	}
 }
 
@@ -334,24 +336,24 @@ static void chat_done(void)		/* the engine has done its part */
 static void hear_begin(struct conn *c)		/* the body: 16-bit samples, the low byte first, one channel, 16 kHz */
 {
 	if (!(engine_here->can >> JOB_HEAR & 1) || !kind_ready("hearing")) { whole(c, "503 Service Unavailable", "{\"error\":{\"message\":\"The model is not on this phone yet.\",\"code\":\"absent\"}}\n"); return; }
-	sh->n = c->nbody / 2;
-	if (sh->n > E_SOUND) { whole(c, "413 Content Too Large", "{\"error\":{\"message\":\"One minute at most.\"}}\n"); return; }
-	memcpy(sh->sound, c->body, 2 * sh->n);
-	engine_do(JOB_HEAR);
+	ear->n = c->nbody / 2;
+	if (ear->n > E_SOUND) { whole(c, "413 Content Too Large", "{\"error\":{\"message\":\"One minute at most.\"}}\n"); return; }
+	memcpy(ear->sound, c->body, 2 * ear->n);
+	engine_do(speech, JOB_HEAR);
 }
 static void hear_done(void)
 {
 	static char said[2 * E_TEXT + 32]; const int n = snprintf(said, sizeof said, "{\"text\":\"");
-	const int m = js_quoted(sh->text, strlen(sh->text), said + n, sizeof said - n - 8);
+	const int m = js_quoted(ear->text, strlen(ear->text), said + n, sizeof said - n - 8);
 	(void)m; strcat(said, "\"}\n");
-	whole(busy, "200 OK", said);
+	whole(speech->busy, "200 OK", said);
 }
 
 /* ---- speaking: {"voice": "ru", "speaker": 0, "speed": 1, "pitch": 0, "tokens": [...], "stress": [...]} -> 16-bit samples as they are made, until the end */
 static int said_;		/* samples passed on */
 static int numbers(const char *list, int max, void (*set)(int i, int v)) { int n = 0; for (const char *v = js_item(list); v; v = js_next(v)) { if (n == max) return -1; set(n++, atoi(v)); } return n; }
-static void set_token(int i, int v) { sh->tokens[i] = v; }
-static void set_stress(int i, int v) { sh->stress[i] = v < 0 || v > 2 ? 255 : v; }
+static void set_token(int i, int v) { ear->tokens[i] = v; }
+static void set_stress(int i, int v) { ear->stress[i] = v < 0 || v > 2 ? 255 : v; }
 static float number(const char *o, const char *key, float or) { const char *v = js_member(o, key); return v ? strtof(v, NULL) : or; }
 static void say_begin(struct conn *c)
 {
@@ -360,39 +362,41 @@ static void say_begin(struct conn *c)
 	const int n = numbers(js_member(c->body, "tokens"), E_SAY, set_token), m = numbers(js_member(c->body, "stress"), E_SAY, set_stress);
 	if (n < 0 || m < 0) { whole(c, "413 Content Too Large", "{\"error\":{\"message\":\"Too much for one breath.\"}}\n"); return; }
 	if (!n || n != m) { whole(c, "400 Bad Request", "{\"error\":{\"message\":\"Every token needs its stress.\"}}\n"); return; }
-	snprintf(sh->voice, sizeof sh->voice, "%s", id); sh->n = n; sh->speaker = number(c->body, "speaker", 0); sh->pitch = number(c->body, "pitch", 0);
-	sh->speed = number(c->body, "speed", 1); if (!(sh->speed >= .25f)) sh->speed = .25f; if (sh->speed > 4) sh->speed = 4;
+	snprintf(ear->voice, sizeof ear->voice, "%s", id); ear->n = n; ear->speaker = number(c->body, "speaker", 0); ear->pitch = number(c->body, "pitch", 0);
+	ear->speed = number(c->body, "speed", 1); if (!(ear->speed >= .25f)) ear->speed = .25f; if (ear->speed > 4) ear->speed = 4;
 	said_ = 0;
-	engine_do(JOB_SAY);
+	engine_do(speech, JOB_SAY);
 }
 static void say_sound(int done)
 {
-	const int n = __atomic_load_n(&sh->written, __ATOMIC_ACQUIRE);
-	if (done && !n) { whole(busy, sh->rate ? "400 Bad Request" : "413 Content Too Large", sh->rate ? "{\"error\":{\"message\":\"Not this voice's tokens.\"}}\n" : "{\"error\":{\"message\":\"Too much for one breath.\"}}\n"); return; }
+	struct conn *c = speech->busy;
+	const int n = __atomic_load_n(&ear->written, __ATOMIC_ACQUIRE);
+	if (done && !n) { whole(c, ear->rate ? "400 Bad Request" : "413 Content Too Large", ear->rate ? "{\"error\":{\"message\":\"Not this voice's tokens.\"}}\n" : "{\"error\":{\"message\":\"Too much for one breath.\"}}\n"); return; }
 	if (n > said_) {
-		if (!said_) put(busy, "HTTP/1.1 200 OK\r\nContent-Type: audio/L16;rate=%d;channels=1\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n", sh->rate);
-		if (busy->sent == busy->outlen) busy->sent = busy->outlen = 0;
-		memcpy(busy->out + busy->outlen, sh->sound + said_, 2 * (n - said_)); busy->outlen += 2 * (n - said_); said_ = n;
+		if (!said_) put(c, "HTTP/1.1 200 OK\r\nContent-Type: audio/L16;rate=%d;channels=1\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n", ear->rate);
+		if (c->sent == c->outlen) c->sent = c->outlen = 0;
+		memcpy(c->out + c->outlen, ear->sound + said_, 2 * (n - said_)); c->outlen += 2 * (n - said_); said_ = n;
 	}
-	if (done) end(busy); else flush(busy);
+	if (done) end(c); else flush(c);
 }
 
 /* ---- requests */
 static int asks(const struct conn *c, const char *path) { return strstr(c->in, path) != NULL; }
+static struct lane *lane_of(const struct conn *c) { return asks(c, "/v1/audio/") ? speech : chats; }
 static void begin(struct conn *c)
 {
-	busy = c; c->at = SERVED;
+	lane_of(c)->busy = c; c->at = SERVED;
 	if (!strncmp(c->in, "POST ", 5) && asks(c, "/v1/chat/completions ")) chat_begin(c);
 	else if (!strncmp(c->in, "POST ", 5) && asks(c, "/v1/audio/transcriptions ")) hear_begin(c);
 	else if (!strncmp(c->in, "POST ", 5) && asks(c, "/v1/audio/speech ")) say_begin(c);
 	else whole(c, "404 Not Found", "{\"error\":{\"message\":\"There is nothing here.\"}}\n");
 }
-static void next_one(void)	/* the one that waits longest */
+static void next_one(void)	/* in each lane the one that waits longest */
 {
-	for (;;) {
+	for (struct lane *l = lanes; l < lanes + 2; l++) while (!l->busy && !(l->sh && doing(l))) {
 		struct conn *c = NULL;
-		for (int i = 0; i < CONNS; i++) if (conns[i].at == WAITING && (!c || (int)(conns[i].turn - c->turn) < 0)) c = conns + i;
-		if (!c || busy || DOING()) return;
+		for (int i = 0; i < CONNS; i++) if (conns[i].at == WAITING && lane_of(conns + i) == l && (!c || (int)(conns[i].turn - c->turn) < 0)) c = conns + i;
+		if (!c) break;
 		begin(c);
 	}
 }
@@ -425,12 +429,16 @@ static void accept_all(int door)
 		watch(s, EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET, k + (uint64_t)SLOTS * c->born);
 	}
 }
-static void engine_ended(void)
+static void engine_ended(struct lane *l)
 {
-	int status; waitpid(engine, &status, 0); close(engine_fd);
+	int status; struct conn *c = l->busy;
+	waitpid(l->engine, &status, 0); close(l->fd);
 	fprintf(stderr, "the engine has ended (%x)\n", status);
-	engine = 0; sh->job = JOB_NONE; model_now = -1; live.len = 0; seen = 0;
-	if (busy) { if (did <= JOB_LOOK) put(busy, "data: {\"error\":{\"message\":\"The phone's %s gave up.\",\"code\":\"engine\"}}\n\n", engine_here->name), end(busy); else whole(busy, "500 Internal Server Error", "{\"error\":{\"message\":\"The phone's chip gave up.\",\"code\":\"engine\"}}\n"); }
+	l->engine = 0; l->sh->job = JOB_NONE; if (l == chats) model_now = -1, live.len = 0, seen = 0;
+	if (!c) return;
+	if (l->did <= JOB_LOOK) put(c, "data: {\"error\":{\"message\":\"The phone's %s gave up.\",\"code\":\"engine\"}}\n\n", engine_here->name), end(c);
+	else if (l->sh->written) drop(c);		/* in the middle of a sentence: a broken connection says so */
+	else whole(c, "500 Internal Server Error", "{\"error\":{\"message\":\"The phone's chip gave up.\",\"code\":\"engine\"}}\n");
 }
 static int door_open(void)	/* systemd's, or our own when started by hand */
 {
@@ -457,27 +465,36 @@ int main(void)
 		static const struct engine_pack none[] = { { 0 } }; static const struct engine nothing = { .name = "", .packs = none };
 		engine_here = &nothing;
 	}
-	sh = mmap(NULL, sizeof *sh, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-	if (sh == MAP_FAILED) { perror("memory"); return 1; }
+	if (engine_here->lanes < 2) speech = chats;
 	const int door = door_open();
-	bell = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC); ep = epoll_create1(EPOLL_CLOEXEC);
-	watch(bell, EPOLLIN | EPOLLET, BELL); watch(door, EPOLLIN, DOOR);
+	ep = epoll_create1(EPOLL_CLOEXEC);
+	for (int i = 0; i < 2 && (!i || speech != chats); i++) {
+		lanes[i].sh = mmap(NULL, sizeof *sh, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0); if (lanes[i].sh == MAP_FAILED) { perror("memory"); return 1; }
+		lanes[i].bell = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC); watch(lanes[i].bell, EPOLLIN | EPOLLET, BELL + i);
+	}
+	sh = chats->sh; ear = speech->sh;
+	watch(door, EPOLLIN, DOOR);
 	convert();
 	for (struct epoll_event e[16];;) {
-		const int quiet = !busy && !DOING(), back = quiet && model_now == MODEL_SEES && has("lfm3");	/* the model that sees goes when nobody asks for 20 seconds */
+		const int quiet = !chats->busy && !doing(chats) && !speech->busy && !doing(speech), back = quiet && model_now == MODEL_SEES && has("lfm3");	/* the model that sees goes when nobody asks for 20 seconds */
 		const int n = epoll_wait(ep, e, 16, !quiet || converter ? -1 : back ? SWAP_BACK : rest * 1000);
-		if (!n && back) { sh->model = MODEL_WORDS; *sh->from = 0; engine_do(JOB_LOAD); continue; }
+		if (!n && back) { sh->model = MODEL_WORDS; *sh->from = 0; engine_do(chats, JOB_LOAD); continue; }
 		if (!n) return 0;		/* systemd keeps the door */
 		for (int i = 0; i < n; i++) {
 			const uint64_t w = e[i].data.u64; uint64_t x;
-			if (w == BELL) {
-				if (read(bell, &x, 8) != 8) continue;
-				const int job = DOING();
-				if (busy && job == JOB_WRITE) chat_words(0);
-				else if (busy && job == JOB_SAY) say_sound(0);
-				else if (!job) { if (!busy) live.len = did <= JOB_LOOK ? 0 : live.len; else if (did == JOB_HEAR) hear_done(); else if (did == JOB_SAY) say_sound(1); else chat_done(); next_one(); }
+			if (w == BELL || w == BELL + 1) {
+				struct lane *l = lanes + (w - BELL);
+				if (read(l->bell, &x, 8) != 8) continue;
+				const int job = doing(l);
+				if (l->busy && job == JOB_WRITE) chat_words(0);
+				else if (l->busy && job == JOB_SAY) say_sound(0);
+				else if (!job) {
+					if (!l->busy) { if (l->did <= JOB_LOOK) live.len = 0; }
+					else if (l->did == JOB_HEAR) hear_done(); else if (l->did == JOB_SAY) say_sound(1); else chat_done();
+					next_one();
+				}
 			} else if (w == DOOR) accept_all(door);
-			else if (w == ENGINE) engine_ended(), next_one();
+			else if (w == ENGINE || w == ENGINE + 1) engine_ended(lanes + (w - ENGINE)), next_one();
 			else if (w == CONVERT) converted();
 			else if (w >= SLOTS && conns[w % SLOTS].at && conns[w % SLOTS].born == w / SLOTS) {
 				struct conn *c = conns + w % SLOTS;

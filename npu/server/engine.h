@@ -4,8 +4,9 @@
  *   ../exynos9820/engine.c    the NPU of the Galaxy S10e
  *
  * The server is one process in epoll.  It forks one process for the engine, before anything large is loaded; open() and serve() below run in
- * there and may block.  Both sides see `struct shared` (an anonymous shared mapping): the server fills in a job and rings, the engine answers and
- * rings back.  No threads, no locks: only one job is under way at a time, and each field has one writer.  When a job cannot be done because the
+ * there and may block.  Where `lanes` is 2 there are two such processes, each with a `struct shared` of its own: one for JOB_LOAD to JOB_LOOK, one
+ * for JOB_HEAR and JOB_SAY, and they work at the same time.  Both sides see `struct shared` (an anonymous shared mapping): the server fills in a job and rings, the engine answers and
+ * rings back.  No threads, no locks: only one job is under way at a time in each, and each field has one writer.  When a job cannot be done because the
  * chip refuses, the engine's process ends; the server starts another one for the next job. */
 #ifndef ENGINE_H
 #define ENGINE_H
@@ -74,6 +75,7 @@ struct engine {
 	int (*here)(void);		/* is this its phone, and may we use the chip? */
 	unsigned can;			/* 1 << JOB_... */
 	const struct engine_pack *packs;	/* ends with an id of NULL */
+	int lanes;
 	const char *state;		/* version of the files JOB_READ keeps */
 	/* the server's process: the word list of a language model; 0: it is not there */
 	int (*vocabulary)(const char *dir, int model, const void **tok, const int32_t **order);

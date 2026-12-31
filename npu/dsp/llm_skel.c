@@ -76,6 +76,9 @@ extern int qurt_mem_cache_clean(u32 addr, u32 size, int op, int type);	/* so tha
 #define LOOK(p) qurt_mem_cache_clean((u32)(p) & ~31u, 32, 1, 1)
 void *memset(void *d, int c, size_t n) { u8 *p = d; while (n--) *p++ = c; return d; }
 
+/* hearing and speaking share the vector units with us: between two passes unit 1 lets go of its own for a moment */
+static void breathe(int u) { if (u) { qurt_hvx_unlock(); const u64 t = HAP_perf_get_time_us(); while (HAP_perf_get_time_us() - t < 15) ; qurt_hvx_lock(1); } }
+
 extern void *HAP_request_VTCM(unsigned, unsigned); extern int HAP_release_VTCM(void *);
 static volatile int own_ready;
 /* 1: check the operations {out words}. 2: panel speed {rows, K, panels, loops} over the weights -> {us, pcycles}. 3: tokens */
@@ -108,7 +111,7 @@ __attribute__((visibility("default"))) int llm_skel_invoke(u32 sc, remote_arg *a
 			} q[1] = HAP_perf_get_time_us();
 		}
 		if (k > 1) { meet(u); if (lonely) { r = -4; came[0].n = came[1].n = 0; break; } o = O; }
-		for (i = 0; i < n; i += c) { c = n - i < CHUNK ? n - i : CHUNK; if (!llm_forward(M, t + i, 0, c, i + c == n && !(p[4] & 2), u)) { r = -3; break; } if (G) draft_context(G, M, 0, c, u); if (!u) llm_commit(M, 0, c); }
+		for (i = 0; i < n; i += c) { c = n - i < CHUNK ? n - i : CHUNK; if (!llm_forward(M, t + i, 0, c, i + c == n && !(p[4] & 2), u)) { r = -3; break; } if (G) draft_context(G, M, 0, c, u); if (!u) llm_commit(M, 0, c); breathe(u); }
 		if (!u) { q[2] = HAP_perf_get_time_us(); for (i = 0; i < 8; i++) q[12 + i] = stage_t[i], stage_t[i] = 0; o[1] = p[9] ? llm_best_unless(M, (n - 1) % CHUNK, p[9], (float)(s32)p[8] * 0.01f) : llm_best(M, (n - 1) % CHUNK); SHOW(o + 1); }
 		if (p[4] & 2) { if (!u) { llm_save(M, keep); o[0] = llm_state(M); qurt_mem_cache_clean((u32)keep, o[0], 0, 1); q[3] = q[2]; } }
 		else if (!r) {
@@ -127,6 +130,7 @@ __attribute__((visibility("default"))) int llm_skel_invoke(u32 sc, remote_arg *a
 				}
 				if (k > 1) meet(u);
 				if (over) break;
+				breathe(u);
 				if (!chain) { int n_ = draft_tree(G, M, row[0], 8, p[13] >> 24 ? p[13] >> 24 : 7, row, (int8_t *)from, u); if (!u) rows = n_; if (k > 1) meet(u); if (!u) { u64 z = HAP_perf_get_time_us(); tg += z - t0; t0 = z; } }
 				if (!llm_forward(M, row, chain ? 0 : (const int8_t *)from, rows, 2, u)) { over = 1; if (k > 1) meet(u); break; }
 				if (!u) {

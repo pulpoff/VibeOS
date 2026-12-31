@@ -69,14 +69,14 @@ static inline void ahead(const void *q, u32 n, const void *from)
 }
 /* the two vector units meet here: each counts its arrivals and waits for the other's count.  No lock, no memory but two words */
 static struct { volatile u32 n; u32 pad[31]; } came[2] __attribute__((aligned(128)));
-static volatile u32 lonely;				/* the other did not come within two seconds: give up waiting */
+static volatile u32 lonely;				/* the other did not come within five seconds: give up waiting */
 extern u64 HAP_perf_get_time_us(void);
 extern int qurt_mem_cache_clean(u32 addr, u32 size, int op, int type);
 static void __attribute__((noinline)) meet(int u)	/* never inlined: no read may move across it */
 {
 	u32 me = came[u].n + 1, spin = 0; u64 t = 0;
 	asm volatile("barrier" : : : "memory"); came[u].n = me;
-	while ((s32)(came[!u].n - me) < 0) { asm volatile("pause(#8)"); if (++spin == 100000) { u64 z = HAP_perf_get_time_us(); spin = 0; if (!t) t = z; if (z - t > 2000000 || lonely) { lonely = 1; return; } } }
+	while ((s32)(came[!u].n - me) < 0) { asm volatile("pause(#8)"); if (++spin == 100000) { u64 z = HAP_perf_get_time_us(); spin = 0; if (!t) t = z; if (z - t > 5000000 || lonely) { lonely = 1; return; } } }
 	asm volatile("barrier" : : : "memory");
 }
 static void spread(const s32 *gs, int rows, int G, int g0, int n, int u, int k)	/* first values of the group sums: -8 x the group's inputs, 32 times */

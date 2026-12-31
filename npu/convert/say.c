@@ -14,8 +14,8 @@ static uint8_t file[8 << 20]; static u32 at_;
 static u32 put(const void *p, size_t n) { const u32 to = at_; if (to + n + 128 > sizeof file) die("the voice is larger than thought"); memcpy(file + to, p, n); at_ = (to + n + 127) & ~127u; return to; }
 static s16 s16_of(double v) { v = nearbyint(v); return v > 32767 ? 32767 : v < -32768 ? -32768 : v; }
 static s32 s32_of(double v) { v = nearbyint(v); return v > 2147483647. ? 2147483647 : v < -2147483647. ? -2147483647 : (s32)v; }
-static const struct tensor *part(const char *a, const char *b, long n) { char p[400]; snprintf(p, sizeof p, "model.%s.%s", a, b); return named(&o, p, n); }
-static const struct tensor *product(const char *a, const char *b, long n) { char p[400]; snprintf(p, sizeof p, "/%s%s%s/MatMul", a, *b ? "/" : "", b); return of_node(&o, p, n); }
+static const struct tensor *part(const char *a, const char *b, long n) { char p[96]; if (snprintf(p, sizeof p, "model.%s.%s", a, b) >= (int)sizeof p) die("%s", a); return named(&o, p, n); }
+static const struct tensor *product(const char *a, const char *b, long n) { char p[96]; if (snprintf(p, sizeof p, "/%s%s%s/MatMul", a, *b ? "/" : "", b) >= (int)sizeof p) die("%s", a); return of_node(&o, p, n); }
 static int power(double largest, int most) { const int s = floor(log2(32767 / largest)); return s < most ? s : most; }
 
 /* w(output, input) = d[input * step_i + output * step_o]; `unit`: one for each output, or one for all */

@@ -27,11 +27,12 @@
 #define fft256_s32 v_fft256_s32
 #define split_s32 v_split_s32
 #define mel_s32 v_mel_s32
+typedef unsigned long long u64;
+extern int qurt_hvx_lock(int), qurt_hvx_unlock(void);
+extern u64 HAP_perf_get_time_us(void);
 #include "../speech/hear.c"
 
 typedef union { struct { void *pv; u32 nLen; } buf; u64 h64; } remote_arg;
-extern int qurt_hvx_lock(int), qurt_hvx_unlock(void);
-extern u64 HAP_perf_get_time_us(void);
 extern int HAP_power_request(int, int, int);
 u64 stt_clock(void) { return 0; }
 

@@ -106,10 +106,11 @@ static void read_words(int u)	/* a unit's call: unit 1 works with the addresses 
 	side->result[u] = rpc_call(module, SC(3, e, 2), a);
 }
 static int ring_ready(void) { static int is; if (!is && !(is = ring_open(&ring))) perror("io_uring"); return is; }
-static int words_open(void)	/* the memory, once, large enough for either model */
+static int words_open(void)	/* the program, and the memory, once, large enough for either model */
 {
 	const struct file_head *h = NULL; struct stat st; int f; size_t cut = 0;
 	if (work.p) return 1;
+	if (!module && !(module = rpc_module("llm"))) return 0;
 	for (int m = 0; m < 2; m++) {
 		const struct file_head *g = model_map(m); uint32_t c[PIECES + 1];
 		if (!g) continue;
@@ -271,7 +272,7 @@ enum { SPOKEN = 3008, PIECE = 256, VOICES = 4 };		/* frames of 256 samples: 32 s
 static int say(void)
 {
 	static struct voice { char name[64]; struct dma file, work; } voices[VOICES]; static uint32_t says; static struct dma pcm;
-	const double t = now(); double first = 0; struct voice *v = voices; uint32_t most = SPOKEN, need = 0, ok = 0, o[4] = { 0 }; int r;
+	const double t = now(); double first = 0; struct voice *v = voices; uint32_t most = SPOKEN, need = 0, ok = 0, o[5] = { 0 }; int r;
 	while (v < voices + VOICES && strcmp(v->name, s->voice)) v++;
 	if (!says && !(says = rpc_module("say"))) return 0;
 	if (!pcm.p) pcm = rpc_take(2 * 48 * PIECE);
@@ -292,13 +293,14 @@ static int say(void)
 	}
 	static int16_t ids[512]; for (int i = 0; i < s->n; i++) ids[i] = s->tokens[i] < 0 || s->tokens[i] > 32767 ? -1 : s->tokens[i];
 	struct { uint32_t n, who; float speed, shift; } q = { s->n, s->speaker, s->speed, s->pitch };
-	struct fastrpc_invoke_args a[] = { ARG(&q, 16), ARG(ids, 2 * s->n), ARG(s->stress, s->n), DMA(v->file, v->file.n), DMA(v->work, v->work.n), ARG(o, 16) };
-	if ((r = rpc_call(says, SC(2, 5, 1), a))) { fprintf(stderr, "the DSP refused to speak: %x\n", r); return 0; }
+	struct { uint32_t n; float gain; } g = { 8 * PIECE, .85f };		/* 8 frames at once, so that it begins soon, then half a second at a time */
+	struct fastrpc_invoke_args a[] = { ARG(&q, 16), ARG(ids, 2 * s->n), ARG(s->stress, s->n), DMA(v->file, v->file.n), DMA(v->work, v->work.n), ARG(&g, 8), ARG(o, 20), DMA(pcm, pcm.n) };
+	if ((r = rpc_call(says, SC(2, 6, 2), a))) { fprintf(stderr, "the DSP refused to speak: %x\n", r); return 0; }
 	s->rate = o[2] >= most ? 0 : 24000;		/* no frames: not this voice's tokens */
-	for (int at = 0, all = o[2] * PIECE; s->rate && at < all && !s->stop;) {		/* 8 frames, so that it begins soon, then half a second at a time */
-		struct { uint32_t n; float gain; } g = { (at ? 48 : 8) * PIECE, .85f }; uint32_t z[3] = { 0 };
+	for (int at = 0, all = o[2] * PIECE; s->rate && at < all && !s->stop;) {
+		uint32_t z[3] = { 0, 0, o[4] }; g.n = 48 * PIECE;
 		struct fastrpc_invoke_args b[] = { ARG(&g, 8), DMA(v->file, v->file.n), DMA(v->work, v->work.n), ARG(z, 12), DMA(pcm, pcm.n) };
-		if (rpc_call(says, SC(3, 3, 2), b) || !z[2]) return 0;
+		if ((at && rpc_call(says, SC(3, 3, 2), b)) || !z[2]) return 0;
 		memcpy(s->sound + at, pcm.p, 2 * z[2]); at += z[2]; if (!first) first = now();
 		__atomic_store_n(&s->written, at, __ATOMIC_RELEASE); engine_ring(s);
 	}
@@ -321,7 +323,7 @@ static int dsp_open(const char *d, struct shared *shared)
 	dir = d; s = shared;
 	if (getenv("VIBEOS_NPU_PROGRAMS")) dirs[0] = getenv("VIBEOS_NPU_PROGRAMS");
 	side = mmap(NULL, sizeof *side, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
-	return side != MAP_FAILED && rpc_open(DEVICE, SHELL, dirs) && (module = rpc_module("llm"));
+	return side != MAP_FAILED && rpc_open(DEVICE, SHELL, dirs);
 }
 static int dsp_serve(struct shared *shared)
 {
@@ -355,6 +357,6 @@ static const struct engine_pack packs[] = {
 	{ 0 }
 };
 const struct engine engine_sm7150 = {
-	.name = "DSP", .here = dsp_here, .can = 1 << JOB_LOAD | 1 << JOB_READ | 1 << JOB_WRITE | 1 << JOB_LOOK | 1 << JOB_HEAR | 1 << JOB_SAY,
+	.name = "DSP", .lanes = 2, .here = dsp_here, .can = 1 << JOB_LOAD | 1 << JOB_READ | 1 << JOB_WRITE | 1 << JOB_LOOK | 1 << JOB_HEAR | 1 << JOB_SAY,
 	.packs = packs, .state = "dsp2", .vocabulary = dsp_vocabulary, .open = dsp_open, .serve = dsp_serve,
 };

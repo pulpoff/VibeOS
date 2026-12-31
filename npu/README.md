@@ -1,30 +1,33 @@
 # vibeos-npu: models on a phone's own chip
 
-A user service behind a socket (`API.md`) that runs language and seeing models on the chip a phone has for them. Vibe offers it as the chat
-model "This phone" and downloads the models. Nothing that is said to it leaves the phone.
+A user service behind a socket (`API.md`) that runs language, seeing, hearing and speaking models on the chip a phone has for them. Vibe offers it as
+the chat model "This phone" and among each language's speech models and voices, and downloads the models. Nothing that is said to it leaves the phone.
 
 | Phone | Chip | What runs |
 |---|---|---|
-| POCO X3 NFC (SM7150) | compute DSP, Hexagon v65, both vector units | LFM3-1.7B with its drafter, LFM3-VL-2B (pictures) |
+| POCO X3 NFC (SM7150) | compute DSP, Hexagon v65, both vector units | LFM3-1.7B with its drafter, LFM3-VL-2B (pictures), a FastConformer (hears ten languages), tiny-voca (speaks Russian and English) |
 
 Another phone is one more file: `server/engine.h` is all the server asks of a chip.
 
 ## The parts
 
-- `server/`: `main.c` is the service: one process in epoll, one request at a time, the others wait in their order; it puts downloaded models into the chip's
-  form (a child process, once) and forks the engine's process. `prompt.c` turns a chat request into LFM3's own text and its words into actions, `spoken.h`
+- `server/`: `main.c` is the service: one process in epoll, two queues (language and pictures; hearing and speaking), in each one request at a time; it puts downloaded models into the chip's
+  form (a child process, once) and forks the engine's processes, one for each queue. `prompt.c` turns a chat request into LFM3's own text and its words into actions, `spoken.h`
   reads times and numbers out of the user's words, `picture.c` makes patches of a picture.
 - `engine/`: the models in portable C, integers only. The DSP and a computer give the same bits; `optest.c` holds the check sums of every
   operation. `main.c` runs a model on a computer.
+- `speech/`: `hear.c` and `say.c`, the same for hearing and speaking, on common operations (`ops.c`).
 - `dsp/`: `engine.c` (the engine behind the server on the POCO), `rpc.h` (our own programs on a Qualcomm DSP from a plain process: loader and calls, no
-  daemon), `llm_skel.c` (the program that runs on the DSP), `llm_hvx.h` (its vector operations), `mkq4.py`, `mkq4n.py` (write the kernels
+  daemon), `llm_skel.c`, `hear_skel.c`, `say_skel.c` (the programs that run on the DSP), `llm_hvx.h`, `ops_hvx.h` (their vector operations), `mkq4.py`, `mkq4n.py` (write the kernels
   for the 4-bit products: 72 instruction packets for 16,384 multiply-adds), `ring.h` (reads 1.3 GB in 2.4 s with io_uring).
 - `convert/`: LiquidAI's 4-bit GGUF files -> the engine's files, in C, on the phone: about 135 MB of memory. `tables/` holds the order of the words (frequent ones
-  first), and the ranges of the eye's inner values on 40 pictures.
+  first), and the ranges of the eye's inner values on 40 pictures. `hear.c`, `say.c`: ONNX files -> the speech engines' files, each inner value's range
+  measured on real speech (`test/measure.c`).
 - `test/`: `test-prompt.c` (no model needed), `ask.py` (asks the running service, scores Vibe's test requests), `host/check.sh` (the DSP's program on an ARM
   computer under the compiler's memory, alignment and thread checkers).
 
-The weights are not here: LFM Open License v1.0, commercial use only below 10 million US dollars of yearly revenue.
+The weights are not here. LFM3: LFM Open License v1.0, commercial use only below 10 million US dollars of yearly revenue. The FastConformer: CC BY 4.0
+(NVIDIA). tiny-voca: Apache-2.0.
 
 ## What it does (measured on one POCO X3 NFC, 31 December 2026)
 
@@ -35,8 +38,11 @@ The weights are not here: LFM Open License v1.0, commercial use only below 10 mi
 | reading | about 40 to 60 tokens a second, slower behind a long text |
 | actions | 87 of 91 of Vibe's own test requests get the right one of 32 (English, German, Spanish) |
 | plain questions | 23 of 35 left without an action; the others mostly open a card to confirm or look something up needlessly |
-| spoken request to spoken answer | an alarm in 2.8 s, 17 x 23 in 1.7 s, with speech recognition and voice on the same DSP (not in this directory yet) |
+| spoken request to spoken answer | an alarm in 2.8 s, 17 x 23 in 1.7 s, with speech recognition and voice on the same DSP |
 | a question about a picture | answered in 5 to 6 s: the eye looks for 1.5 s (784 patches), then its 196 rows are read like words; 2.4 s more for the first one, when the model that sees comes in |
+| hearing | 12 times faster than speech on one vector unit: 5 seconds in 0.3 s, a minute in 6 s; the first request 0.3 s more |
+| what it gets wrong | 10.9 % of the words in 96 recordings of eight languages (FLEURS; none was used to make it), names and numbers written as figures included; the original in floating point 10.7 % |
+| speaking | the first sound after 0.13 s, 0.27 s while the language model writes; 4.5 seconds of speech in 0.41 s |
 | first word | 0.2 to 0.9 s after the request; an alarm is set after 1.0 s |
 | from nothing to the first answer | about 3 s; 1.2 GB of memory while it runs, none after four quiet minutes |
 
@@ -71,6 +77,19 @@ A user's question about a picture gets an answer and no action. When Vibe sends 
 actions are on offer and the model thinks first, unseen: 14 to 21 s.
 
 On the DSP the picture's rows lie still in its own memory and the weights stream past: each weight is read once for 128 rows.
+
+## Hearing and speaking
+
+`speech/hear.c` is NVIDIA's `stt_multilingual_fastconformer_hybrid_large_pc_blend_eu` (115 million parameters, 17 layers): Belarusian, Croatian, English, French,
+German, Italian, Polish, Russian, Spanish and Ukrainian with capitals and punctuation; nobody has to say which. Weights in 8 bits, everything between them
+in 16, every product in two passes of 8 bits. A recording longer than 30 seconds is cut where it is quietest.
+
+`speech/say.c` is tiny-voca, 4.5 million parameters: a network says how long each sound lasts, how high and how loud, and gives two filters for each 10.7 ms; pulses and
+noise go through them. Text becomes the voice's symbols before, in the speech library.
+
+A person who is spoken to does not wait until the language model has written its last word. The model holds both vector units, but after each pass (some 100 ms)
+one of them is let go for a moment: whoever waits for it has it for as long as one sentence takes. The model's text stays the same, 18 % slower while
+somebody speaks without a pause.
 
 ## What we learned about this DSP
 
