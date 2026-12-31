@@ -1,3 +1,21 @@
+vibeos (1:0.3.2+3) unstable; urgency=medium
+
+  * Apps in the background give their graphics memory back: six of them
+    on a Galaxy S10e now hold 48 MB, not 256.
+  * Scrolling a page takes less work: the page is drawn once and then
+    only moved.
+  * A row's ripple ends at once when a scroll takes the touch, so it is
+    no longer drawn into every picture of the scroll.
+  * Info's Thermal page no longer freezes the app on the POCO X3 NFC,
+    where one sensor takes five seconds to answer.
+  * Without its model, Vibe sets an alarm for "five to eight" at 7:55 and
+    "ten past seven" at 7:10, and understands more ways to say a time in
+    Russian.
+  * The charge limit looks at the battery every minute while it charges,
+    so the POCO X3 NFC stops at 88 % and not a few percent above it.
+
+ -- pulpoff <pashkovsky@gmail.com>  Thu, 31 Dec 2026 05:27:56 +0100
+
 vibeos (1:0.3.2+2) unstable; urgency=medium
 
   * Closed apps no longer keep about 10 MB of graphics memory each: the
