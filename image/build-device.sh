@@ -461,6 +461,7 @@ s10e)
 	# brcmfmac as s10e-minimal does, under its lock (s10e-minimal comes from sleepd/, see sleepd below)
 	install -D -m 755 "$T/s10e/s10e-wifi-revive" "$P/usr/local/sbin/s10e-wifi-revive"
 	install -D -m 644 "$T/s10e/s10e-wifi-revive.service" "$P/etc/systemd/system/s10e-wifi-revive.service"
+	install -D -m 644 "$T/s10e/s10e-brcmfmac.conf" "$P/usr/lib/modprobe.d/s10e-brcmfmac.conf"
 	# No speed caps (the owner, 2026-12-24: every core up to its full speed, with schedutil taking them down at idle):
 	# s10e-speed-caps.service (2026-12-19: big cores 1976 MHz, middle 2002) is gone; the postinst below lifts the caps
 	# an upgrade from a package with it leaves set

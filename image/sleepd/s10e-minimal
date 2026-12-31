@@ -13,7 +13,7 @@
 #
 # Off:
 # - Wi-Fi: brcmfmac and the PCIe RC unloaded, so the chip loses its power (wlan_reg_on) instead of idling in D3.
-#   NetworkManager connects again by itself once the modules are back (~8 s).
+#   NetworkManager connects again by itself once the modules are back (~5 s).
 # - Mobile data: the bearer stays up (on LTE it is the attach that calls and SMS ride on), but nothing goes out on it:
 #   with Wi-Fi gone the default route moves there, so an nft table drops output to the modem's net devices.
 # - The sensor hub (bcm4775: the sensors and GNSS) unbound, so its MCU stops.
@@ -79,6 +79,11 @@ off() {
 		log "gateway mode: Wi-Fi and data stay"
 	else
 		if [ -d /sys/module/pcie_exynos9820 ]; then
+			# the router is told first: one with protected management frames (WPA3) that was not turns the next
+			# connection away until its own question to the phone, which is gone, has timed out
+			for i in /sys/bus/pci/drivers/brcmfmac/*/net/*; do
+				[ ! -e "$i" ] || ip link set "${i##*/}" down
+			done
 			rmmod brcmfmac_wcc brcmfmac 2>/dev/null
 			rmmod pcie_exynos9820 && mark wifi
 		fi
@@ -117,7 +122,7 @@ on() {
 	fi
 	if grep -qx android $STATE; then
 		android 'dumpsys deviceidle unforce' > /dev/null 2>&1 || log "Android's Doze not ended (Waydroid stopped meanwhile?)"
-		# once the host's route is Wi-Fi's again (NetworkManager connects ~8 s after the modules are back), 20 s at most
+		# once the host's route is Wi-Fi's again (NetworkManager connects ~5 s after the modules are back), 20 s at most
 		if grep -qx wifi $STATE; then
 			i=0
 			while [ $i -lt 20 ] && ip -4 route get 192.0.2.1 2>/dev/null | grep -q 'dev rmnet'; do
