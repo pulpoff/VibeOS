@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-dictate\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-17 00:48+0100\n"
+"POT-Creation-Date: 2026-12-31 22:56+0100\n"
 "PO-Revision-Date: 2026-11-24 16:47+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: Italian\n"
@@ -15,15 +15,96 @@ msgstr ""
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
+#. TRANSLATORS: a speech model's name as a module, the same as in VibeOS's store; %s is the language's name for
+#. * itself (English, Deutsch). STT (speech to text) stays as it is
+#: src/dictate-catalogue.c
+#, c-format
+msgctxt "speech module"
+msgid "%s STT"
+msgstr "%s STT"
+
+#. TRANSLATORS: the name of a language's second (third, ...) speech model; %s is the language's name for itself,
+#. * %u the model's number (2). STT stays as it is
+#: src/dictate-catalogue.c
+#, c-format
+msgctxt "speech module"
+msgid "%s STT %u"
+msgstr "%s STT %u"
+
+#. TRANSLATORS: a voice's name as a module, the same as in VibeOS's store; %s is the language's name for itself
+#. * (English, Deutsch). TTS (text to speech) stays as it is
+#: src/dictate-catalogue.c
+#, c-format
+msgctxt "speech module"
+msgid "%s TTS"
+msgstr "%s TTS"
+
+#. TRANSLATORS: the name of a language's second (third, ...) voice; %s is the language's name for itself, %u the
+#. * voice's number (2). TTS stays as it is
+#: src/dictate-catalogue.c
+#, c-format
+msgctxt "speech module"
+msgid "%s TTS %u"
+msgstr "%s TTS %u"
+
+#. TRANSLATORS: a model's licence, in the dialog that downloads it
+#: src/dictate-chip.c
+msgid ""
+"LFM Open License 1.0: free, for companies with yearly revenue below 10 "
+"million US dollars"
+msgstr ""
+"LFM Open License 1.0: gratuito, per le aziende con ricavi annui inferiori a "
+"10 milioni di dollari"
+
+#: src/dictate-chip.c
+msgid "A model is being downloaded"
+msgstr "Download di un modello in corso"
+
+#. TRANSLATORS: a model that is not on the phone yet; %s is a size: 1.3 GB
+#. TRANSLATORS: under a language in the list; %s is a size: 90.4 MB
+#: src/dictate-chip.c src/dictate-download-dialog.c
+#, c-format
+msgid "%s to download"
+msgstr "%s da scaricare"
+
+#. TRANSLATORS: two sizes: Downloading: 412 MB of 1.3 GB
+#: src/dictate-chip.c
+#, c-format
+msgid "Downloading: %s of %s"
+msgstr "Download: %s di %s"
+
+# android: PackageInstaller installing (short)
+#: src/dictate-chip.c src/dictate-download-dialog.c
+msgid "Installing…"
+msgstr "Installazione…"
+
+#. TRANSLATORS: a model whose download has not begun, since another's goes on
+#: src/dictate-chip.c
+msgid "Waits for the other download"
+msgstr "In attesa dell'altro download"
+
+#. TRANSLATORS: a model just downloaded is put into the form the phone's chip needs
+#: src/dictate-chip.c
+msgid "Getting ready, about a minute…"
+msgstr "Preparazione, circa un minuto…"
+
+#: src/dictate-chip.c
+msgid "On the phone"
+msgstr "Sul telefono"
+
+#: src/dictate-chip.c
+msgid "It could not be made ready. Tap to try again"
+msgstr "Preparazione non riuscita. Tocca per riprovare"
+
+#: src/dictate-chip.c src/dictate-download-dialog.c
+msgid "Not available on this phone"
+msgstr "Non disponibile su questo telefono"
+
 #. TRANSLATORS: under a language in the list; %s is a speech recogniser (Vosk)
 #: src/dictate-download-dialog.c
 #, c-format
 msgid "Needs %s, which is not installed"
 msgstr "Richiede %s, che non è installato"
-
-#: src/dictate-download-dialog.c
-msgid "Not available on this phone"
-msgstr "Non disponibile su questo telefono"
 
 #. TRANSLATORS: under a language in the list; the first %s is a speech recogniser (Vosk), the second a size
 #: src/dictate-download-dialog.c
@@ -37,14 +118,8 @@ msgstr "%s e %s da scaricare"
 msgid "%s to install"
 msgstr "%s da installare"
 
-#. TRANSLATORS: under a language in the list; %s is a size: 90.4 MB
-#: src/dictate-download-dialog.c
-#, c-format
-msgid "%s to download"
-msgstr "%s da scaricare"
-
-#. TRANSLATORS: a dialog's title; %s is a speech model's or a voice's name, not translated (Vosk small model,
-#. * Piper voice Lessac)
+#. TRANSLATORS: a dialog's title; %s is a speech model's or a voice's name as a module (English STT,
+#. * English TTS 2)
 #: src/dictate-download-dialog.c
 #, c-format
 msgctxt "model or voice"
@@ -92,20 +167,6 @@ msgstr "%s di %s"
 msgid "Unpacking and installing…"
 msgstr "Estrazione e installazione…"
 
-# android: PackageInstaller installing (short)
-#: src/dictate-download-dialog.c
-msgid "Installing…"
-msgstr "Installazione…"
-
-# android: Framework serviceClassVoice (short)
-#: src/dictate-download-dialog.c
-msgid "Voice"
-msgstr "Voce"
-
-#: src/dictate-download-dialog.c
-msgid "Speech recognition"
-msgstr "Riconoscimento vocale"
-
 #: src/dictate-download-dialog.c
 msgid "The files came, but the voice is still not ready"
 msgstr "I file sono arrivati, ma la voce non è ancora pronta"
@@ -120,15 +181,13 @@ msgstr ""
 msgid "The files came, but the language is still not ready"
 msgstr "I file sono arrivati, ma la lingua non è ancora pronta"
 
-#. TRANSLATORS: in the progress dialog; %s is a speech recogniser (Vosk)
-#. TRANSLATORS: what is installed, in the download dialog; %s is a speech recogniser (Vosk)
 #: src/dictate-download-dialog.c
 #, c-format
 msgid "%s speech recogniser"
 msgstr "Riconoscimento vocale %s"
 
-#. TRANSLATORS: a dialog's title; %s is a speech model's or a voice's name, not translated (Vosk small model,
-#. * Piper voice Lessac)
+#. TRANSLATORS: a dialog's title; %s is a speech model's or a voice's name as a module (English STT,
+#. * English TTS 2)
 #: src/dictate-download-dialog.c
 #, c-format
 msgctxt "model or voice"
@@ -157,8 +216,8 @@ msgstr "Il pacchetto è stato installato, ma la lingua non è ancora pronta"
 msgid "%s in all"
 msgstr "%s in totale"
 
-#. TRANSLATORS: a dialog's title; %s is a speech model's or a voice's name, not translated (Vosk small model,
-#. * Piper voice Lessac)
+#. TRANSLATORS: a dialog's title; %s is a speech model's or a voice's name as a module (English STT,
+#. * English TTS 2)
 #: src/dictate-download-dialog.c
 #, c-format
 msgctxt "model or voice"
@@ -171,12 +230,12 @@ msgstr "Scaricare %s?"
 msgid "Download %s?"
 msgstr "Scaricare %s?"
 
-#. TRANSLATORS: under the title "Download Piper voice Lessac?"
+#. TRANSLATORS: under the title "Download English TTS?"
 #: src/dictate-download-dialog.c
 msgid "To speak in this voice, Vibe needs it on the phone:"
 msgstr "Per parlare con questa voce, Vibe ne ha bisogno sul telefono:"
 
-#. TRANSLATORS: under the title "Download Vosk small model?"
+#. TRANSLATORS: under the title "Download English STT?"
 #: src/dictate-download-dialog.c
 msgid "To listen with this model, Vibe needs it on the phone:"
 msgstr "Per ascoltare con questo modello, Vibe ne ha bisogno sul telefono:"
@@ -198,13 +257,20 @@ msgstr ""
 msgid "To hear this language, Dictate needs these on the phone:"
 msgstr "Per capire questa lingua, Dettatura ha bisogno di questi sul telefono:"
 
+#. TRANSLATORS: under a speech model's name as a module (English STT): the model's own name, not translated
+#. * (Parakeet CTC model), and its Debian package (vibe-stt-parakeet-english)
+#: src/dictate-download-dialog.c
+#, c-format
+msgid "%s · the %s package from the VibeOS archive"
+msgstr "%s · il pacchetto %s dall'archivio VibeOS"
+
 #. TRANSLATORS: under it; %s is its Debian package (vibeos-dictate-vosk)
 #: src/dictate-download-dialog.c
 #, c-format
 msgid "the %s package from the VibeOS archive"
 msgstr "il pacchetto %s dall'archivio VibeOS"
 
-#. TRANSLATORS: under what is downloaded: what it is, its licence and where it comes from
+#. TRANSLATORS: under what is downloaded: what it is (Piper voice Lessac), its licence and where it comes from
 #: src/dictate-download-dialog.c
 #, c-format
 msgid "%s · %s · from %s"
@@ -416,42 +482,3 @@ msgstr "Installazione in corso"
 #: src/dictate-package.c
 msgid "Getting ready"
 msgstr "Preparazione"
-
-#. TRANSLATORS: a speech model's name as a module, the same as in VibeOS's store; %s is the language's name for
-#. itself (English, Deutsch). STT (speech to text) stays as it is
-#: src/dictate-catalogue.c
-#, c-format
-msgctxt "speech module"
-msgid "%s STT"
-msgstr "%s STT"
-
-#. TRANSLATORS: the name of a language's second (third, ...) speech model; %s is the language's name for itself,
-#. %u the model's number (2). STT stays as it is
-#: src/dictate-catalogue.c
-#, c-format
-msgctxt "speech module"
-msgid "%s STT %u"
-msgstr "%s STT %u"
-
-#. TRANSLATORS: a voice's name as a module, the same as in VibeOS's store; %s is the language's name for itself
-#. (English, Deutsch). TTS (text to speech) stays as it is
-#: src/dictate-catalogue.c
-#, c-format
-msgctxt "speech module"
-msgid "%s TTS"
-msgstr "%s TTS"
-
-#. TRANSLATORS: the name of a language's second (third, ...) voice; %s is the language's name for itself, %u the
-#. voice's number (2). TTS stays as it is
-#: src/dictate-catalogue.c
-#, c-format
-msgctxt "speech module"
-msgid "%s TTS %u"
-msgstr "%s TTS %u"
-
-#. TRANSLATORS: under a speech model's name as a module (English STT): the model's own name, not translated
-#. (Parakeet CTC model), and its Debian package (vibe-stt-parakeet-english)
-#: src/dictate-download-dialog.c
-#, c-format
-msgid "%s · the %s package from the VibeOS archive"
-msgstr "%s · il pacchetto %s dall'archivio VibeOS"

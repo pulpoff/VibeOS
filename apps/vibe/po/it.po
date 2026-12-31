@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-dictate\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-29 01:44+0200\n"
+"POT-Creation-Date: 2026-12-31 22:56+0100\n"
 "PO-Revision-Date: 2026-11-24 16:47+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: Italian\n"
@@ -139,9 +139,18 @@ msgstr "Risponde"
 msgid "Uses the phone's tools"
 msgstr "Usa gli strumenti del telefono"
 
+#. TRANSLATORS: whose model Vibe chats with: the one that runs on this phone itself
+#: src/dictate-chat-page.c src/vibe-window.c
+msgid "This phone"
+msgstr "Questo telefono"
+
 #: src/dictate-chat-page.c
 msgid "My own server"
 msgstr "Il mio server"
+
+#: src/dictate-chat-page.c
+msgid "Vibe's answers are made on this phone"
+msgstr "Le risposte di Vibe sono generate su questo telefono"
 
 #. TRANSLATORS: %s is whose model it is: VibeOS, GLM, My own server
 #: src/dictate-chat-page.c
@@ -275,6 +284,79 @@ msgid "The test failed."
 msgstr "Il test non è riuscito."
 
 #: src/dictate-chat-page.c
+msgid "The model was not removed"
+msgstr "Il modello non è stato rimosso"
+
+#. TRANSLATORS: a dialog's title; %s is a model's name (LFM3 1.7B)
+#: src/dictate-chat-page.c
+#, c-format
+msgctxt "model"
+msgid "Download %s?"
+msgstr "Scaricare %s?"
+
+#: src/dictate-chat-page.c
+msgid ""
+"Vibe's answers are then made on this phone by its own chip, even without the "
+"internet. What you say stays on the phone; only a web search or the weather "
+"asks the internet. The model is small: it is good at doing things on the "
+"phone and at short answers, and it knows less than VibeOS's."
+msgstr ""
+"Le risposte di Vibe sono allora generate dal chip di questo telefono, anche "
+"senza internet. Ciò che dici resta sul telefono; solo una ricerca web o il "
+"meteo consultano internet. Il modello è piccolo: è bravo a fare cose sul "
+"telefono e a dare risposte brevi, e sa meno di quello di VibeOS."
+
+#: src/dictate-chat-page.c
+msgid ""
+"With it, Vibe on this phone looks at photos and answers questions about them."
+msgstr ""
+"Con questo, Vibe guarda le foto su questo telefono e risponde alle domande "
+"su di esse."
+
+#. TRANSLATORS: in the dialog about a model: its size, its licence, and where it comes from: 1.3 GB · LFM Open
+#. * License 1.0 … · from huggingface.co
+#: src/dictate-chat-page.c
+#, c-format
+msgid "%s · %s · from %s"
+msgstr "%s · %s · da %s"
+
+#: src/dictate-chat-page.c
+msgid "Use Wi-Fi: it is large. You can go on using the phone while it comes."
+msgstr ""
+"Usa il Wi-Fi: è grande. Nel frattempo puoi continuare a usare il telefono."
+
+#: src/dictate-chat-page.c
+msgid "Stop the download"
+msgstr "Interrompi il download"
+
+#: src/dictate-chat-page.c src/dictate-settings.c
+msgid "Close"
+msgstr "Chiudi"
+
+#. TRANSLATORS: a speech model or voice in Vibe's settings, not on the phone, its size not known: a tap
+#. * downloads it; also the button at its row's end
+#: src/dictate-chat-page.c src/dictate-models-page.c
+msgid "Download"
+msgstr "Scarica"
+
+#: src/dictate-chat-page.c
+msgid "Works without the internet, and what you say stays on the phone"
+msgstr "Funziona senza internet e ciò che dici resta sul telefono"
+
+#. TRANSLATORS: %s is "1.3 GB to download"
+#: src/dictate-chat-page.c
+#, c-format
+msgid "Works without the internet. %s"
+msgstr "Funziona senza internet. %s"
+
+#. TRANSLATORS: a dialog's title; %s is a model's name (LFM3 1.7B)
+#: src/dictate-chat-page.c
+#, c-format
+msgctxt "model or voice"
+msgid "%s was not downloaded"
+msgstr "%s non è stato scaricato"
+
+#: src/dictate-chat-page.c
 msgid "Start the server"
 msgstr "Avvia il server"
 
@@ -308,6 +390,16 @@ msgstr "La tua chiave API di %s"
 msgctxt "the model Vibe chats with"
 msgid "In use"
 msgstr "In uso"
+
+#. TRANSLATORS: a row in Settings, Chat model: the model on the phone that answers; under it, whether it is there
+#: src/dictate-chat-page.c src/dictate-speech-page.c
+msgid "Answers"
+msgstr "Risposte"
+
+#. TRANSLATORS: a row in Settings, Chat model: the model on the phone that looks at photos
+#: src/dictate-chat-page.c
+msgid "Photos"
+msgstr "Foto"
 
 #: src/dictate-chat-page.c
 msgid "Address"
@@ -350,6 +442,14 @@ msgstr "Vibe chatta con"
 msgid "Chat model"
 msgstr "Modello di chat"
 
+#: src/dictate-check.c
+msgid "This phone's own chip"
+msgstr "Il chip di questo telefono"
+
+#: src/dictate-check.c
+msgid "The service for this phone's chip does not answer."
+msgstr "Il servizio per il chip di questo telefono non risponde."
+
 #. TRANSLATORS: %s is a server's address: mac.local:8000
 #: src/dictate-check.c
 #, c-format
@@ -389,6 +489,10 @@ msgstr "Risponde, ma vuole una chiave."
 #: src/dictate-check.c
 msgid "It gives no list of models."
 msgstr "Non fornisce un elenco di modelli."
+
+#: src/dictate-check.c
+msgid "The model is not on this phone yet."
+msgstr "Il modello non è ancora su questo telefono."
 
 #: src/dictate-check.c
 msgid "The account has no credit left, or too many questions were asked."
@@ -1014,12 +1118,6 @@ msgstr "Voci e riconoscimento vocale per %s"
 msgid "Download, %s"
 msgstr "Scarica, %s"
 
-#. TRANSLATORS: a speech model or voice in Vibe's settings, not on the phone, its size not known: a tap
-#. * downloads it; also the button at its row's end
-#: src/dictate-models-page.c
-msgid "Download"
-msgstr "Scarica"
-
 #. TRANSLATORS: a speech model in Vibe's settings that comes as a package of the system's: a tap installs it;
 #. * %s is about its size, 200 MB
 #: src/dictate-models-page.c
@@ -1581,6 +1679,14 @@ msgstr ""
 "Troppe domande tutte insieme. Aspetta un minuto, poi riprova a chiedere."
 
 #: src/dictate-remote.c
+msgid ""
+"The model is not on this phone yet. Download it in Settings, under Chat "
+"model."
+msgstr ""
+"Il modello non è ancora su questo telefono. Scaricalo in Impostazioni, in "
+"Modello di chat."
+
+#: src/dictate-remote.c
 #, c-format
 msgid "%s did not accept your key. Check it in Settings, under Chat model."
 msgstr ""
@@ -1614,6 +1720,14 @@ msgid "%s needs a key and a model. Add them in Settings, under Chat model."
 msgstr ""
 "%s richiede una chiave e un modello. Aggiungili in Impostazioni, in Modello "
 "di chat."
+
+#: src/dictate-remote.c src/vibe-window.c
+msgid ""
+"This model does not look at photos. Choose another in Settings, under Chat "
+"model."
+msgstr ""
+"Questo modello non guarda le foto. Scegline un altro in Impostazioni, in "
+"Modello di chat."
 
 #: src/dictate-remote.c
 msgid "I can't help with that one."
@@ -1676,6 +1790,22 @@ msgstr "Disattivata"
 #: src/vibe-face-status.c
 msgid "Off"
 msgstr "Off"
+
+#: src/dictate-settings.c
+msgid "It stays on this phone"
+msgstr "Resta su questo telefono"
+
+#: src/dictate-settings.c
+msgid ""
+"What Vibe reads on the phone to answer goes to the model on the phone's own "
+"chip and nowhere else. Web searches go through VibeOS's server, and for the "
+"weather, the town's rough position goes to Open-Meteo, as from the Weather "
+"app"
+msgstr ""
+"Ciò che Vibe legge sul telefono per rispondere va al modello sul chip del "
+"telefono e da nessun'altra parte. Le ricerche web passano dal server di "
+"VibeOS e, per il meteo, la posizione approssimativa della città va a Open-"
+"Meteo, come dall'app Meteo"
 
 #: src/dictate-settings.c
 msgid "Only to your own server"
@@ -1916,10 +2046,6 @@ msgid "Nothing yet. Vibe takes notes about you as you talk with it."
 msgstr "Ancora niente. Vibe prende appunti su di te mentre parli con lui."
 
 #: src/dictate-settings.c
-msgid "Close"
-msgstr "Chiudi"
-
-#: src/dictate-settings.c
 msgid "Memory and conversation"
 msgstr "Memoria e conversazione"
 
@@ -2105,10 +2231,6 @@ msgid "Speech rate"
 msgstr "Velocità della voce"
 
 #: src/dictate-speech-page.c
-msgid "Answers"
-msgstr "Risposte"
-
-#: src/dictate-speech-page.c
 msgid "How fast Vibe speaks"
 msgstr "Quanto velocemente parla Vibe"
 
@@ -2125,8 +2247,22 @@ msgid "Sounds and vibration"
 msgstr "Suoni e vibrazione"
 
 #: src/dictate-stage.c
+msgid "Ask about the photo"
+msgstr "Chiedi della foto"
+
+#: src/dictate-stage.c
 msgid "Type to Vibe"
 msgstr "Scrivi a Vibe"
+
+#. TRANSLATORS: a screen reader's name for the button beside the field to type to Vibe in
+#: src/dictate-stage.c
+msgid "Add a photo"
+msgstr "Aggiungi una foto"
+
+#. TRANSLATORS: a screen reader's name for the photo that goes with the next question: a tap takes it off
+#: src/dictate-stage.c
+msgid "Remove the photo"
+msgstr "Rimuovi la foto"
 
 #. the action's own verb where it has one: "Sending in three…", "Calling in three…" (`go` is the button's label, so
 #. * it is compared with the same string in the same context)
@@ -2141,6 +2277,11 @@ msgstr "Invia"
 #, c-format
 msgid "You: %s"
 msgstr "Tu: %s"
+
+#. TRANSLATORS: what a screen reader says for the photo the user asked about
+#: src/dictate-stage.c
+msgid "Your photo"
+msgstr "La tua foto"
 
 #. TRANSLATORS: a reply's name for screen readers; %s is what Vibe answered
 #: src/dictate-stage.c
@@ -4125,6 +4266,22 @@ msgstr "No"
 msgid "No · Vol −"
 msgstr "No · Vol −"
 
+#: src/vibe-photo.c
+msgid "The photo could not be opened"
+msgstr "Impossibile aprire la foto"
+
+#: src/vibe-photo.c
+msgid "The Camera could not be opened"
+msgstr "Impossibile aprire la Fotocamera"
+
+#: src/vibe-photo.c
+msgid "Choose from Gallery"
+msgstr "Scegli dalla Galleria"
+
+#: src/vibe-photo.c
+msgid "Take photo"
+msgstr "Scatta foto"
+
 #. TRANSLATORS: a notice at the top of Vibe's window when the phone is offline and Vibe's questions go to a server:
 #. * only the basic commands work until the network is back
 #: src/vibe-window.c
@@ -4341,10 +4498,6 @@ msgstr "Ora e sveglie"
 #: src/vibe-window.c
 msgid "“Wake me at 6:30” · “Timer, ten minutes”"
 msgstr "«Svegliami alle 6:30» · «Timer di dieci minuti»"
-
-#: src/vibe-window.c
-msgid "This phone"
-msgstr "Questo telefono"
 
 #: src/vibe-window.c
 msgid "“Turn on Wi-Fi” · “How's the battery?”"
@@ -4836,6 +4989,18 @@ msgstr "Cancellare la conversazione?"
 msgid "All of the conversation is deleted from the phone, and Vibe forgets it."
 msgstr ""
 "L'intera conversazione viene eliminata dal telefono e Vibe la dimentica."
+
+#. TRANSLATORS: the photo button tapped while the model that looks at photos is not ready; %s is how far it is:
+#. * Downloading: 412 MB of 1.7 GB
+#: src/vibe-window.c
+#, c-format
+msgid "Photos: %s"
+msgstr "Foto: %s"
+
+#. TRANSLATORS: what Vibe is asked when a photo is sent with no words
+#: src/vibe-window.c
+msgid "What is in this photo?"
+msgstr "Cosa c'è in questa foto?"
 
 #: src/vibe-window.c
 msgid "Decline"

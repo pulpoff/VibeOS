@@ -9,6 +9,9 @@
  * Under it all, in Vibe's conversation (dictate_stage_set_typing ()), a field to type to Vibe in ("Type to Vibe"), and
  * a send button while it has text.
  *
+ * Beside it a button for a photo ("photo"), which goes with the next question, typed or spoken: it is shown there until
+ * then (dictate_stage_set_photo ()), and a tap on it takes it off again ("photo-removed").
+ *
  * The window says what is shown; the stage only lays it out. A tap anywhere on it but its buttons and fields is
  * "tapped" (a long press is not: normal-r1 P2-10), the ⋮ in the header "menu" (the window shows what it holds:
  * Settings, About); what is sent from the field (its button, or Enter) is "typed", and a touch on the field
@@ -50,6 +53,8 @@ void        dictate_stage_set_notice     (DictateStage *self, const char *notice
 
 /* the exchange going on */
 void        dictate_stage_set_said       (DictateStage *self, const char *said);
+/* the photo asked about, over what was said; NULL for none (as a reset has it) */
+void        dictate_stage_set_said_photo (DictateStage *self, GdkTexture *photo);
 DictateOrb *dictate_stage_get_orb        (DictateStage *self);
 /* a card in the middle in place of the orb; NULL for the orb again */
 void        dictate_stage_set_middle     (DictateStage *self, GtkWidget *widget);
@@ -90,6 +95,8 @@ void        dictate_stage_reset          (DictateStage *self);
 /* the field to type in, under the conversation: Vibe's conversation has it, the introduction's stage and the voice
  * sample's do not (none, the default) */
 void        dictate_stage_set_typing     (DictateStage *self, gboolean typing);
+/* the photo that goes with the next question, beside the field; NULL: none, the button for one instead */
+void        dictate_stage_set_photo      (DictateStage *self, GdkTexture *photo);
 /* the widest the conversation and its field are, in px: on a wider window they keep to a column in the middle, while
  * the header runs the whole width; 0 for the whole width */
 void        dictate_stage_set_column     (DictateStage *self, int maximum);
@@ -101,6 +108,8 @@ void        dictate_stage_split_reply    (const char *reply, char **headline, ch
 
 /* the earlier exchanges, above: `note` is what became of it ("Not carried out", "Sent"), or NULL */
 void        dictate_stage_add_past       (DictateStage *self, const char *said, const char *reply, const char *note);
+/* the photo the newest of them was about */
+void        dictate_stage_past_photo     (DictateStage *self, GdkTexture *photo);
 void        dictate_stage_clear_past     (DictateStage *self);
 
 /* the dots of a series of steps, for the bar (the introduction, a recording): the step now wide, the ones done in the
@@ -112,7 +121,7 @@ void        dictate_dots_set             (GtkWidget *dots, guint current);
 void        dictate_stage_set_header_shown (DictateStage *self, gboolean shown);
 
 /* Signals: "tapped" (), "menu" (GtkWidget *anchor), "fullscreen" () (the button beside the ⋮), "typed" (const char
- * *text, stripped and not empty), "field-pressed" () */
+ * *text, stripped; empty only with a photo), "field-pressed" (), "photo" (GtkWidget *anchor), "photo-removed" () */
 
 /* Vision help's colour band under the bar and its frame round the conversation (vibe-band.h: `colour` a
  * VibeBandColour); hidden with `shown` FALSE */

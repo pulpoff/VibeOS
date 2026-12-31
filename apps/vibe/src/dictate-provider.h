@@ -13,8 +13,9 @@
  *
  * (key, model and url under [chat] itself, as the file was once written by hand, are the chosen provider's.)
  *
- * provider is claude, openai, deepseek, zai or ds4; key is an API key of one's own account; Claude, GLM and ds4 have a
- * model when none is named. ds4 is no company but a server of the user's own (ds4-server, with DeepSeek V4.1 Flash
+ * provider is claude, openai, deepseek, zai, ds4 or phone; key is an API key of one's own account; Claude, GLM, ds4 and
+ * phone have a model when none is named. phone is the model on this phone's own chip (speech/src/dictate-chip.h): what
+ * Vibe reads stays on the phone then, and there is nothing to set. ds4 is no company but a server of the user's own (ds4-server, with DeepSeek V4.1 Flash
  * 1214): it needs no key, and has an address. What Vibe reads on the phone to answer then goes to that company, or
  * that server. A key is never logged, and never sent anywhere but to its own provider. A provider is never sent the
  * phone's id or secret: those are for VibeOS's server alone (dictate-device.h). */
@@ -46,6 +47,8 @@ typedef struct {
   const char *model;            /* the model when none is chosen, or NULL: one must be */
   DictateApi api;
   gboolean own;                 /* the user's own server: it has an address to set, and a key is optional */
+  gboolean chip;                /* this phone's own chip, on a socket: no address, no key, no network. It keeps what it
+                                 * has read as a server of the user's own does (`own` is set, too) */
 } DictateProvider;
 
 const DictateProvider *dictate_providers        (guint *n);

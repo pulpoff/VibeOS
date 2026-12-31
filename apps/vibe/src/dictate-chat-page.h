@@ -16,6 +16,9 @@ GtkWidget *dictate_chat_page_new (GtkWidget *window, VibeosPageStack *pages);
 /* whether something of it was changed or tested since this was last asked: what the chat's model had read by then may
  * not be there any more */
 gboolean   dictate_chat_changed  (void);
+/* the model on the phone's chip that looks at photos offered for download, over `window` (nothing to offer where it is
+ * on its way or there) */
+void       dictate_chat_offer_eyes (GtkWidget *window);
 /* who Vibe chats with now, for the row that opens the page */
 char      *dictate_chat_summary  (void);
 

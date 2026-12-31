@@ -55,6 +55,8 @@ typedef struct {
   /* the turn's: cancelled, the run is stopped and dictate_tools_run () returns at once, not at its deadline (a
    * window's going joins the thread that waits for it: S10e 12-23); NULL: only the deadline ends the wait */
   GCancellable *cancellable;
+  /* the model is on the phone (its own chip): the action log does not say that the result went to a server */
+  gboolean on_phone;
 } DictateToolContext;
 
 /* how far a tool reaches (dictate-actions.h): DICTATE_TIER_READ for one there is not */

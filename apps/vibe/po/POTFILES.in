@@ -29,6 +29,7 @@ src/vibe-main.c
 src/vibe-face.c
 src/vibe-face-status.c
 src/vibe-lesson.c
+src/vibe-photo.c
 src/vibe-window.c
 # Dictate's speech code, built in from apps/dictate/src
 ../dictate/src/dictate-env.c

@@ -186,6 +186,15 @@
   color: @vibeos_on_primary;
 }
 
+/* the photo button before it, and the photo that goes with the next question: a tap takes it off again */
+.dictate-composer-photo {
+  color: @vibeos_on_surface_variant;
+}
+
+.dictate-composer-picture, .dictate-stage-photo {
+  border-radius: 12dp;
+}
+
 /* a card in the middle: what an action will do, field by field (B5), or a message quoted (C3) */
 .dictate-stage-card {
   padding: 18dp 20dp;

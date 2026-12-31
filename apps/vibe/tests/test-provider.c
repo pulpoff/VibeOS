@@ -2,6 +2,7 @@
  * address is taken for it only when the file says so, and which GLM models are told not to think. Needs GLib alone. */
 #include <glib/gstdio.h>
 
+#include "dictate-chip.h"
 #include "dictate-provider.h"
 
 static void
@@ -159,6 +160,27 @@ test_settings (void)
   g_assert_true (g_file_test (old, G_FILE_TEST_EXISTS));
 }
 
+/* the model on the phone's own chip: always there and the same, with nothing to set, whatever the file says */
+static void
+test_phone (void)
+{
+  const DictateProvider *phone = dictate_provider_by_id ("phone");
+  g_autofree char *model = NULL;
+
+  g_assert_nonnull (phone);
+  g_assert_true (phone->chip && phone->own);
+  write_conf ("[chat]\nprovider=phone\nurl=http://192.168.1.20:9000/v1\nsession=3\n");
+  g_assert_true (dictate_provider_chosen () == phone);
+  assert_url (phone, DICTATE_CHIP_URL);
+  g_assert_true (dictate_provider_for_url (DICTATE_CHIP_URL) == phone);
+  g_assert_null (dictate_provider_for_url ("http://192.168.1.20:9000/v1"));
+  g_assert_true (dictate_provider_ready (phone));
+  assert_session (phone, NULL);
+  model = dictate_provider_model (phone);
+  g_assert_cmpstr (model, ==, DICTATE_CHIP_WORDS);
+  g_assert_cmpint (dictate_provider_thinking (phone, model), ==, DICTATE_THINKING_OFF);
+}
+
 /* docs.z.ai, thinking mode: these always think, and take only an effort */
 static void
 test_glm_always_thinks (void)
@@ -184,6 +206,7 @@ main (int argc, char **argv)
 {
   g_test_init (&argc, &argv, G_TEST_OPTION_ISOLATE_DIRS, NULL);
   g_test_add_func ("/provider/ds4", test_ds4);
+  g_test_add_func ("/provider/phone", test_phone);
   g_test_add_func ("/provider/bad-url", test_bad_url);
   g_test_add_func ("/provider/typed-url", test_typed_url);
   g_test_add_func ("/provider/settings", test_settings);

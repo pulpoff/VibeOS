@@ -37,6 +37,7 @@ download_deps = [dependency('glib-2.0'), gio, dependency('libsoup-3.0'), depende
 
 headers = files(
   'src/dictate-catalogue.h',
+  'src/dictate-chip.h',
   'src/dictate-download-dialog.h',
   'src/dictate-download.h',
   'src/dictate-engine.h',
@@ -54,6 +55,7 @@ headers = files(
 )
 sources = files(
   'src/dictate-catalogue.c',
+  'src/dictate-chip.c',
   'src/dictate-download-dialog.c',
   'src/dictate-download.c',
   'src/dictate-engine.c',

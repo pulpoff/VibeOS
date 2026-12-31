@@ -632,7 +632,8 @@ run_thread (gpointer data)
         outcome = !node ? "failed" : run->proposed ? "card shown, waiting for the user's tap"
                 : run->unchanged ? "done: it already was so, nothing changed"
                 : late ? "done, after the answer had given up waiting" : "done";
-      g_ptr_array_insert (run->sent, 0, g_strdup (DICTATE_SENT_SERVER));
+      if (!run->ctx.on_phone)
+        g_ptr_array_insert (run->sent, 0, g_strdup (DICTATE_SENT_SERVER));
       g_ptr_array_add (run->sent, NULL);
       dictate_actions_record (run->tool->name, run->tool->tier, outcome, (const char *const *) run->sent->pdata,
                               node ? g_steal_pointer (&run->undo) : NULL, node ? run->undid : 0);

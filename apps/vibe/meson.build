@@ -27,7 +27,8 @@ if not onnxruntime.found()
 endif
 agent_deps = [dependency('llama'), onnxruntime, speech]
 # a model on a server instead (dictate-remote.c): the Agent's gateway, an OpenAI-style API
-remote_deps = [dependency('libsoup-3.0'), dependency('json-glib-1.0')]
+# (or on the phone's own chip, behind a socket the speech library knows: dictate-chip.h)
+remote_deps = [dependency('libsoup-3.0'), dependency('json-glib-1.0'), speech]
 
 # the casing of what was heard
 text = static_library('text', dictate / 'src/dictate-text.c', dependencies: dependency('glib-2.0'))
@@ -64,7 +65,7 @@ resources = gnome.compile_resources('vibe-resources', 'src/vibe.gresource.xml',
 # Vibe's screens: the conversation and its orb, the conversation kept, the lock screen's PIN asked for, the voice
 # sample's recording, Settings and its pages (Voice and sounds, Language, Making apps, Voice match, Debug log), and
 # the spoken lines in the language Vibe speaks
-vibe_sources = ['src/dictate-stage.c', 'src/vibe-band.c', 'src/vibe-face.c', 'src/vibe-face-status.c',
+vibe_sources = ['src/dictate-stage.c', 'src/vibe-photo.c', 'src/vibe-band.c', 'src/vibe-face.c', 'src/vibe-face-status.c',
                 'src/vibe-lesson.c', 'src/dictate-orb.c',
                 'src/dictate-history.c',
                 'src/dictate-owner.c',
@@ -225,7 +226,7 @@ test('remote', executable('test-remote', 'tests/test-remote.c', 'src/dictate-rem
 # vibe.conf's own server and GLM: the addresses, and what each model is told about thinking
 test('provider', executable('test-provider', 'tests/test-provider.c', 'src/dictate-provider.c',
                             include_directories: inc,
-                            dependencies: [dependency('glib-2.0'), dependency('gio-2.0')]))
+                            dependencies: [dependency('glib-2.0'), dependency('gio-2.0'), speech]))
 
 # the connection's test in Settings, against servers that are right and wrong in each way it tells apart
 test('check', executable('test-check', 'tests/test-check.c', 'src/dictate-check.c', 'src/dictate-remote.c',

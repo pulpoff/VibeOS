@@ -103,6 +103,7 @@ typedef struct {
   guint countdown;              /* what an outward action proposed counts down (DictateToolContext) */
   guint calls_max;              /* the tool calls this turn may make */
   /* Voice Match (dictate_talk_ask_full ()): the turn's speech, checked on the brain's thread before the model has it */
+  GBytes *photo;                /* what the question is about, a JPEG, or NULL */
   GBytes *audio;                /* NULL: nothing to check (tapped, the PIN given, Voice Match off or not enrolled) */
   guint gated;                  /* bit DictateRisk: the classes the voice must be the owner's for */
   double needed;                /* the match needed, % */
@@ -135,6 +136,7 @@ struct _DictateTalk {
                                  * arch-a11y-b4 P1-f) */
   GMainContext *main;
   GSettings *settings;
+  GBytes *photo;                /* for the next question (dictate_talk_set_photo ()) */
   /* the main thread's: the playback of the turn `playing` */
   GstElement *pipeline, *src;
   guint bus_watch;
@@ -205,6 +207,7 @@ job_free (Job *job)
   g_free (job->verbosity);
   g_free (job->said);
   g_clear_pointer (&job->audio, g_bytes_unref);
+  g_clear_pointer (&job->photo, g_bytes_unref);
   g_free (job);
 }
 
@@ -273,6 +276,24 @@ find_brain (DictateTalk *self)
         return g_build_filename (dirs->pdata[i], names->pdata[0], NULL);
     }
   return NULL;
+}
+
+/* the model at `brain` is on a server of the user's own (ds4-server) */
+static gboolean
+own_server (const char *brain)
+{
+  const DictateProvider *provider = dictate_brain_is_remote (brain) ? dictate_provider_for_url (brain) : NULL;
+
+  return provider && provider->own;
+}
+
+/* it is on the phone's own chip: no network is needed for it */
+static gboolean
+on_chip (const char *brain)
+{
+  const DictateProvider *provider = dictate_brain_is_remote (brain) ? dictate_provider_for_url (brain) : NULL;
+
+  return provider && provider->chip;
 }
 
 /* the voice for `language` (dictate_voice_choose: Navi asks it too, so it speaks as Agent does); *name is Kokoro's
@@ -1100,7 +1121,7 @@ offline_run (const char *name, const char *arguments, gpointer data)
   Writing *w = data;
   g_autoptr (GCancellable) stop = turn_cancellable (w->self);
   DictateToolContext ctx = { w->job->areas, w->job->language, talk_propose, w, w->job->private_speaker,
-                             w->job->locked, w->job->countdown, talk_show, NULL, stop };
+                             w->job->locked, w->job->countdown, talk_show, NULL, stop, on_chip (w->job->brain) };
   const char *status = dictate_tools_status (name);
   gint64 t0 = g_get_monotonic_time ();
   char *result;
@@ -1649,7 +1670,7 @@ run_calls (DictateTalk *self, Job *job, Writing *w, GPtrArray *calls, guint *use
 {
   g_autoptr (GCancellable) stop = turn_cancellable (self);
   DictateToolContext ctx = { job->areas, job->language, talk_propose, w, job->private_speaker, job->locked,
-                             job->countdown, talk_show, NULL, stop };
+                             job->countdown, talk_show, NULL, stop, on_chip (job->brain) };
   gboolean going = TRUE;
 
   for (guint i = 0; i < calls->len; i++)
@@ -1700,15 +1721,6 @@ run_calls (DictateTalk *self, Job *job, Writing *w, GPtrArray *calls, guint *use
         dictate_brain_add_picture (self->brain, c->id, picture);
     }
   return going && current (self, job->turn);
-}
-
-/* the model at `brain` is on a server of the user's own (ds4-server) */
-static gboolean
-own_server (const char *brain)
-{
-  const DictateProvider *provider = dictate_brain_is_remote (brain) ? dictate_provider_for_url (brain) : NULL;
-
-  return provider && provider->own;
 }
 
 /* what the model is told before the job's question: the system prompt, with what Vibe can use and the notes about the
@@ -1779,12 +1791,12 @@ read_ahead (DictateTalk *self, Job *job)
   g_autofree char *tools = NULL;
 
   if (!own_server (job->brain) || job->private_mode
-      || !g_network_monitor_get_network_available (g_network_monitor_get_default ()))
+      || (!on_chip (job->brain) && !g_network_monitor_get_network_available (g_network_monitor_get_default ())))
     return;
   /* a question waits for this: with the Mac asleep, seconds and not a request's whole minute */
   if (!dictate_remote_is_there (job->brain, self->closing))
     return;
-  if (self->fresh && job->memory)
+  if (self->fresh && job->memory && !on_chip (job->brain))
     dictate_memory_catch_up (job->brain, self->closing);
   tell_model (self, job);
   tools = dictate_tools_definitions (job->areas, job->locked);
@@ -1901,10 +1913,18 @@ answer (DictateTalk *self, Job *job)
         asked = FALSE;
       }
   }
+  {
+    /* what the question is about; or nothing, where the one before was not asked in the end */
+    g_autofree char *photo = job->photo ? g_base64_encode (g_bytes_get_data (job->photo, NULL),
+                                                           g_bytes_get_size (job->photo)) : NULL;
+
+    dictate_brain_set_photo (self->brain, photo);
+  }
   /* no network at all: no use trying the server */
   if (!asked)
     ;
-  else if (job->remote && job->said && !g_network_monitor_get_network_available (g_network_monitor_get_default ()))
+  else if (job->remote && !on_chip (job->brain) && job->said
+           && !g_network_monitor_get_network_available (g_network_monitor_get_default ()))
     g_set_error_literal (&error, DICTATE_BRAIN_ERROR, DICTATE_BRAIN_ERROR_OFFLINE, "no network");
   else
     for (job->calls_max = TOOL_CALLS_MAX;; step++)
@@ -2060,13 +2080,14 @@ answer (DictateTalk *self, Job *job)
       keep (self, job->said, reply);
       /* what the owner said of themselves may be worth remembering (a model on the phone cannot take notes while it
        * answers) */
-      if (job->memory && job->remote && !offline && !job->locked && voice_is_owner (job))
+      /* (nor does the small one on the phone's chip write them: it is given them, and would lose some) */
+      if (job->memory && job->remote && !on_chip (job->brain) && !offline && !job->locked && voice_is_owner (job))
         dictate_memory_heard (job->said, job->brain);
     }
 out:
   {
     /* the action log has every question too (not its words): it went to the model's server, if the model is one */
-    const char *sent[] = { job->remote && !offline && asked ? DICTATE_SENT_SERVER : NULL, NULL };
+    const char *sent[] = { job->remote && !on_chip (job->brain) && !offline && asked ? DICTATE_SENT_SERVER : NULL, NULL };
     dictate_actions_record ("question", DICTATE_TIER_READ,
                             job->refused ? "refused: not the owner's voice" : reply ? "answered" : "not answered", sent,
                             NULL, 0);
@@ -2217,7 +2238,7 @@ dictate_talk_needs_network (DictateTalk *self)
 {
   g_autofree char *brain = find_brain (self);
 
-  return brain && dictate_brain_is_remote (brain);
+  return brain && dictate_brain_is_remote (brain) && !on_chip (brain);
 }
 
 static gboolean phone_locked (DictateTalk *self);
@@ -2353,6 +2374,8 @@ ask (DictateTalk *self, const char *language, const char *text, gboolean carry_o
     }
   /* (a turn the user said nothing in has nothing to answer without the model) */
   job->said = carry_on ? NULL : g_strdup (text);
+  if (!carry_on)
+    job->photo = g_steal_pointer (&self->photo);
   g_free (self->language), self->language = g_strdup (language);
   voice_gate (self, job, audio, flags);
   g_ptr_array_set_size (self->facts, 0);
@@ -2373,6 +2396,21 @@ ask (DictateTalk *self, const char *language, const char *text, gboolean carry_o
   g_clear_pointer (&self->reply, g_free);
   set_state (self, DICTATE_TALK_THINKING);
   g_async_queue_push (self->jobs, job);
+}
+
+void
+dictate_talk_set_photo (DictateTalk *self, GBytes *jpeg)
+{
+  g_clear_pointer (&self->photo, g_bytes_unref);
+  self->photo = jpeg ? g_bytes_ref (jpeg) : NULL;
+}
+
+gboolean
+dictate_talk_takes_photos (DictateTalk *self)
+{
+  g_autofree char *brain = find_brain (self);
+
+  return brain && dictate_brain_is_remote (brain);
 }
 
 void
@@ -2680,6 +2718,7 @@ dictate_talk_finalize (GObject *object)
   g_async_queue_unref (self->jobs);
   g_async_queue_unref (self->says);
   g_mutex_clear (&self->lock);
+  g_clear_pointer (&self->photo, g_bytes_unref);
   g_main_context_unref (self->main);
   g_clear_object (&self->settings);
   g_object_unref (self->closing);

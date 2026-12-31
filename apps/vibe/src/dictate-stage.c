@@ -31,6 +31,8 @@ struct _DictateStage
   GtkWidget *scroller, *column, *past, *page;
   GtkWidget *mine, *middle, *orb, *card, *text, *who, *headline, *sub, *written, *progress, *buttons, *hint;
   GtkWidget *composer, *field, *send;  /* the field to type in, and its send button while it has text */
+  GtkWidget *add_photo, *picture, *picture_shown;       /* before the field: the photo button, or the photo */
+  GtkWidget *mine_photo;        /* the photo the exchange is about */
   gboolean text_first, large_buttons;
   gboolean keys;                /* Vision help's buttons, stacked for the volume rocker (set_buttons_stacked) */
   gboolean pinned;              /* the scroll is at the bottom: it stays there as the page grows */
@@ -41,7 +43,8 @@ struct _DictateStage
   char *reply;                  /* the reply shown, for its announcement (dictate_stage_announce_reply) */
 };
 
-enum { SIGNAL_TAPPED, SIGNAL_MENU, SIGNAL_FULLSCREEN, SIGNAL_TYPED, SIGNAL_FIELD_PRESSED, N_SIGNALS };
+enum { SIGNAL_TAPPED, SIGNAL_MENU, SIGNAL_FULLSCREEN, SIGNAL_TYPED, SIGNAL_FIELD_PRESSED, SIGNAL_PHOTO,
+       SIGNAL_PHOTO_REMOVED, N_SIGNALS };
 static guint signals[N_SIGNALS];
 
 G_DEFINE_FINAL_TYPE (DictateStage, dictate_stage, GTK_TYPE_WIDGET)
@@ -286,7 +289,7 @@ on_field_changed (GtkEditable *field, DictateStage *self)
   g_autofree char *text = g_strdup (gtk_editable_get_text (field));
 
   /* the send button, while there is something to send */
-  gtk_widget_set_visible (self->send, *g_strstrip (text) != '\0');
+  gtk_widget_set_visible (self->send, *g_strstrip (text) != '\0' || gtk_widget_get_visible (self->picture));
 }
 
 static void
@@ -294,7 +297,7 @@ field_send (DictateStage *self)
 {
   g_autofree char *text = g_strdup (gtk_editable_get_text (GTK_EDITABLE (self->field)));
 
-  if (!*g_strstrip (text))
+  if (!*g_strstrip (text) && !gtk_widget_get_visible (self->picture))
     return;
   gtk_editable_set_text (GTK_EDITABLE (self->field), "");
   self->pinned = TRUE;
@@ -345,6 +348,74 @@ dictate_stage_release_field (DictateStage *self)
     gtk_root_set_focus (root, NULL);
 }
 
+/* A photo as a rounded square of `size`, cut to it; `*picture` (or NULL) shows it. A picture is as large as its photo
+ * by itself, so it lies over a box of that size, which alone is measured */
+static GtkWidget *
+photo_new (int size, const char *css, GtkWidget **picture)
+{
+  GtkWidget *square = gtk_overlay_new (), *box = gtk_box_new (GTK_ORIENTATION_HORIZONTAL, 0);
+  GtkWidget *shown = gtk_picture_new ();
+
+  gtk_widget_set_size_request (box, size, size);
+  gtk_overlay_set_child (GTK_OVERLAY (square), box);
+  gtk_picture_set_content_fit (GTK_PICTURE (shown), GTK_CONTENT_FIT_COVER);
+  gtk_overlay_add_overlay (GTK_OVERLAY (square), shown);
+  gtk_widget_set_overflow (square, GTK_OVERFLOW_HIDDEN);
+  gtk_widget_add_css_class (square, css);
+  if (picture)
+    *picture = shown;
+  return square;
+}
+
+static void
+on_add_photo (VibeosPressable *button, DictateStage *self)
+{
+  g_signal_emit (self, signals[SIGNAL_PHOTO], 0, button);
+}
+
+static void
+on_remove_photo (VibeosPressable *button, DictateStage *self)
+{
+  g_signal_emit (self, signals[SIGNAL_PHOTO_REMOVED], 0);
+}
+
+void
+dictate_stage_set_photo (DictateStage *self, GdkTexture *photo)
+{
+  gtk_picture_set_paintable (GTK_PICTURE (self->picture_shown), GDK_PAINTABLE (photo));
+  gtk_widget_set_visible (self->picture, photo != NULL);
+  gtk_widget_set_visible (self->add_photo, photo == NULL);
+  gtk_entry_set_placeholder_text (GTK_ENTRY (self->field), photo ? _("Ask about the photo") : _("Type to Vibe"));
+  on_field_changed (GTK_EDITABLE (self->field), self);
+}
+
+/* the photo button, a picture's outline, and the photo in its place once there is one */
+static void
+add_photo_buttons (DictateStage *self, GtkWidget *row)
+{
+  GtkWidget *icon = gtk_image_new_from_icon_name ("vibe-photo-symbolic");
+
+  gtk_image_set_pixel_size (GTK_IMAGE (icon), 24);
+  self->add_photo = vibeos_pressable_new (icon);
+  gtk_widget_add_css_class (self->add_photo, "dictate-composer-photo");
+  gtk_widget_set_size_request (self->add_photo, 48, 48);
+  gtk_widget_set_valign (self->add_photo, GTK_ALIGN_CENTER);
+  vibeos_pressable_set_ripple (VIBEOS_PRESSABLE (self->add_photo), VIBEOS_RIPPLE_CIRCLE, 24);
+  /* TRANSLATORS: a screen reader's name for the button beside the field to type to Vibe in */
+  gtk_accessible_update_property (GTK_ACCESSIBLE (self->add_photo), GTK_ACCESSIBLE_PROPERTY_LABEL, _("Add a photo"), -1);
+  g_signal_connect (self->add_photo, "clicked", G_CALLBACK (on_add_photo), self);
+  gtk_box_append (GTK_BOX (row), self->add_photo);
+
+  self->picture = vibeos_pressable_new (photo_new (48, "dictate-composer-picture", &self->picture_shown));
+  gtk_widget_set_valign (self->picture, GTK_ALIGN_CENTER);
+  /* TRANSLATORS: a screen reader's name for the photo that goes with the next question: a tap takes it off */
+  gtk_accessible_update_property (GTK_ACCESSIBLE (self->picture), GTK_ACCESSIBLE_PROPERTY_LABEL, _("Remove the photo"),
+                                  -1);
+  g_signal_connect (self->picture, "clicked", G_CALLBACK (on_remove_photo), self);
+  gtk_widget_set_visible (self->picture, FALSE);
+  gtk_box_append (GTK_BOX (row), self->picture);
+}
+
 static GtkWidget *
 composer_new (DictateStage *self)
 {
@@ -353,6 +424,7 @@ composer_new (DictateStage *self)
   GtkGesture *press = gtk_gesture_click_new ();
 
   gtk_widget_add_css_class (row, "dictate-composer");
+  add_photo_buttons (self, row);
   self->field = gtk_entry_new ();
   gtk_widget_add_css_class (self->field, "dictate-composer-field");
   gtk_widget_set_hexpand (self->field, TRUE);
@@ -501,6 +573,39 @@ dictate_stage_set_said (DictateStage *self, const char *said)
       gtk_accessible_update_property (GTK_ACCESSIBLE (self->mine), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1);
     }
   follow (self);
+}
+
+static GtkWidget *
+said_photo_new (GdkTexture *photo)
+{
+  GtkWidget *shown;
+  GtkWidget *widget = photo_new (160, "dictate-stage-photo", &shown);
+
+  gtk_picture_set_paintable (GTK_PICTURE (shown), GDK_PAINTABLE (photo));
+  gtk_widget_set_halign (widget, GTK_ALIGN_END);
+  /* TRANSLATORS: what a screen reader says for the photo the user asked about */
+  gtk_picture_set_alternative_text (GTK_PICTURE (shown), _("Your photo"));
+  return widget;
+}
+
+void
+dictate_stage_set_said_photo (DictateStage *self, GdkTexture *photo)
+{
+  if (self->mine_photo)
+    gtk_box_remove (GTK_BOX (self->page), self->mine_photo);
+  self->mine_photo = photo ? said_photo_new (photo) : NULL;
+  if (photo)
+    gtk_box_insert_child_after (GTK_BOX (self->page), self->mine_photo, NULL);
+  follow (self);
+}
+
+void
+dictate_stage_past_photo (DictateStage *self, GdkTexture *photo)
+{
+  GtkWidget *entry = gtk_widget_get_last_child (self->past);
+
+  if (entry && photo)
+    gtk_box_insert_child_after (GTK_BOX (entry), said_photo_new (photo), NULL);
 }
 
 DictateOrb *
@@ -853,6 +958,7 @@ void
 dictate_stage_reset (DictateStage *self)
 {
   dictate_stage_set_said (self, NULL);
+  dictate_stage_set_said_photo (self, NULL);
   dictate_stage_set_middle (self, NULL);
   dictate_orb_set_look (DICTATE_ORB (self->orb), DICTATE_ORB_REST, NULL);
   dictate_stage_set_who (self, NULL, FALSE);
@@ -1045,6 +1151,10 @@ dictate_stage_class_init (DictateStageClass *klass)
                                              NULL, G_TYPE_NONE, 0);
   signals[SIGNAL_TYPED] = g_signal_new ("typed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
                                         G_TYPE_NONE, 1, G_TYPE_STRING);
+  signals[SIGNAL_PHOTO] = g_signal_new ("photo", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL, NULL,
+                                        G_TYPE_NONE, 1, GTK_TYPE_WIDGET);
+  signals[SIGNAL_PHOTO_REMOVED] = g_signal_new ("photo-removed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL,
+                                                NULL, NULL, G_TYPE_NONE, 0);
   signals[SIGNAL_FIELD_PRESSED] = g_signal_new ("field-pressed", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL,
                                                 NULL, NULL, G_TYPE_NONE, 0);
 }

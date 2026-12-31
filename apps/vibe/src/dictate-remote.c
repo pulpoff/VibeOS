@@ -14,6 +14,7 @@
  * phone's Wi-Fi was coming back, the warm-up's GET /models waited out its 60 s, and the hidden window going joined
  * it: Agent's main loop stood still for those 60 s, the shell's "hold" calls timed out and the key did nothing. */
 #include "dictate-remote.h"
+#include "dictate-chip.h"
 #include "dictate-claude.h"
 #include "dictate-provider.h"
 #include "dictate-debuglog.h"
@@ -55,6 +56,7 @@ struct _DictateRemote {
   char *model;                  /* the server's, once asked */
   SoupSession *session;
   GPtrArray *messages;          /* JsonNode *, {role, content} */
+  char *photo;                  /* the user's, for the next question (a JPEG in base64) */
   char *note;                   /* after the newest question's words in each request, never kept (set_note) */
   gboolean enrolled;            /* this run */
   /* the user's own account with a model's company, or NULL: VibeOS's server, which knows the phone */
@@ -81,6 +83,7 @@ remote_new (const char *address, guint timeout)
 {
   DictateRemote *self = g_new0 (DictateRemote, 1);
   g_autofree char *root = NULL;
+  g_autoptr (GSocketConnectable) socket = NULL;
 
   self->base = g_strdup (address);
   while (g_str_has_suffix (self->base, "/"))
@@ -90,8 +93,11 @@ remote_new (const char *address, guint timeout)
                                                : g_strdup (self->base);
   self->enroll = g_strconcat (root, "/agent/enroll", NULL);
   self->provider = dictate_provider_for_url (self->base);
+  /* the phone's own chip is behind a socket, not a network */
+  if (self->provider && self->provider->chip && g_str_equal (self->base, DICTATE_CHIP_URL))
+    socket = dictate_chip_address ();
   self->session = soup_session_new_with_options ("timeout", timeout, "idle-timeout", 120,
-                                                 "user-agent", "vibeos-agent/1.0 ", NULL);
+                                                 "user-agent", "vibeos-agent/1.0 ", "remote-connectable", socket, NULL);
   self->messages = g_ptr_array_new_with_free_func ((GDestroyNotify) json_node_unref);
   return self;
 }
@@ -115,6 +121,7 @@ dictate_remote_free (DictateRemote *self)
   g_free (self->model);
   g_clear_object (&self->session);
   g_ptr_array_unref (self->messages);
+  g_free (self->photo);
   g_free (self->note);
   g_free (self);
 }
@@ -214,7 +221,7 @@ without_screen (const char *content)
 
 static GBytes *chat_body (DictateRemote *self, JsonNode *tools, guint n, gboolean ahead);
 
-/* a server of the user's own (ds4-server) */
+/* a server of the user's own (ds4-server), or the phone's own chip */
 static gboolean
 own_server (DictateRemote *self)
 {
@@ -313,6 +320,12 @@ dictate_remote_add_picture (DictateRemote *self, const char *call_id, const char
           return;
         }
     }
+}
+
+void
+dictate_remote_set_photo (DictateRemote *self, const char *photo)
+{
+  g_set_str (&self->photo, photo);
 }
 
 gboolean
@@ -663,6 +676,11 @@ call (DictateRemote *self, SoupMessage **msg, const char *method, const char *ur
         return in;
       g_input_stream_close (in, NULL, NULL);
       g_object_unref (in);
+      if (self->provider && self->provider->chip && status == SOUP_STATUS_SERVICE_UNAVAILABLE)
+        {
+          user_error (error, _("The model is not on this phone yet. Download it in Settings, under Chat model."));
+          return NULL;
+        }
       if (self->provider && (status == SOUP_STATUS_UNAUTHORIZED || status == SOUP_STATUS_FORBIDDEN))
         {
           g_autofree char *refused = g_strdup_printf (_("%s did not accept your key. Check it in Settings, under Chat model."),
@@ -959,6 +977,51 @@ dictate_remote_warm (DictateRemote *self)
 
 /* --- a turn */
 
+/* a question about a photo: the photo, then the words */
+static void
+add_photo_question (JsonBuilder *b, const char *photo, const char *words)
+{
+  g_autofree char *url = g_strconcat ("data:image/jpeg;base64,", photo, NULL);
+
+  json_builder_begin_object (b);
+  json_builder_set_member_name (b, "role");
+  json_builder_add_string_value (b, "user");
+  json_builder_set_member_name (b, "content");
+  json_builder_begin_array (b);
+  json_builder_begin_object (b);
+  json_builder_set_member_name (b, "type");
+  json_builder_add_string_value (b, "image_url");
+  json_builder_set_member_name (b, "image_url");
+  json_builder_begin_object (b);
+  json_builder_set_member_name (b, "url");
+  json_builder_add_string_value (b, url);
+  json_builder_end_object (b);
+  json_builder_end_object (b);
+  json_builder_begin_object (b);
+  json_builder_set_member_name (b, "type");
+  json_builder_add_string_value (b, "text");
+  json_builder_set_member_name (b, "text");
+  json_builder_add_string_value (b, words);
+  json_builder_end_object (b);
+  json_builder_end_array (b);
+  json_builder_end_object (b);
+}
+
+/* the newest question about a photo among the first `n` messages; `n` for none */
+static guint
+photo_question (DictateRemote *self, guint n)
+{
+  for (guint i = n; i > 0; i--)
+    {
+      JsonObject *o = json_node_get_object (self->messages->pdata[i - 1]);
+
+      if (json_object_has_member (o, DICTATE_PICTURE)
+          && !g_strcmp0 (json_object_get_string_member_with_default (o, "role", ""), "user"))
+        return i - 1;
+    }
+  return n;
+}
+
 /* a message as it is kept, less the picture that is kept on it */
 static void
 add_without_picture (JsonBuilder *b, JsonNode *message)
@@ -1061,7 +1124,7 @@ chat_body (DictateRemote *self, JsonNode *tools, guint n, gboolean ahead)
   else
     {
       json_builder_set_member_name (b, "max_tokens");
-      json_builder_add_int_value (b, ahead ? 1 : thinking == DICTATE_THINKING_LOW ? THINKING_MAX : REPLY_MAX);
+      json_builder_add_int_value (b, ahead ? !self->provider->chip : thinking == DICTATE_THINKING_LOW ? THINKING_MAX : REPLY_MAX);
       json_builder_set_member_name (b, "temperature");
       json_builder_add_double_value (b, tools ? 0.3 : 0.7);
     }
@@ -1087,8 +1150,16 @@ chat_body (DictateRemote *self, JsonNode *tools, guint n, gboolean ahead)
     }
   json_builder_set_member_name (b, "messages");
   json_builder_begin_array (b);
-  for (guint i = 0; i < n; i++)
-    add_without_picture (b, self->messages->pdata[i]);
+  for (guint i = 0, shown = ahead ? n : photo_question (self, n); i < n; i++)
+    if (i == shown)
+      {
+        JsonObject *o = json_node_get_object (self->messages->pdata[i]);
+
+        add_photo_question (b, json_object_get_string_member (o, DICTATE_PICTURE),
+                            json_object_get_string_member_with_default (o, "content", ""));
+      }
+    else
+      add_without_picture (b, self->messages->pdata[i]);
   if (!ahead)
     add_picture_turn (b, self->messages);
   json_builder_end_array (b);
@@ -1220,7 +1291,8 @@ dictate_remote_read_ahead (DictateRemote *self, const char *tools, GCancellable 
   read = find_model (self, cancellable, &error)
          /* what every conversation begins with, by itself first: the server can go back to where a request ended */
          && read_first (self, list, 1, cancellable, &error)
-         && (self->messages->len == 1 || read_first (self, list, self->messages->len, cancellable, &error));
+         /* (the phone's chip goes on from what it wrote itself) */
+         && (self->messages->len == 1 || self->provider->chip || read_first (self, list, self->messages->len, cancellable, &error));
   if (read)
     g_debug ("agent: read ahead in %.0f ms", (g_get_monotonic_time () - t0) / 1000.0);
   else if (!g_cancellable_is_cancelled (cancellable))
@@ -1252,6 +1324,7 @@ dictate_remote_step (DictateRemote *self, const char *text, const char *tools, D
   g_autoptr (GDataInputStream) lines = NULL;
   g_autoptr (GBytes) body = NULL;
   g_autoptr (GString) reply = g_string_new (NULL);
+  g_autofree char *photo = text ? g_steal_pointer (&self->photo) : NULL;
   gboolean usage = FALSE;
   int prompt_tokens = 0, completion_tokens = 0, pieces = 0;
   /* the stream's events by their kind, for when nothing came of them (the numbers only, never what they hold) */
@@ -1261,6 +1334,11 @@ dictate_remote_step (DictateRemote *self, const char *text, const char *tools, D
   self->read = self->written = 0;
   self->read_ms = self->first_ms = self->total_ms = -1;
   *calls_out = NULL;
+  if (photo && self->blind)
+    {
+      user_error (error, _("This model does not look at photos. Choose another in Settings, under Chat model."));
+      return NULL;
+    }
   /* a model changed in the settings is used from the next question on */
   if (self->provider && text)
     g_clear_pointer (&self->model, g_free);
@@ -1271,6 +1349,9 @@ dictate_remote_step (DictateRemote *self, const char *text, const char *tools, D
       g_autofree char *noted = own_server (self) && self->note ? g_strdup_printf ("%s\n\n%s", text, self->note) : NULL;
 
       add_message (self, "user", noted ? noted : text);
+      if (photo)
+        json_object_set_string_member (json_node_get_object (self->messages->pdata[self->messages->len - 1]),
+                                       DICTATE_PICTURE, photo);
       if (!own_server (self) || questions (self) > OWN_HISTORY)
         keep_newest (self, DICTATE_REMOTE_HISTORY);
     }
@@ -1284,7 +1365,15 @@ dictate_remote_step (DictateRemote *self, const char *text, const char *tools, D
   in = call (self, &msg, "POST", url, body, cancellable, error);
   /* refused with a picture in it: a model that does not look, or a server not set up for it. Asked again without;
    * if that goes through, it was the picture, and no more are sent */
-  if (!in && has_pictures (self) && refused (msg))
+  if (!in && photo && refused (msg))
+    {
+      /* the user's photo is what the question is about: without it there is nothing to ask */
+      forget_pictures (self);
+      self->blind = TRUE;
+      g_clear_error (error);
+      user_error (error, _("This model does not look at photos. Choose another in Settings, under Chat model."));
+    }
+  else if (!in && has_pictures (self) && refused (msg))
     {
       forget_pictures (self);
       g_clear_error (error);

@@ -1,5 +1,6 @@
 /* dictate-check: see dictate-check.h. */
 #include "dictate-check.h"
+#include "dictate-chip.h"
 #include "dictate-claude.h"
 
 #include <glib/gi18n.h>
@@ -69,6 +70,8 @@ where (Check *c)
 
   if (!uri)
     return g_strdup (c->base);
+  if (c->provider->chip)
+    return g_strdup (_("This phone's own chip"));
   return g_uri_get_port (uri) > 0 ? g_strdup_printf ("%s:%d", g_uri_get_host (uri), g_uri_get_port (uri))
                                   : g_strdup (g_uri_get_host (uri));
 }
@@ -79,6 +82,8 @@ unreachable (Check *c, GError *cause)
 {
   g_autofree char *at = where (c);
 
+  if (c->provider->chip)
+    return g_strdup (_("The service for this phone's chip does not answer."));
   if (g_error_matches (cause, G_RESOLVER_ERROR, G_RESOLVER_ERROR_NOT_FOUND)
       || g_error_matches (cause, G_RESOLVER_ERROR, G_RESOLVER_ERROR_TEMPORARY_FAILURE))
     /* TRANSLATORS: %s is a server's address: mac.local:8000 */
@@ -122,9 +127,13 @@ request (Check *c, const char *method, const char *path, GBytes *body)
 }
 
 static SoupSession *
-session_new (guint timeout)
+session_new (Check *c, guint timeout)
 {
-  return soup_session_new_with_options ("timeout", timeout, "user-agent", "vibeos-agent/1.0 ", NULL);
+  g_autoptr (GSocketConnectable) socket = c->provider->chip && g_str_equal (c->base, DICTATE_CHIP_URL)
+                                            ? dictate_chip_address () : NULL;
+
+  return soup_session_new_with_options ("timeout", timeout, "user-agent", "vibeos-agent/1.0 ",
+                                        "remote-connectable", socket, NULL);
 }
 
 /* ---------------- the models ---------------- */
@@ -174,7 +183,7 @@ model_ids (GBytes *bytes)
 static guint
 fetch_models (Check *c, GStrv *models, GError **error)
 {
-  g_autoptr (SoupSession) session = session_new (FIND_TIMEOUT_S);
+  g_autoptr (SoupSession) session = session_new (c, FIND_TIMEOUT_S);
   g_autoptr (SoupMessage) msg = request (c, "GET", c->provider->api == DICTATE_API_CLAUDE ? "/models?limit=100"
                                                                                          : "/models", NULL);
   g_autoptr (GInputStream) in = NULL;
@@ -378,7 +387,7 @@ read_event (Answer *a, const char *json)
 static gboolean
 ask (Check *c, const char *words, const char *tools, Answer *a, char **why)
 {
-  g_autoptr (SoupSession) session = session_new (REPLY_TIMEOUT_S);
+  g_autoptr (SoupSession) session = session_new (c, REPLY_TIMEOUT_S);
   g_autoptr (JsonNode) list = tools ? json_from_string (tools, NULL) : NULL;
   g_autoptr (GBytes) body = question (c, words, list);
   gboolean claude = c->provider->api == DICTATE_API_CLAUDE;
@@ -405,6 +414,8 @@ ask (Check *c, const char *words, const char *tools, Answer *a, char **why)
   status = soup_message_get_status (msg);
   if (key_refused (status))
     *why = refused_words (c);
+  else if (c->provider->chip && status == SOUP_STATUS_SERVICE_UNAVAILABLE)
+    *why = g_strdup (_("The model is not on this phone yet."));
   else if (status == SOUP_STATUS_PAYMENT_REQUIRED || status == 429)
     *why = g_strdup (_("The account has no credit left, or too many questions were asked."));
   else if (status != SOUP_STATUS_OK)

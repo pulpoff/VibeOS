@@ -50,6 +50,12 @@ typedef enum {
 void             dictate_talk_ask_full  (DictateTalk *self, const char *language, const char *text, GBytes *audio,
                                          DictateAskFlags flags);
 
+/* the next question (dictate_talk_ask_full ()) is about this photo, a JPEG; NULL: about none */
+void             dictate_talk_set_photo (DictateTalk *self, GBytes *jpeg);
+/* whether Vibe's model may look at photos at all: the file on the phone (llama.cpp) does not. A server's may still say
+ * that its model does not ("error") */
+gboolean         dictate_talk_takes_photos (DictateTalk *self);
+
 /* the user said "send" (or "yes", "call": dictate_offline_confirm_word ()) while `action` waits on the screen, on its
  * card or in its countdown; `audio` and `flags` as for dictate_talk_ask_full (). The voice is checked as for an
  * Actions turn: when it passes, the action runs (DICTATE_ACTION_BY_VOICE) and `callback` gets what was done

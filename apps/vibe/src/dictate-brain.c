@@ -557,6 +557,13 @@ dictate_brain_add_picture (DictateBrain *self, const char *call_id, const char *
     dictate_remote_add_picture (self->remote, call_id, picture);
 }
 
+void
+dictate_brain_set_photo (DictateBrain *self, const char *photo)
+{
+  if (self->remote)
+    dictate_remote_set_photo (self->remote, photo);
+}
+
 gboolean
 dictate_brain_takes_pictures (DictateBrain *self)
 {

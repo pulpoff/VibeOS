@@ -11,6 +11,7 @@
 #include <json-glib/json-glib.h>
 #include <libsoup/soup.h>
 
+#include "dictate-chip.h"
 #include "dictate-claude.h"
 #include "dictate-device.h"
 #include "dictate-memory.h"
@@ -36,6 +37,9 @@ typedef struct {
   guint claude;    /* the questions put to Claude */
   guint noted;     /* the times notes were asked for */
   gboolean refuse; /* the key is refused */
+  gboolean blind;  /* a question with a picture is refused */
+  gboolean chip;   /* it listens where the phone's own chip does, too */
+  guint status;    /* what it answers there, 0: as it should */
   guint models;    /* the times the model was asked for */
 } Server;
 
@@ -166,11 +170,16 @@ on_openai (SoupServer *server, SoupServerMessage *msg, const char *path, GHashTa
 {
   Server *s = data;
 
+  gboolean refuse;
+
   g_mutex_lock (&s->lock);
   keep_request (s, msg);
+  s->chats++;
+  refuse = s->blind && strstr (s->body, "image_url");
   g_mutex_unlock (&s->lock);
-  soup_server_message_set_status (msg, 200, NULL);
-  soup_server_message_set_response (msg, "text/event-stream", SOUP_MEMORY_STATIC, ASKED, strlen (ASKED));
+  soup_server_message_set_status (msg, refuse ? 400 : s->status ? s->status : 200, NULL);
+  if (!refuse && !s->status)
+    soup_server_message_set_response (msg, "text/event-stream", SOUP_MEMORY_STATIC, ASKED, strlen (ASKED));
 }
 
 /* a model asked for notes: it says something around them, which is not kept */
@@ -207,6 +216,20 @@ server_thread (gpointer data)
   soup_server_add_handler (server, "/memory/v1/models", on_models, s, NULL);
   soup_server_add_handler (server, "/memory/v1/chat/completions", on_notes, s, NULL);
   g_assert_true (soup_server_listen_local (server, 0, SOUP_SERVER_LISTEN_IPV4_ONLY, NULL));
+  if (s->chip)
+    {
+      /* the phone's chip's socket, in the test's own runtime directory */
+      g_autoptr (GSocketConnectable) address = dictate_chip_address ();
+      g_autofree char *dir = g_build_filename (g_get_user_runtime_dir (), "vibeos-npu", NULL);
+      g_autoptr (SoupServer) chip = soup_server_new (NULL, NULL);
+      g_autoptr (GError) error = NULL;
+
+      g_mkdir_with_parents (dir, 0700);
+      soup_server_add_handler (chip, "/v1/chat/completions", on_openai, s, NULL);
+      soup_server_listen (chip, G_SOCKET_ADDRESS (address), 0, &error);
+      g_assert_no_error (error);
+      g_object_set_data_full (G_OBJECT (server), "chip", g_steal_pointer (&chip), g_object_unref);
+    }
   uris = soup_server_get_uris (server);
   g_mutex_lock (&s->lock);
   s->port = g_uri_get_port (uris->data);
@@ -656,6 +679,100 @@ test_own_server_reads_once (void)
   server_stop (&s, thread);
 }
 
+/* the user's photo goes before the words of its question, and stays with it; the newest alone is sent. A model that
+ * does not take one is not asked with another */
+static void
+test_photo (void)
+{
+  Server s = { 0 };
+  GThread *thread = server_start (&s, 0);
+  g_autofree char *url = g_strdup_printf ("http://127.0.0.1:%u/openai/v1", s.port);
+  g_autofree char *claude_url = g_strdup_printf ("http://127.0.0.1:%u/claude/v1", s.port);
+  g_autofree char *conf = g_strdup_printf ("[chat]\nprovider=ds4\nurl=%s\n", url);
+  g_autoptr (GPtrArray) calls = NULL, refused = NULL, again = NULL;
+  g_autoptr (GError) error = NULL;
+  g_autofree char *first = NULL, *second = NULL, *third = NULL, *plain = NULL, *said = NULL;
+  DictateRemote *remote;
+  guint asked;
+
+  write_conf (conf);
+  remote = dictate_remote_new (url);
+  dictate_remote_set_photo (remote, "QUJD");
+  first = ask (remote, "What is this?");
+  assert_has (s.body, "\"image_url\":{\"url\":\"data:image/jpeg;base64,QUJD\"}");
+  g_assert_true (strstr (s.body, "QUJD") < strstr (s.body, "What is this?"));
+  assert_lacks (s.body, DICTATE_PICTURE);
+  second = ask (remote, "And its colour?");
+  assert_has (s.body, "base64,QUJD");
+  dictate_remote_set_photo (remote, "REVG");
+  third = ask (remote, "And this?");
+  assert_has (s.body, "base64,REVG");
+  assert_lacks (s.body, "QUJD");
+  assert_has (s.body, "What is this?");
+  /* refused: said so, its question gone, and the conversation goes on without */
+  s.blind = TRUE;
+  dictate_remote_set_photo (remote, "R0hJ");
+  g_assert_null (dictate_remote_step (remote, "And that?", NULL, NULL, NULL, &refused, NULL, &error));
+  g_assert_error (error, DICTATE_BRAIN_ERROR, DICTATE_BRAIN_ERROR_USER);
+  assert_has (error->message, "does not look at photos");
+  g_clear_error (&error);
+  plain = ask (remote, "Never mind.");
+  assert_lacks (s.body, "And that?");
+  assert_lacks (s.body, "image_url");
+  asked = s.chats;
+  dictate_remote_set_photo (remote, "R0hJ");
+  g_assert_null (dictate_remote_step (remote, "Please?", NULL, NULL, NULL, &again, NULL, &error));
+  g_assert_error (error, DICTATE_BRAIN_ERROR, DICTATE_BRAIN_ERROR_USER);
+  g_assert_cmpuint (s.chats, ==, asked);
+  g_clear_error (&error);
+  dictate_remote_free (remote);
+
+  /* Claude has its own way to be shown one */
+  g_setenv ("VIBE_CLAUDE_URL", claude_url, TRUE);
+  write_conf ("[chat]\nprovider=claude\nkey=sk-test-123\n");
+  remote = dictate_remote_new (claude_url);
+  dictate_remote_set_photo (remote, "QUJD");
+  said = dictate_remote_step (remote, "What is this?", TOOLS, NULL, NULL, &calls, NULL, &error);
+  g_assert_no_error (error);
+  assert_has (s.body, "{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/jpeg\",\"data\":\"QUJD\"}}");
+  assert_lacks (s.body, DICTATE_PICTURE);
+  dictate_remote_free (remote);
+  g_unsetenv ("VIBE_CLAUDE_URL");
+  server_stop (&s, thread);
+}
+
+/* the phone's own chip is reached over its socket, with no key and nothing that names the phone; it is only told what
+ * a conversation begins with ahead, and a model that is not there yet is said so */
+static void
+test_phone (void)
+{
+  Server s = { .chip = TRUE };
+  GThread *thread = server_start (&s, 0);
+  g_autoptr (GPtrArray) calls = NULL;
+  g_autoptr (GError) error = NULL;
+  g_autofree char *reply = NULL;
+  DictateRemote *remote;
+
+  write_conf ("[chat]\nprovider=phone\n");
+  remote = dictate_remote_new (DICTATE_CHIP_URL);
+  dictate_remote_reset (remote, "You are a test.");
+  g_assert_true (dictate_remote_read_ahead (remote, TOOLS, NULL));
+  assert_has (s.body, "\"max_tokens\":0,");
+  assert_has (s.body, "You are a test.");
+  assert_lacks (s.body, "prompt_cache_key");
+  reply = ask (remote, "Hello.");
+  g_assert_cmpstr (reply, ==, "Who would you like to call?");
+  assert_has (s.body, "\"model\":\"" DICTATE_CHIP_WORDS "\"");
+  g_assert_cmpstr (s.headers, ==, "");
+  assert_anonymous (&s);
+  s.status = 503;
+  g_assert_null (dictate_remote_step (remote, "Hello?", NULL, NULL, NULL, &calls, NULL, &error));
+  g_assert_error (error, DICTATE_BRAIN_ERROR, DICTATE_BRAIN_ERROR_USER);
+  assert_has (error->message, "not on this phone yet");
+  dictate_remote_free (remote);
+  server_stop (&s, thread);
+}
+
 static void
 test_own_server_memory (void)
 {
@@ -993,6 +1110,8 @@ main (int argc, char **argv)
   g_test_add_func ("/remote/ds4-and-glm", test_ds4_and_glm);
   g_test_add_func ("/remote/own-server-reads-once", test_own_server_reads_once);
   g_test_add_func ("/remote/own-server-memory", test_own_server_memory);
+  g_test_add_func ("/remote/photo", test_photo);
+  g_test_add_func ("/remote/phone", test_phone);
   g_test_add_func ("/remote/config-file", test_config_file);
   g_test_add_func ("/remote/memory", test_memory);
   g_test_add_func ("/remote/warm-model", test_warm_model);

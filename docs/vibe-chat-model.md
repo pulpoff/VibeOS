@@ -6,6 +6,7 @@ To use another, open Vibe's **Settings**, then **Chat model**, and tap one:
 
 | Vibe chats with | What it asks for |
 |---|---|
+| This phone | nothing: it downloads its model, 1.3 GB (below). Only where the phone has a chip for it |
 | My own server | the address of a computer running `ds4-server` (below) |
 | GLM | a Z.ai API key |
 | DeepSeek | a DeepSeek API key, then a model |
@@ -21,6 +22,37 @@ server.
 
 For GLM, use a key for Z.ai's standard API, which is billed by use. The GLM Coding Plan has another address and is only
 for the tools Z.ai lists, so Vibe does not use it.
+
+## On this phone
+
+Vibe's answers can be made on the phone itself, on the chip it has for that. So far this works on the **POCO X3 NFC**,
+with the package `vibeos-npu`; on other phones **This phone** is not in the list.
+
+1. Tap **This phone**, then **Download**. 1.3 GB come from the model's maker (LiquidAI, at huggingface.co), each file
+   checked against its known sum. You can go on using the phone; a connection that breaks is made again.
+2. It is then put into the form the chip needs, about a minute, and tested. That is all.
+
+<img src="screenshots/vibe-this-phone.png" width="240" alt="Chat model in Vibe's settings: This phone, its two models on the phone, and the connection tested">
+
+It works without the internet, and what you say stays on the phone. Only what needs the internet by itself still asks
+for it: a web search, the weather.
+
+The model, LFM3 1.7B, is small. It sets alarms and timers, finds contacts, writes messages for you to confirm and answers short
+questions, in English and Russian best. It knows far less than a large model and is sometimes wrong. Vibe's cards still ask
+before anything is sent. The first answer after a pause takes about 3 seconds, the next ones less than one.
+
+**Photos** need a second model, 1.7 GB: tap **Photos** there, or the photo button in the conversation. A question
+about a photo is answered in 4 to 7 seconds.
+
+Both are under the LFM Open License 1.0: free, for companies with yearly revenue below 10 million US dollars. To take
+one off the phone again, tap it and then **Remove**.
+
+## Ask about a photo
+
+<img src="screenshots/vibe-photo.png" width="240" alt="A photo of planets with the question What is in this picture, and Vibe's answer">
+
+The button beside **Type to Vibe** adds a photo, from the Gallery or just taken. Then type your question or say it. It goes to
+the model you chat with; one that does not look at photos says so. Photos are not kept with the conversation.
 
 ## DeepSeek V4.1 Flash 1214 on your own Mac
 
@@ -74,7 +106,7 @@ Both stay on the phone, in `~/.local/share/vibeos-dictate/`, readable by you onl
 
 Change the chat model and the new one is given the last 12 exchanges and the notes, so the conversation goes on.
 
-Every 4 questions, the model you are chatting with is sent your latest questions and the old notes, and writes the
+Every 4 questions, the model you are chatting with (not the one on the phone) is sent your latest questions and the old notes, and writes the
 notes again. Only your own words are used for this, not Vibe's replies, so the content of a message or web page
 that Vibe read to you does not end up in them. The notes are left out while the phone is locked, in private mode on
 the speaker, and when the voice is not yours.

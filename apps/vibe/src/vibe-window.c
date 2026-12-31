@@ -21,6 +21,7 @@
  * screen; a window made only for that (never shown) closes once the call has stopped ringing and all is quiet. */
 #include "vibe-window.h"
 #include "dictate-chat-page.h"
+#include "dictate-chip.h"
 #include "dictate-vision.h"
 #include "dictate-calls.h"
 #include "dictate-cues.h"
@@ -37,6 +38,7 @@
 #include "dictate-owner.h"
 #include "dictate-settings.h"
 #include "dictate-projects-page.h"
+#include "dictate-provider.h"
 #include "dictate-stage.h"
 #include "dictate-talk.h"
 #include "dictate-text.h"
@@ -45,6 +47,7 @@
 #include "vibe-band.h"
 #include "vibe-face.h"
 #include "vibe-lesson.h"
+#include "vibe-photo.h"
 #include "vibe-watchdog.h"
 #include "dictate-offline.h"
 #include "dictate-tools.h"
@@ -85,6 +88,7 @@ typedef struct {
   /* the exchange on the screen: what was said and its speech, the reply so far, what became of it */
   char *ex_said;
   GBytes *ex_audio;
+  GBytes *photo, *ex_photo;     /* the photo for the next question, and the one the exchange is about (JPEGs) */
   GString *ex_reply;
   char *ex_note;
   gboolean ex_refused;          /* not carried out for the voice */
@@ -202,6 +206,7 @@ typedef struct {
 /* --- what the screen shows */
 
 static void vibe_show (Window *self);
+static void set_photo (Window *self, GBytes *jpeg);
 
 /* what is missing, said at the top: the audio not started or no microphone (the microphone looks off, and a tap on it
  * looks again), and, for a model on a server, no network */
@@ -640,6 +645,13 @@ vibe_archive (Window *self)
       entry->refused = self->ex_refused;
       g_ptr_array_add (self->history, entry);
       dictate_stage_add_past (DICTATE_STAGE (self->stage), entry->said, entry->reply, entry->note);
+      if (self->ex_photo)
+        {
+          g_autoptr (GdkTexture) shown = gdk_texture_new_from_bytes (self->ex_photo, NULL);
+
+          /* (on the screen only: what is kept of a conversation is its words) */
+          dictate_stage_past_photo (DICTATE_STAGE (self->stage), shown);
+        }
       dictate_history_save (self->history);
       /* B1-6: its fate goes on this exchange, whichever is on the screen by then */
       if (carried)
@@ -654,6 +666,7 @@ vibe_archive (Window *self)
   g_string_truncate (self->ex_reply, 0);
   g_clear_pointer (&self->ex_note, g_free);
   g_clear_pointer (&self->ex_audio, g_bytes_unref);
+  g_clear_pointer (&self->ex_photo, g_bytes_unref);
   g_clear_pointer (&self->ex_access, g_free);
   self->ex_refused = self->ex_done = self->ex_undo = self->silence = self->help = self->ex_opened = FALSE;
   self->ex_android = FALSE;
@@ -762,6 +775,7 @@ vibe_ask (Window *self, const char *text, GBytes *audio, DictateAskFlags flags)
   /* (a typed turn is a quiet one) */
   if (!(flags & DICTATE_ASK_WRITTEN))
     dictate_cue_play (self->settings, DICTATE_CUE_WORKING);
+  dictate_talk_set_photo (self->talk, self->ex_photo);
   dictate_talk_ask_full (self->talk, language, text, audio, flags);
 }
 
@@ -806,6 +820,15 @@ vibe_send (Window *self, const char *said, GBytes *audio, DictateAskFlags flags)
   self->ex_audio = audio ? g_bytes_ref (audio) : NULL;
   self->ex_typed = (flags & DICTATE_ASK_WRITTEN) != 0;
   dictate_stage_set_said (DICTATE_STAGE (self->stage), said);
+  /* the photo waiting beside the field goes with it */
+  if (self->photo)
+    {
+      g_autoptr (GdkTexture) shown = gdk_texture_new_from_bytes (self->photo, NULL);
+
+      self->ex_photo = g_steal_pointer (&self->photo);
+      dictate_stage_set_said_photo (DICTATE_STAGE (self->stage), shown);
+      dictate_stage_set_photo (DICTATE_STAGE (self->stage), NULL);
+    }
   dictate_stage_set_who (DICTATE_STAGE (self->stage), NULL, FALSE);
   dictate_stage_set_text (DICTATE_STAGE (self->stage), NULL, NULL);
   if (asks_for_help (said))
@@ -4434,6 +4457,8 @@ talk_clear (Window *self)
   g_string_truncate (self->ex_reply, 0);
   g_clear_pointer (&self->ex_note, g_free);
   g_clear_pointer (&self->ex_audio, g_bytes_unref);
+  g_clear_pointer (&self->ex_photo, g_bytes_unref);
+  set_photo (self, NULL);
   g_clear_pointer (&self->ex_access, g_free);
   self->ex_refused = self->ex_done = self->ex_undo = self->silence = self->answering = self->help = self->ex_opened = FALSE;
   self->ex_android = FALSE;
@@ -4505,12 +4530,75 @@ on_stage_field_pressed (DictateStage *stage, Window *self)
   talk_quiet (self, FALSE);
 }
 
+static void
+set_photo (Window *self, GBytes *jpeg)
+{
+  g_autoptr (GdkTexture) shown = jpeg ? gdk_texture_new_from_bytes (jpeg, NULL) : NULL;
+
+  g_clear_pointer (&self->photo, g_bytes_unref);
+  self->photo = shown ? g_bytes_ref (jpeg) : NULL;
+  dictate_stage_set_photo (DICTATE_STAGE (self->stage), shown);
+}
+
+static void
+on_photo (GBytes *jpeg, const char *error, gpointer data)
+{
+  Window *self = data;
+
+  if (error)
+    vibeos_snackbar_show (self->snackbar, error, NULL, NULL, NULL, VIBEOS_SNACKBAR_LONG);
+  else
+    set_photo (self, jpeg);
+  g_clear_pointer (&jpeg, g_bytes_unref);
+}
+
+/* the photo button: a photo for the next question, where the model Vibe chats with looks at any */
+static void
+on_stage_photo (DictateStage *stage, GtkWidget *anchor, Window *self)
+{
+  const DictateProvider *provider = dictate_provider_chosen ();
+  DictateChip *chip = dictate_chip_get_default ();
+
+  on_stage_field_pressed (stage, self);
+  if (!dictate_talk_takes_photos (self->talk))
+    vibeos_snackbar_show (self->snackbar, _("This model does not look at photos. Choose another in Settings, under "
+                                            "Chat model."), NULL, NULL, NULL, VIBEOS_SNACKBAR_LONG);
+  /* on the phone's own chip a second model looks at them, downloaded when it is first wanted */
+  else if (provider && provider->chip && dictate_chip_get_state (chip, DICTATE_CHIP_EYES) == DICTATE_CHIP_ABSENT)
+    dictate_chat_offer_eyes (self->window);
+  else if (provider && provider->chip && dictate_chip_get_state (chip, DICTATE_CHIP_EYES) != DICTATE_CHIP_READY)
+    {
+      g_autofree char *state = dictate_chip_describe (chip, DICTATE_CHIP_EYES);
+      /* TRANSLATORS: the photo button tapped while the model that looks at photos is not ready; %s is how far it is:
+       * Downloading: 412 MB of 1.7 GB */
+      g_autofree char *said = g_strdup_printf (_("Photos: %s"), state);
+
+      vibeos_snackbar_show (self->snackbar, said, NULL, NULL, NULL, VIBEOS_SNACKBAR_LONG);
+      dictate_chip_refresh (chip);
+    }
+  else
+    vibe_photo_ask (anchor, on_photo, self);
+}
+
+static void
+on_stage_photo_removed (DictateStage *stage, Window *self)
+{
+  set_photo (self, NULL);
+}
+
 /* a turn typed: as one heard (talk_send ()), with "send" and "cancel" a waiting card's, but its reply only written */
 static void
 on_stage_typed (DictateStage *stage, const char *text, Window *self)
 {
   g_autofree char *said = g_strstrip (g_strdup (text));
 
+  /* a photo sent as it is asks the first thing one would */
+  if (!*said && self->photo)
+    {
+      g_free (said);
+      /* TRANSLATORS: what Vibe is asked when a photo is sent with no words */
+      said = g_strdup (_("What is in this photo?"));
+    }
   if (!*said)
     return;
   g_message ("window: a turn typed");
@@ -5707,6 +5795,8 @@ window_free (gpointer data)
   g_free (self->said);
   g_free (self->ex_said);
   g_clear_pointer (&self->ex_audio, g_bytes_unref);
+  g_clear_pointer (&self->ex_photo, g_bytes_unref);
+  g_clear_pointer (&self->photo, g_bytes_unref);
   g_string_free (self->ex_reply, TRUE);
   g_free (self->ex_note);
   g_free (self->ex_access);
@@ -5738,6 +5828,8 @@ vibe_content (Window *self)
    * a wish to clear it all; Settings › Clear conversation stays: normal-r1 P2-10) */
   g_signal_connect (self->stage, "typed", G_CALLBACK (on_stage_typed), self);
   g_signal_connect (self->stage, "field-pressed", G_CALLBACK (on_stage_field_pressed), self);
+  g_signal_connect (self->stage, "photo", G_CALLBACK (on_stage_photo), self);
+  g_signal_connect (self->stage, "photo-removed", G_CALLBACK (on_stage_photo_removed), self);
   g_signal_connect (self->stage, "menu", G_CALLBACK (on_stage_menu), self);
   g_signal_connect (self->stage, "fullscreen", G_CALLBACK (on_stage_fullscreen), self);
   dictate_stage_set_column (DICTATE_STAGE (self->stage), COLUMN_MAX);

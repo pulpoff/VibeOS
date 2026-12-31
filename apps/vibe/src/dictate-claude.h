@@ -17,7 +17,8 @@
 G_BEGIN_DECLS
 
 #define DICTATE_CLAUDE_VERSION "2026-10-21"
-/* on a tool's message, kept here and never sent as it is: a picture (a JPEG in base64) that goes with its result */
+/* on a tool's message, kept here and never sent as it is: a picture (a JPEG in base64) that goes with its result; on a
+ * user's, the photo the question is about */
 #define DICTATE_PICTURE "vibeos_picture"
 
 #define DICTATE_CLAUDE_CONTENT "claude_content"

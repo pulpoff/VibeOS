@@ -54,6 +54,9 @@ void           dictate_remote_add_result  (DictateRemote *self, const char *call
  * not take it is asked again without, and no more are wanted: dictate_remote_takes_pictures () is FALSE then */
 void           dictate_remote_add_picture (DictateRemote *self, const char *call_id, const char *picture);
 gboolean       dictate_remote_takes_pictures (DictateRemote *self);
+/* the next question is about this photo of the user's (a JPEG in base64). It stays with its question; in the OpenAI way
+ * only the newest photo of a conversation is sent. A model that does not take it is a DICTATE_BRAIN_ERROR_USER */
+void           dictate_remote_set_photo   (DictateRemote *self, const char *photo);
 void           dictate_remote_last_timing (DictateRemote *self, int *read, int *written, double *read_ms,
                                            double *first_ms, double *total_ms);
 

@@ -76,6 +76,8 @@ void          dictate_brain_add_result  (DictateBrain *self, const char *call_id
 /* as dictate_remote_add_picture () and _takes_pictures (); the model on the phone takes none */
 void          dictate_brain_add_picture (DictateBrain *self, const char *call_id, const char *picture);
 gboolean      dictate_brain_takes_pictures (DictateBrain *self);
+/* the next question is about this photo of the user's (a JPEG in base64), as dictate_remote_set_photo () */
+void          dictate_brain_set_photo   (DictateBrain *self, const char *photo);
 /* for the log: the last reply's tokens read (the prompt's new part), written, and the times (ms) to read them and to
  * the first written token */
 void          dictate_brain_last_timing (DictateBrain *self, int *read, int *written, double *read_ms,

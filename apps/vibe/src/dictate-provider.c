@@ -1,4 +1,5 @@
 #include "dictate-provider.h"
+#include "dictate-chip.h"
 
 #include <errno.h>
 #include <glib/gstdio.h>
@@ -13,6 +14,7 @@ static const DictateProvider providers[] = {
   { "zai", "GLM", "Z.ai", "https://api.z.ai/api/paas/v4", "z.ai", "glm-5.4", DICTATE_API_OPENAI },
   { "ds4", "DeepSeek 1214", "ds4-server", "http://127.0.0.1:8000/v1", NULL, "deepseek-v4.1-flash",
     DICTATE_API_OPENAI, TRUE },
+  { "phone", "LFM3", "LiquidAI", DICTATE_CHIP_URL, NULL, DICTATE_CHIP_WORDS, DICTATE_API_OPENAI, TRUE, TRUE },
 };
 
 const DictateProvider *
@@ -217,7 +219,7 @@ dictate_provider_url (const DictateProvider *p)
   if (env && *env)
     return g_strdup (env);
   /* (a company's address is never the file's: its key would go wherever that points) */
-  if (p->own)
+  if (p->own && !p->chip)
     {
       g_autofree char *set = own_value (p, "url");
       char *url = set ? dictate_provider_clean_url (set) : NULL;
@@ -239,7 +241,7 @@ dictate_provider_for_url (const char *url)
       gsize n;
 
       /* another server may be at the usual address of one's own: it is that only when vibe.conf says so */
-      if (providers[i].own && dictate_provider_chosen () != &providers[i])
+      if (providers[i].own && !providers[i].chip && dictate_provider_chosen () != &providers[i])
         continue;
       base = dictate_provider_url (&providers[i]);
       n = strlen (base);
@@ -275,9 +277,9 @@ dictate_provider_model (const DictateProvider *p)
 char *
 dictate_provider_session (const DictateProvider *p)
 {
-  g_autofree char *set = p->own ? own_value (p, "session") : NULL;
+  g_autofree char *set = p->own && !p->chip ? own_value (p, "session") : NULL;
 
-  if (!p->own)
+  if (!p->own || p->chip)
     return NULL;
   return set && *set >= '1' && *set < '1' + DICTATE_PROVIDER_SESSIONS && !set[1] ? g_steal_pointer (&set)
                                                                                  : g_strdup ("1");

@@ -202,7 +202,16 @@ show_where (GtkWidget *row)
 {
   const DictateProvider *provider = dictate_provider_chosen ();
 
-  if (provider && provider->own)
+  if (provider && provider->chip)
+    {
+      vibeos_list_row_set_title (VIBEOS_LIST_ROW (row), _("It stays on this phone"));
+      vibeos_list_row_set_summary (VIBEOS_LIST_ROW (row),
+                                   _("What Vibe reads on the phone to answer goes to the model on the phone's own chip "
+                                     "and nowhere else. Web searches go through VibeOS's server, and for the "
+                                     "weather, the town's rough position goes to Open-Meteo, as from the Weather "
+                                     "app"));
+    }
+  else if (provider && provider->own)
     {
       vibeos_list_row_set_title (VIBEOS_LIST_ROW (row), _("Only to your own server"));
       vibeos_list_row_set_summary (VIBEOS_LIST_ROW (row),
