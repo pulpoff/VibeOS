@@ -342,8 +342,7 @@ on_legal (VibeosListRow *row, VibeosSheet *sheet)
 static GdkTexture *
 icon_texture (GtkWidget *widget, GdkPaintable *icon, double scale)
 {
-  GtkNative *native = gtk_widget_get_native (widget);
-  GskRenderer *renderer = native ? gtk_native_get_renderer (native) : NULL;
+  GskRenderer *renderer = vibeos_widget_get_renderer (widget);
   int size = (int) ceil (ICON_SIZE * scale - 0.01);
   GtkSnapshot *snapshot;
   g_autoptr (GskRenderNode) node = NULL;

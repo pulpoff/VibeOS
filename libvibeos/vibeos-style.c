@@ -660,6 +660,11 @@ vibeos_init_full (VibeosInitFlags flags)
     extern void _vibeos_display_lost_init (void);
     _vibeos_display_lost_init ();
   }
+  /* an app that is hidden gives its windows' buffers back (vibeos-hidden.c) */
+  {
+    extern void _vibeos_hidden_init (void);
+    _vibeos_hidden_init ();
+  }
   self->initialized = TRUE;
   self->provider = gtk_css_provider_new ();
   /* its @media (prefers-contrast: more) rules with High contrast (vibeos-text.c) */
@@ -730,7 +735,7 @@ draw_window (GtkWidget *window, const char *path)
     g_message ("VIBEOS_SHOT: nothing to draw (the window is %s)", gtk_widget_get_mapped (window) ? "empty" : "not shown");
   else
     {
-      GdkTexture *texture = gsk_renderer_render_texture (gtk_native_get_renderer (GTK_NATIVE (window)), node,
+      GdkTexture *texture = gsk_renderer_render_texture (vibeos_widget_get_renderer (window), node,
                                                          &GRAPHENE_RECT_INIT (0, 0, picture_w, picture_h));
       if (gdk_texture_save_to_png (texture, path))
         {

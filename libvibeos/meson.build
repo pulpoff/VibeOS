@@ -72,6 +72,7 @@ subdir('unifiedpush')
 vibeos_lib = shared_library('vibeos-1',
   'vibeos-style.c',
   'vibeos-display-lost.c',
+  'vibeos-hidden.c',
   'vibeos-business.c',
   'vibeos-space.c',
   'vibeos-baked.c',

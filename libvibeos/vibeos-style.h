@@ -113,6 +113,11 @@ GtkOverlay *vibeos_window_get_overlay (GtkWidget *widget);
  * draws it at (the fractional scale rounded up). */
 double  vibeos_device_scale (GtkWidget *widget);
 
+/* The renderer of the window `widget` is in, ready to draw into a texture with, or NULL without a window. An app that is
+ * hidden has given its window's buffers back and its renderer is unrealized (vibeos-hidden.c): what draws with it
+ * outside GTK's own drawing asks here, not gtk_native_get_renderer(). */
+GskRenderer *vibeos_widget_get_renderer (GtkWidget *widget);
+
 /* Font padding: on the reference phone a line of text is as tall as the font's bounding box (Roboto's yMax 2163 and
  * yMin -555 of 2048 units) rather than its ascent and descent (1900, -500), so its text stands 0.128 of the text
  * size taller above the text and 0.027 below it than a GtkLabel does. This adds those margins to a label whose text
