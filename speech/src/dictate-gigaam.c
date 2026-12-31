@@ -39,7 +39,11 @@
  *   "tokens": "tokens.txt", "token_ids": true, "pieces": "sentencepiece", "outputs": ["logprobs"], "features": 80,
  *   "n_fft": 512, "win_length": 400, "hop": 160, "center": true, "window": "hann-symmetric", "mel": "slaney",
  *   "preemphasis": 0.97, "log": "add", "log_guard": 5.960464477539063e-08, "normalize": "per_feature",
- *   "subsampling": 8, "max_seconds": 20 } */
+ *   "subsampling": 8, "max_seconds": 20 }
+ *
+ * A directory with npu.json instead (dictate-npu.h) is a model on the phone's neural processor: the stream is the same,
+ * its segments, its pauses and its partial text, and a pass over a segment is the service's. */
+#include "dictate-npu.h"
 #include "dictate-recogniser.h"
 #include "dictate-vad.h"
 
@@ -482,6 +486,7 @@ static const HeadClass HEADS[] = {
 /* ---------------- the model ---------------- */
 
 struct _DictateRecogniser {
+  DictateNpu *npu;      /* a model on the neural processor: nothing below is there */
   OrtSession *session;
   OrtMemoryInfo *memory;
   char *inputs[2];      /* the graph's: the features and their count (GigaAM's exports name them differently:
@@ -499,7 +504,7 @@ struct _DictateRecogniser {
 static gboolean
 installed (void)
 {
-  /* ONNX Runtime is the library's own */
+  /* ONNX Runtime is the library's own, and a neural processor's service came with its model */
   return TRUE;
 }
 
@@ -519,6 +524,20 @@ load (const DictateModel *model, char **error)
   const char *head;
   gboolean loaded;
 
+  if (dictate_npu_in (model->dir))
+    {
+      g_autoptr (GError) npu_error = NULL;
+      DictateNpu *npu = dictate_npu_read (model->dir, &npu_error);
+
+      if (!npu)
+        {
+          *error = g_strdup (npu_error->message);
+          return NULL;
+        }
+      self = g_new0 (DictateRecogniser, 1);
+      self->npu = npu;
+      return self;
+    }
   if (!ort_init (error))
     return NULL;
   if (!json_parser_load_from_file (parser, path, &json_error) ||
@@ -655,6 +674,7 @@ load (const DictateModel *model, char **error)
 static void
 unload (DictateRecogniser *self)
 {
+  dictate_npu_free (self->npu);
   if (self->head)
     self->head_class->free (self->head);
   if (self->session)
@@ -671,6 +691,7 @@ unload (DictateRecogniser *self)
 /* ---------------- a stream ---------------- */
 
 struct _DictateStream {
+  GIOStream *awake;     /* the neural processor's service, starting while the speaker does */
   DictateRecogniser *model;
   GArray *audio;        /* the segment's samples */
   GArray *mel;          /* its features: nmel a frame, frame t's window from frontend_start (t), each made once its
@@ -699,6 +720,8 @@ begin (DictateRecogniser *model, char **error)
   self->speechiness = g_array_new (FALSE, FALSE, sizeof (float));
   self->partial = g_strdup ("");
   self->level = -90;
+  if (model->npu && !(self->awake = dictate_npu_wake (model->npu)))
+    g_message ("%s: nobody there yet", model->npu->url);
   if (vad)
     {
       g_autoptr (GError) vad_error = NULL;
@@ -716,14 +739,24 @@ pass (DictateStream *self, guint n)
 {
   DictateRecogniser *model = self->model;
   const Frontend *fe = &model->fe;
-  int64_t frames = frontend_frames (fe, n), shape[3] = { 1, fe->nmel, frames }, one = 1;
-  int64_t made = self->mel->len / fe->nmel;
+  int64_t frames = model->npu ? 0 : frontend_frames (fe, n), shape[3] = { 1, fe->nmel, frames }, one = 1;
+  int64_t made = model->npu ? 0 : self->mel->len / fe->nmel;
   OrtValue *in[2] = { NULL }, *out[4] = { NULL };
   g_autofree float *features = NULL;
   g_autofree char *error = NULL;
   gint64 start = g_get_monotonic_time ();
   char *text = NULL;
 
+  if (model->npu)
+    {
+      g_autoptr (GError) npu_error = NULL;
+
+      text = dictate_npu_hear (model->npu, (const float *) self->audio->data, n, &npu_error);
+      if (!text)
+        g_warning ("the neural processor did not hear: %s", npu_error->message);
+      self->pass_us = g_get_monotonic_time () - start;
+      return text ? text : g_strdup ("");
+    }
   /* a few frames are no speech the encoder can take (its subsampling) */
   if (frames < model->min_frames)
     return g_strdup ("");
@@ -784,7 +817,8 @@ drop (DictateStream *self, guint n)
   n = MIN (n, self->audio->len) / GRAIN * GRAIN;
   g_array_remove_range (self->audio, 0, n);
   g_array_remove_range (self->speechiness, 0, MIN (n / DICTATE_VAD_FRAME, self->speechiness->len));
-  g_array_remove_range (self->mel, 0, MIN (n / self->model->fe.hop * self->model->fe.nmel, self->mel->len));
+  if (!self->model->npu)
+    g_array_remove_range (self->mel, 0, MIN (n / self->model->fe.hop * self->model->fe.nmel, self->mel->len));
   self->speech_end = self->speech_end > n ? self->speech_end - n : 0;
   self->partial_at = 0;
   g_clear_pointer (&self->ahead, g_free);
@@ -856,7 +890,7 @@ hear (DictateStream *self, const float *samples, guint n, GPtrArray *finished, c
 
   g_array_append_vals (self->audio, samples, n);
   /* the features of the frames now complete */
-  while (frontend_start (fe, self->mel->len / fe->nmel) + fe->win <= self->audio->len)
+  while (!self->model->npu && frontend_start (fe, self->mel->len / fe->nmel) + fe->win <= self->audio->len)
     {
       guint t = self->mel->len / fe->nmel;
 
@@ -929,6 +963,7 @@ end (DictateStream *self, GPtrArray *finished)
         add (finished, pass (self, self->audio->len));
     }
   dictate_vad_free (self->vad);
+  g_clear_object (&self->awake);
   g_array_unref (self->audio);
   g_array_unref (self->mel);
   g_array_unref (self->speechiness);

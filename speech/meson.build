@@ -33,7 +33,9 @@ gtk4 = dependency('gtk4', version: '>= 4.14')
 vibeos = dependency('vibeos-1')
 gio = dependency('gio-2.0')
 # a language's model and voice downloaded (dictate-download.c): libsoup for the files, libarchive for Vosk's zips
-download_deps = [dependency('glib-2.0'), gio, dependency('libsoup-3.0'), dependency('libarchive')]
+# (json-glib: a model or voice on the neural processor says in npu.json what it is)
+download_deps = [dependency('glib-2.0'), gio, dependency('json-glib-1.0'), dependency('libsoup-3.0'),
+                 dependency('libarchive')]
 
 headers = files(
   'src/dictate-catalogue.h',
@@ -43,6 +45,7 @@ headers = files(
   'src/dictate-gst.h',
   'src/dictate-input.h',
   'src/dictate-models.h',
+  'src/dictate-npu.h',
   'src/dictate-package.h',
   'src/dictate-phonemes.h',
   'src/dictate-pk.h',
@@ -56,6 +59,7 @@ sources = files(
   'src/dictate-catalogue.c',
   'src/dictate-download-dialog.c',
   'src/dictate-download.c',
+  'src/dictate-en.c',
   'src/dictate-engine.c',
   'src/dictate-gigaam.c',
   'src/dictate-gst.c',
@@ -63,6 +67,7 @@ sources = files(
   'src/dictate-input.c',
   'src/dictate-models.c',
   'src/dictate-moonshine.c',
+  'src/dictate-npu.c',
   'src/dictate-package.c',
   'src/dictate-phonemes.c',
   'src/dictate-pk.c',
@@ -98,7 +103,8 @@ import('pkgconfig').generate(speech_lib, name: 'vibeos-speech-1', subdirs: 'vibe
 
 # what a download unpacks and removes (archives made by the test, nothing fetched), and the table of packs
 test('download', executable('test-download', 'tests/test-download.c', 'src/dictate-download.c',
-                            'src/dictate-voice-find.c', include_directories: 'src', c_args: '-DGETTEXT_PACKAGE="vibeos-speech-1"',
+                            'src/dictate-npu.c', 'src/dictate-voice-find.c', include_directories: 'src',
+                            c_args: '-DGETTEXT_PACKAGE="vibeos-speech-1"',
                             dependencies: download_deps))
 # the models and voices known for a language, on the phone or not, and the user's choice among them as everything that
 # hears or speaks follows it: stand-ins in the test's own data directories, and the settings schema the library reads
@@ -112,11 +118,18 @@ test('catalogue', executable('test-catalogue', 'tests/test-catalogue.c', depende
 # GigaAM's recogniser without a model: its frontends (GigaAM's and NeMo's, for Parakeet) against golden values, the
 # configurations it refuses, its CTC head's tokens and pieces; a whole utterance only where GIGAAM_TEST_MODEL,
 # GIGAAM_TEST_WAV and GIGAAM_TEST_TEXT name one (tests/test-gigaam.c)
-test('gigaam', executable('test-gigaam', 'tests/test-gigaam.c', 'src/dictate-vad.c', include_directories: 'src',
-                          dependencies: [dependency('glib-2.0'), gio, dependency('json-glib-1.0'), onnxruntime,
+test('gigaam', executable('test-gigaam', 'tests/test-gigaam.c', 'src/dictate-npu.c', 'src/dictate-vad.c',
+                          include_directories: 'src',
+                          dependencies: [dependency('glib-2.0'), gio, dependency('json-glib-1.0'),
+                                         dependency('libsoup-3.0'), onnxruntime,
                                          libm, libdl]))
+# the neural processor's models and voices, whose service a stand-in answers for (tests/test-npu.c)
+test('npu', executable('test-npu', 'tests/test-npu.c', 'src/dictate-en.c', 'src/dictate-npu.c',
+                       include_directories: 'src',
+                       dependencies: [gio, dependency('json-glib-1.0'), dependency('libsoup-3.0')]))
 # a language's packs fetched for real, as the app fetches them (not run by meson test: it needs the network)
 executable('download-try', 'tests/download-try.c', 'src/dictate-download.c', 'src/dictate-models.c',
+           'src/dictate-npu.c',
            'src/dictate-pk.c', 'src/dictate-package.c',
            include_directories: 'src', dependencies: download_deps)
 

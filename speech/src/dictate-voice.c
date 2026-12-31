@@ -1,6 +1,8 @@
 /* dictate-voice: see dictate-voice.h. */
 #include "dictate-voice.h"
+#include "dictate-en.h"
 #include "dictate-models.h"
+#include "dictate-npu.h"
 #include "dictate-phonemes.h"
 #include "dictate-release.h"
 #include "dictate-ru.h"
@@ -16,6 +18,7 @@
 #define KOKORO_MAX      510     /* phonemes per run: the model's context less its two pads */
 #define CLUSTER_MAX     4       /* phonemes in a Piper vowel cluster */
 #define TINY_VOCA_MARGIN 12     /* tokens a tiny-voca utterance keeps free of its max_tokens, as its synthesizer does */
+#define NPU_TOKENS      512     /* the most tokens an utterance on the neural processor has */
 #define TINY_VOCA_PEAK  0.99    /* the loudest a tiny-voca text is let be: it is scaled down to it */
 #define CHOTU_RATE      24000
 #define CHOTU_VOICE     224     /* a speaker's floats */
@@ -73,6 +76,7 @@ struct _DictateVoice {
   gint64 speaker;               /* the one speaking */
   guint max_tokens, max_frames;
   gboolean has_durations;       /* it says how long each token lasts: an utterance over max_frames is split */
+  DictateNpu *npu;              /* it runs on the phone's neural processor, not here: no session (dictate-npu.h) */
   /* Chotu */
   float speaker_vec[CHOTU_VOICE];
   GArray *states;               /* ChotuState */
@@ -578,9 +582,45 @@ load_tiny_voca (DictateVoice *self, const char *model, const char *config, GErro
   return TRUE;
 }
 
+/* tiny-voca on the neural processor: npu.json (`description`) says where; its text becomes tokens here, for Russian by
+ * the front end's files beside it, for English by espeak-ng */
+static gboolean
+load_npu (DictateVoice *self, const char *description, GError **error)
+{
+  g_autofree char *dir = g_path_get_dirname (description);
+
+  self->npu = dictate_npu_read (dir, error);
+  if (!self->npu)
+    return FALSE;
+  if (g_strcmp0 (self->npu->voice, "ru") != 0 && g_strcmp0 (self->npu->voice, "en") != 0)
+    {
+      g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED, "%s: no text can be read for the voice \"%s\"",
+                   description, self->npu->voice ? self->npu->voice : "");
+      return FALSE;
+    }
+  self->male = self->female = -1;
+  for (guint i = 0; self->npu->voices && self->npu->voices[i]; i++)
+    if (g_str_equal (self->npu->voices[i], "M"))
+      self->male = i;
+    else if (g_str_equal (self->npu->voices[i], "F"))
+      self->female = i;
+  self->speaker = self->male >= 0 ? self->male : MAX (self->female, 0);
+  self->rate = DICTATE_NPU_VOICE_RATE;
+  self->max_tokens = NPU_TOKENS;
+  if (g_str_equal (self->npu->voice, "ru"))
+    {
+      self->ru = dictate_ru_new (dir, TRUE);
+      self->language = g_strdup ("ru");
+    }
+  else
+    self->language = g_strdup ("en-us");
+  return TRUE;
+}
+
 DictateVoice *
 dictate_voice_load (const char *model, const char *voice, int threads, GError **error)
 {
+  g_autofree char *name = g_path_get_basename (model);
   g_autofree char *config = g_strconcat (model, ".json", NULL);
   g_autofree char *dir = g_path_get_dirname (model);
   g_autofree char *tiny_voca = g_build_filename (dir, "model.json", NULL);
@@ -590,11 +630,16 @@ dictate_voice_load (const char *model, const char *voice, int threads, GError **
 
   dictate_release_prepare ();
   self->ids = g_hash_table_new (NULL, NULL);
-  /* MODEL.json beside it: Piper's; model.json: tiny-voca's; vocab.json: Chotu's; else Kokoro's directory */
-  self->kind = g_file_test (config, G_FILE_TEST_EXISTS) ? PIPER
+  /* npu.json: a voice on the neural processor; MODEL.json beside it: Piper's; model.json: tiny-voca's; vocab.json:
+   * Chotu's; else Kokoro's directory */
+  self->kind = g_str_equal (name, "npu.json") ? TINY_VOCA
+             : g_file_test (config, G_FILE_TEST_EXISTS) ? PIPER
              : g_file_test (tiny_voca, G_FILE_TEST_EXISTS) ? TINY_VOCA
              : g_file_test (chotu, G_FILE_TEST_EXISTS) ? CHOTU : KOKORO;
-  ok = open_session (self, model, threads, error) &&
+  if (g_str_equal (name, "npu.json"))
+    ok = load_npu (self, model, error);
+  else
+    ok = open_session (self, model, threads, error) &&
        (self->kind == PIPER ? load_piper (self, model, config, error)
         : self->kind == TINY_VOCA ? load_tiny_voca (self, model, tiny_voca, error)
         : self->kind == CHOTU ? load_chotu (self, model, chotu, voice, error)
@@ -620,6 +665,7 @@ dictate_voice_free (DictateVoice *self)
   g_strfreev (self->outputs);
   g_free (self->language);
   dictate_ru_free (self->ru);
+  dictate_npu_free (self->npu);
   g_hash_table_unref (self->ids);
   g_free (self->styles);
   if (self->clusters)
@@ -639,7 +685,7 @@ dictate_voice_get_rate (DictateVoice *self)
 
 /* ---------------- speaking ---------------- */
 
-static char *tiny_voca_phonemes (DictateVoice *self, const char *text);
+static char *tiny_voca_phonemes (DictateVoice *self, const char *text, GError **error);
 static float *tiny_voca_speak (DictateVoice *self, const char *text, double speed, gsize *n, GError **error);
 static gboolean chotu_speak (DictateVoice *self, const gunichar *phonemes, gsize count, double speed, GArray *out,
                              GError **error);
@@ -648,7 +694,7 @@ char *
 dictate_voice_phonemes (DictateVoice *self, const char *text, GError **error)
 {
   if (self->kind == TINY_VOCA)
-    return tiny_voca_phonemes (self, text);
+    return tiny_voca_phonemes (self, text, error);
   /* Chotu reads Kokoro's notation */
   gboolean misaki = self->kind == KOKORO || self->kind == CHOTU;
   g_autofree char *ipa = dictate_espeak_phonemes (self->language, text, misaki, error);
@@ -1075,8 +1121,11 @@ chotu_speak (DictateVoice *self, const gunichar *phonemes, gsize count, double s
 
 /* the tokens of `text`'s sentences written out, for the log and the tests: a stressed vowel after ˈ, <sp> a space */
 static char *
-tiny_voca_phonemes (DictateVoice *self, const char *text)
+tiny_voca_phonemes (DictateVoice *self, const char *text, GError **error)
 {
+  /* English: espeak-ng's, whose sounds the tokens are */
+  if (!self->ru)
+    return dictate_espeak_phonemes (self->language, text, FALSE, error);
   g_auto (GStrv) sentences = dictate_ru_sentences (text);
   GString *out = g_string_new (NULL);
   guint n;
@@ -1153,6 +1202,17 @@ tiny_voca_run (DictateVoice *self, GArray *ids, GArray *stress, double speed, GA
   gboolean ok;
 
   *too_long = FALSE;
+  if (self->npu)
+    {
+      g_autoptr (GError) refused = NULL;
+
+      if (dictate_npu_speak (self->npu, self->speaker, ids, stress, speed, out, &refused))
+        return TRUE;
+      *too_long = g_error_matches (refused, G_IO_ERROR, G_IO_ERROR_MESSAGE_TOO_LARGE);
+      if (!*too_long)
+        g_propagate_error (error, g_steal_pointer (&refused));
+      return FALSE;
+    }
   ok = tensor (self, ids->data, ids->len * sizeof (gint64), shape, 2, ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64, &in[0],
                error) &&
        tensor (self, stress->data, stress->len * sizeof (gint64), shape, 2, ONNX_TENSOR_ELEMENT_DATA_TYPE_INT64,
@@ -1225,19 +1285,50 @@ tiny_voca_read (DictateVoice *self, const char *piece, double speed, GArray *out
   return TRUE;
 }
 
+/* English: espeak-ng reads the whole text, and an utterance after another of it is spoken; one that would last too long
+ * is read again in parts of half as many tokens */
+static gboolean
+tiny_voca_english (DictateVoice *self, const char *text, double speed, GArray *out, GError **error)
+{
+  g_autofree char *phonemes = dictate_espeak_phonemes (self->language, text, TRUE, error);
+  g_autoptr (GArray) ids = g_array_new (FALSE, FALSE, sizeof (gint64));
+  g_autoptr (GArray) stress = g_array_new (FALSE, FALSE, sizeof (gint64));
+  guint most = self->max_tokens - TINY_VOCA_MARGIN;
+  const char *at = phonemes, *next = phonemes;
+
+  if (!phonemes)
+    return FALSE;
+  while (dictate_en_next (&next, most, ids, stress))
+    {
+      gboolean too_long;
+
+      if (tiny_voca_run (self, ids, stress, speed, out, &too_long, error))
+        at = next, most = self->max_tokens - TINY_VOCA_MARGIN;
+      else if (too_long && most > 32)
+        next = at, most = MIN (most, ids->len) / 2;
+      else if (too_long)
+        at = next;
+      else
+        return FALSE;
+    }
+  return TRUE;
+}
+
 static float *
 tiny_voca_speak (DictateVoice *self, const char *text, double speed, gsize *n, GError **error)
 {
-  g_auto (GStrv) sentences = dictate_ru_sentences (text);
+  g_auto (GStrv) sentences = self->ru ? dictate_ru_sentences (text) : NULL;
   GArray *out = g_array_sized_new (FALSE, FALSE, sizeof (float), self->rate);
   float loudest = 0.0f;
+  gboolean ok = self->ru || tiny_voca_english (self, text, speed, out, error);
 
-  for (char **sentence = sentences; *sentence; sentence++)
-    if (!tiny_voca_read (self, *sentence, speed, out, error))
-      {
-        g_array_free (out, TRUE);
-        return NULL;
-      }
+  for (char **sentence = sentences; ok && sentence && *sentence; sentence++)
+    ok = tiny_voca_read (self, *sentence, speed, out, error);
+  if (!ok)
+    {
+      g_array_free (out, TRUE);
+      return NULL;
+    }
   /* too loud, the whole text is scaled down to TINY_VOCA_PEAK, as by tiny-voca's limit_peak () */
   for (guint i = 0; i < out->len; i++)
     loudest = MAX (loudest, fabsf (g_array_index (out, float, i)));
