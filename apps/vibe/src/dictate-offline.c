@@ -574,6 +574,104 @@ negated (Said *s, guint upto)
   return at >= 0 && (guint) at < upto;
 }
 
+/* "ten past seven" (7:10), "twenty to eight" (7:40), "five minutes to eight" (7:55); "7 to 8" is no such time: only
+ * what is said this way, five minutes and up in fives, or with "minutes" */
+static gboolean
+minutes_first_en (Said *s, int *hour, int *minute)
+{
+  for (guint i = 0; i + 2 < s->words->len; i++)
+    {
+      Word *m = word (s, i), *to = word (s, i + 1), *h = word (s, i + 2);
+      gboolean unit = !strcmp (to->fold, "minutes") || !strcmp (to->fold, "minute"), past;
+
+      if (unit)
+        to = h, h = word (s, i + 3);
+      past = !strcmp (to->fold, "past") || !strcmp (to->fold, "after");
+      if (m->number < 1 || m->number > 29 || (!unit && m->number % 5) || !h || h->number < 1 || h->number > 12
+          || !(past || !strcmp (to->fold, "to") || !strcmp (to->fold, "before"))
+          || is_unit (s, word (s, i + (unit ? 4 : 3))))
+        continue;
+      *hour = past ? h->number : (h->number + 23) % 24;
+      *minute = past ? m->number : 60 - m->number;
+      return TRUE;
+    }
+  return FALSE;
+}
+
+/* the hour of "без пяти восемь", in the nominative or as a figure: 1 for "час", 0 for none */
+static int
+hour_named_ru (Word *w)
+{
+  return !w ? 0 : !strcmp (w->fold, "час") ? 1 : w->number >= 1 && w->number <= 12 ? w->number : 0;
+}
+
+/* Russian's times by the hour that has begun, "двадцать минут восьмого" (7:20), "четверть восьмого" (7:15), "половина
+ * девятого" and "полдевятого" (8:30); and those before the hour: "без четверти шесть" (5:45), "без десяти восемь" */
+static gboolean
+minutes_first_ru (Said *s, int *hour, int *minute)
+{
+  static const char *const ORDINALS[] = { "первого", "второго", "третьего", "четвертого", "пятого", "шестого",
+                                          "седьмого", "восьмого", "девятого", "десятого", "одиннадцатого",
+                                          "двенадцатого" };
+  static const struct {
+    const char *word;
+    int value;
+  } LESS[] = { { "четверти", 15 }, { "пяти", 5 }, { "десяти", 10 }, { "пятнадцати", 15 }, { "двадцати", 20 },
+               { "одной", 1 }, { "двух", 2 }, { "трех", 3 }, { "четырех", 4 }, { "шести", 6 }, { "семи", 7 },
+               { "восьми", 8 }, { "девяти", 9 } };
+
+  for (guint i = 0; i < s->words->len; i++)
+    {
+      Word *w = word (s, i);
+
+      if (!strcmp (w->fold, "без"))
+        {
+          int less = 0, h;
+          guint j = i + 1;
+
+          /* "двадцати пяти" is two words; the "семь" of "двадцати семь" is the hour */
+          for (int v = 20; v == 20 && word (s, j); less += v, j += v > 0)
+            {
+              v = !less && word (s, j)->number > 0 && word (s, j)->number < 30 ? word (s, j)->number : 0;
+              for (guint k = 0; !v && k < G_N_ELEMENTS (LESS); k++)
+                if (!strcmp (word (s, j)->fold, LESS[k].word) && (!less || LESS[k].value < 10))
+                  v = LESS[k].value;
+            }
+          if (word (s, j) && g_str_has_prefix (word (s, j)->fold, "минут"))
+            j++;
+          if (less && (h = hour_named_ru (word (s, j))))
+            {
+              *hour = (h + 23) % 24, *minute = 60 - less;
+              return TRUE;
+            }
+          continue;
+        }
+      for (guint k = 0; k < G_N_ELEMENTS (ORDINALS); k++)
+        {
+          Word *b = i ? word (s, i - 1) : NULL;
+          int m = -1;
+
+          if (g_str_has_prefix (w->fold, "пол") && !strcmp (w->fold + strlen ("пол"), ORDINALS[k]))
+            m = 30;
+          else if (b && !strcmp (w->fold, ORDINALS[k]))
+            {
+              if (g_str_has_prefix (b->fold, "половин") || !strcmp (b->fold, "пол"))
+                m = 30;
+              else if (g_str_has_prefix (b->fold, "четверть"))
+                m = 15;
+              else if (g_str_has_prefix (b->fold, "минут") && i > 1 && word (s, i - 2)->number < 60)
+                m = word (s, i - 2)->number;
+            }
+          if (m > 0)
+            {
+              *hour = k ? (int) k : 12, *minute = m;    /* "половина первого" is 12:30 */
+              return TRUE;
+            }
+        }
+    }
+  return FALSE;
+}
+
 /* the time in `s`, as HH:MM: "6:30", "6 30", "seven thirty pm", "halb sieben", "7 y media", "sept heures et demie",
  * "7 e mezza", "half past six"; FALSE when there is none */
 static gboolean
@@ -606,6 +704,11 @@ time_in (Said *s, char **out)
       else
         minute = 15;
     }
+  /* minutes said before the hour: "ten past seven", "twenty five to eight", "без четверти шесть", "без десяти
+   * восемь", "двадцать минут восьмого" (7:20), "половина девятого" (8:30) */
+  else if ((s->lang == EN && minutes_first_en (s, &hour, &minute))
+           || (s->lang == RU && minutes_first_ru (s, &hour, &minute)))
+    ;
   /* "пів на восьму" (7:30), "чверть на восьму" (7:15): of the hour that has begun */
   else if (s->lang == UK && (at = find_any (s, "пів на|чверть на", &end)) >= 0 && word (s, end)
            && word (s, end)->number > 0 && word (s, end)->number < 24)
