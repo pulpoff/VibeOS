@@ -5,7 +5,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: vibeos-dictate\n"
 "Report-Msgid-Bugs-To: https://github.com/pulpoff/vibeos/issues\n"
-"POT-Creation-Date: 2026-12-31 23:09+0200\n"
+"POT-Creation-Date: 2027-01-01 00:28+0200\n"
 "PO-Revision-Date: 2026-11-24 16:47+0100\n"
 "Last-Translator: VibeOS translators\n"
 "Language-Team: French\n"
@@ -148,7 +148,11 @@ msgstr "Ce téléphone"
 msgid "My own server"
 msgstr "Mon propre serveur"
 
-#. TRANSLATORS: %s is whose model it is: VibeOS, GLM, My own server, This phone
+#: src/dictate-chat-page.c
+msgid "Vibe answers on the phone itself"
+msgstr "Vibe répond sur le téléphone lui-même"
+
+#. TRANSLATORS: %s is whose model it is: VibeOS, GLM, My own server
 #: src/dictate-chat-page.c
 #, c-format
 msgid "Vibe chats with %s"
@@ -335,8 +339,12 @@ msgid "Good to know"
 msgstr "Bon à savoir"
 
 #: src/dictate-chat-page.c
-msgid "A small model: quick with the phone's own things, weaker at facts. Check what matters"
-msgstr "Un petit modèle : rapide pour tout ce qui concerne le téléphone, moins sûr pour les faits. Vérifiez ce qui compte"
+msgid ""
+"A small model: quick with the phone's own things, weaker at facts. Check "
+"what matters"
+msgstr ""
+"Un petit modèle : rapide pour tout ce qui concerne le téléphone, moins sûr "
+"pour les faits. Vérifiez ce qui compte"
 
 #: src/dictate-chat-page.c
 msgid "Asking for its models…"
@@ -376,8 +384,11 @@ msgid "Chat model"
 msgstr "Modèle de discussion"
 
 #: src/dictate-check.c
-msgid "The phone's own model does not answer. Restart the phone, and test again."
-msgstr "Le modèle du téléphone ne répond pas. Redémarrez le téléphone et refaites le test."
+msgid ""
+"The phone's own model does not answer. Restart the phone, and test again."
+msgstr ""
+"Le modèle du téléphone ne répond pas. Redémarrez le téléphone et refaites le "
+"test."
 
 #. TRANSLATORS: %s is a server's address: mac.local:8000
 #: src/dictate-check.c
@@ -1611,8 +1622,12 @@ msgid "Choose an icon"
 msgstr "Choisir une icône"
 
 #: src/dictate-remote.c
-msgid "The phone's own model does not answer. Restart the phone, or choose another in Settings, under Chat model."
-msgstr "Le modèle du téléphone ne répond pas. Redémarrez le téléphone ou choisissez-en un autre dans Paramètres, sous Modèle de discussion."
+msgid ""
+"The phone's own model does not answer. Restart the phone, or choose another "
+"in Settings, under Chat model."
+msgstr ""
+"Le modèle du téléphone ne répond pas. Redémarrez le téléphone ou choisissez-"
+"en un autre dans Paramètres, sous Modèle de discussion."
 
 #: src/dictate-remote.c
 msgid "The assistant cannot be reached. Is the phone online?"
@@ -1720,12 +1735,19 @@ msgid "Off"
 msgstr "Désactivé"
 
 #: src/dictate-settings.c
-msgid "Nowhere: it stays on this phone"
-msgstr "Nulle part : tout reste sur ce téléphone"
+msgid "Stays on this phone"
+msgstr "Reste sur ce téléphone"
 
 #: src/dictate-settings.c
-msgid "What Vibe reads on the phone is answered by the phone itself. Web searches go through VibeOS's server, and for the weather, the town's rough position goes to Open-Meteo, as from the Weather app"
-msgstr "Le téléphone répond lui-même à partir de ce que Vibe y lit. Les recherches Web passent par le serveur de VibeOS et, pour la météo, la position approximative de la ville est envoyée à Open-Meteo, comme depuis l’application Météo"
+msgid ""
+"What Vibe reads on the phone is answered by the phone itself. Web searches "
+"go through VibeOS's server, and for the weather, the town's rough position "
+"goes to Open-Meteo, as from the Weather app"
+msgstr ""
+"Le téléphone répond lui-même à partir de ce que Vibe y lit. Les recherches "
+"Web passent par le serveur de VibeOS et, pour la météo, la position "
+"approximative de la ville est envoyée à Open-Meteo, comme depuis "
+"l’application Météo"
 
 #: src/dictate-settings.c
 msgid "Only to your own server"

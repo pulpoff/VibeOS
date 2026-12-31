@@ -43,8 +43,12 @@ name_of (const DictateProvider *provider)
 char *
 dictate_chat_summary (void)
 {
-  /* TRANSLATORS: %s is whose model it is: VibeOS, GLM, My own server, This phone */
-  return g_strdup_printf (_("Vibe chats with %s"), name_of (dictate_provider_chosen ()));
+  const DictateProvider *provider = dictate_provider_chosen ();
+
+  if (provider && provider->phone)
+    return g_strdup (_("Vibe answers on the phone itself"));
+  /* TRANSLATORS: %s is whose model it is: VibeOS, GLM, My own server */
+  return g_strdup_printf (_("Vibe chats with %s"), name_of (provider));
 }
 
 gboolean

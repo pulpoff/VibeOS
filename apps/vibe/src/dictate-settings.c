@@ -204,7 +204,7 @@ show_where (GtkWidget *row)
 
   if (provider && provider->phone)
     {
-      vibeos_list_row_set_title (VIBEOS_LIST_ROW (row), _("Nowhere: it stays on this phone"));
+      vibeos_list_row_set_title (VIBEOS_LIST_ROW (row), _("Stays on this phone"));
       vibeos_list_row_set_summary (VIBEOS_LIST_ROW (row),
                                    _("What Vibe reads on the phone is answered by the phone itself. Web searches go "
                                      "through VibeOS's server, and for the weather, the town's rough position goes to "
