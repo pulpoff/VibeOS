@@ -1,0 +1,435 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* main.c: vibeos-npu, the language, seeing, hearing and speaking models of this phone's own chip behind a socket (../API.md).
+ *
+ * One process in epoll: connections, the engine's bell (eventfd) and the end of a child (pidfd).  One request is worked on at a time, the others wait
+ * in the order they came.  All buffers are fixed.  What the chip does happens in the engine's process, see engine.h. */
+#define _GNU_SOURCE
+#include "engine.h"
+#include "json.h"
+#include "picture.h"
+#include "prompt.h"
+#include "../engine/tok.h"
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdarg.h>
+#include <stdlib.h>
+#include <sys/epoll.h>
+#include <sys/eventfd.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#ifndef CONVERTER
+#define CONVERTER "/usr/libexec/vibeos-npu-convert"
+#endif
+#ifndef TABLES
+#define TABLES "/usr/share/vibeos-npu"
+#endif
+enum { CONNS = 8, IN = 6 << 20, OUT = 2 * sizeof(int16_t) * E_SOUND, SAID = 1 << 16, THOUGHT = 300, SWAP_BACK = 20000, STATES = 6 };
+enum at { FREE, COMING, WAITING, SERVED, GOING };		/* a connection: nobody, its request comes in, waits its turn, is worked on, its answer goes out */
+static struct conn { enum at at; int fd, len, sent, outlen; unsigned turn; char *body; int nbody; char in[IN], out[OUT]; } conns[CONNS];
+static const struct engine *const engines[] = { &engine_sm7150 }, *engine_here;
+static struct conn *busy; static unsigned turns;
+static struct shared *sh; static int ep, go = -1, bell, engine_fd = -1, model_now = -1; static pid_t engine;
+#define DOING() __atomic_load_n(&sh->job, __ATOMIC_ACQUIRE)
+static char dir[256], cache[200]; static int rest = 240;	/* and gone after so many quiet seconds */
+
+/* what the engine has read and written last, as it stands in the chip: the next question of the same conversation goes on behind it.  As text, not as
+ * tokens: the model does not always cut a word as the encoder does */
+static struct { int model, len; uint64_t picture; char text[P_MAX]; } live; static uint64_t seen;	/* the picture whose rows the engine holds */
+static uint64_t hash(const char *p, size_t n) { uint64_t h = 14695981039346656037u; while (n--) h = (h ^ (uint8_t)*p++) * 1099511628211u; return h; }
+
+static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec * 1e-9; }
+static void watch(int fd, uint32_t events, uint64_t what) { epoll_ctl(ep, EPOLL_CTL_ADD, fd, &(struct epoll_event){ events, { .u64 = what } }); }
+enum { BELL = 1000, DOOR, ENGINE, CONVERT };
+
+/* ---- the engine's process */
+void engine_ring(struct shared *s) { uint64_t x = 1; (void)s; if (write(bell, &x, 8) != 8) _exit(1); }
+static void engine_live(void)
+{
+	prctl(PR_SET_PDEATHSIG, SIGKILL);
+	for (int i = 0; i < CONNS; i++) if (conns[i].at) close(conns[i].fd);		/* a request's connection has to end with the server's copy */
+	if (!engine_here->open(dir, sh)) _exit(1);
+	for (uint64_t x; read(go, &x, 8) == 8;) {
+		if (!engine_here->serve(sh)) _exit(1);
+		__atomic_store_n(&sh->job, JOB_NONE, __ATOMIC_RELEASE);
+		engine_ring(sh);
+	}
+	_exit(0);
+}
+static void engine_do(enum engine_job job)
+{
+	uint64_t x = 1;
+	if (!engine) {
+		if (go >= 0) close(go);
+		go = eventfd(0, EFD_CLOEXEC);
+		if (!(engine = fork())) engine_live();
+		engine_fd = syscall(SYS_pidfd_open, engine, 0);
+		watch(engine_fd, EPOLLIN, ENGINE);
+	}
+	sh->stop = 0; sh->written = 0;
+	if (job == JOB_LOOK) sh->model = MODEL_SEES;
+	if (job == JOB_READ || ((job == JOB_LOAD || job == JOB_LOOK) && sh->model != model_now)) live.len = 0;
+	if (job <= JOB_LOOK) model_now = sh->model;
+	__atomic_store_n(&sh->job, job, __ATOMIC_RELEASE);
+	if (write(go, &x, 8) != 8) perror("engine");
+}
+
+/* ---- answers */
+static void put(struct conn *c, const char *f, ...) __attribute__((format(printf, 2, 3)));
+static void put(struct conn *c, const char *f, ...)
+{
+	va_list v; const int room = OUT - c->outlen;
+	va_start(v, f); const int n = vsnprintf(c->out + c->outlen, room, f, v); va_end(v);
+	c->outlen += n < room ? n : room - 1;
+}
+static void drop(struct conn *c)
+{
+	if (c == busy) sh->stop = 1, busy = NULL;
+	close(c->fd); c->at = FREE;
+}
+static void flush(struct conn *c)
+{
+	while (c->sent < c->outlen) {
+		const ssize_t r = send(c->fd, c->out + c->sent, c->outlen - c->sent, MSG_NOSIGNAL);
+		if (r < 0 && errno == EAGAIN) return;
+		if (r <= 0) { drop(c); return; }
+		c->sent += r;
+	}
+	c->sent = c->outlen = 0;
+	if (c->at == GOING) drop(c);
+}
+static void end(struct conn *c) { if (c == busy) busy = NULL; c->at = GOING; flush(c); }
+static void whole(struct conn *c, const char *status, const char *body)	/* a short answer, all at once */
+{
+	put(c, "HTTP/1.1 %s\r\nContent-Type: application/json\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n%s", status, strlen(body), body);
+	end(c);
+}
+static void event(struct conn *c, const char *delta, const char *finish)	/* one piece of a chat's answer */
+{
+	put(c, "data: {\"id\":\"npu\",\"object\":\"chat.completion.chunk\",\"created\":%ld,\"model\":\"lfm3\",\"choices\":[{\"index\":0,\"delta\":{", (long)time(NULL));
+	put(c, "%s},\"finish_reason\":%s}]}\n\n", delta, finish);
+}
+
+/* ---- the models on this phone: downloaded by the speech library, put into the chip's form here */
+static const struct engine_pack *converting; static int convert_step, convert_fd = -1; static pid_t converter; static unsigned failed;	/* a bit for each pack */
+static char *in_pack(const struct engine_pack *k, const char *file, const char *more)
+{
+	static char p[4][512]; static int i;
+	i = (i + 1) & 3;
+	snprintf(p[i], sizeof p[i], "%s/%s/%s%s", dir, k->id, file, more);
+	return p[i];
+}
+static int there(const struct engine_pack *k, const char *file) { return !access(in_pack(k, file, ""), R_OK); }
+static int ready(const struct engine_pack *k)
+{
+	for (int i = 0; i < 6 && k->step[i].to; i++) if (!there(k, k->step[i].to)) return 0;
+	return 1;
+}
+static const struct engine_pack *pack(const char *id) { for (const struct engine_pack *k = engine_here->packs; k->id; k++) if (!strcmp(k->id, id)) return k; return NULL; }
+static int has(const char *id) { const struct engine_pack *k = pack(id); return k && ready(k); }
+static void convert(void)	/* the next step that can be done */
+{
+	if (converter) return;
+	for (const struct engine_pack *k = engine_here->packs; k->id; k++) {
+		if (failed >> (k - engine_here->packs) & 1) continue;
+		if (ready(k)) {		/* the originals have done their work */
+			for (int i = 0; i < 6 && k->step[i].to; i++) { int made = 0; for (int j = 0; j < i; j++) made |= !strcmp(k->step[j].to, k->step[i].from); if (!made) unlink(in_pack(k, k->step[i].from, "")); }
+			continue;
+		}
+		for (int i = 0; i < 6 && k->step[i].to; i++) {
+			if (there(k, k->step[i].to)) continue;
+			if (!there(k, k->step[i].from)) break;		/* still being downloaded, or not wanted */
+			char *from = in_pack(k, k->step[i].from, ""), *to = in_pack(k, k->step[i].to, ".new");
+			const char *tool = getenv("VIBEOS_NPU_CONVERTER") ?: CONVERTER, *tables = getenv("VIBEOS_NPU_TABLES") ?: TABLES;
+			if (!(converter = fork())) { prctl(PR_SET_PDEATHSIG, SIGKILL); if (nice(5)) { } execl(tool, tool, tables, k->step[i].what, from, to, NULL); _exit(127); }
+			converting = k; convert_step = i;
+			convert_fd = syscall(SYS_pidfd_open, converter, 0);
+			watch(convert_fd, EPOLLIN, CONVERT);
+			fprintf(stderr, "%s: making %s\n", k->id, k->step[i].to);
+			return;
+		}
+	}
+}
+static void converted(void)
+{
+	int status = 1; const char *to = converting->step[convert_step].to;
+	waitpid(converter, &status, 0); close(convert_fd); converter = 0;
+	if (status || rename(in_pack(converting, to, ".new"), in_pack(converting, to, ""))) {
+		fprintf(stderr, "%s: %s could not be made (%x)\n", converting->id, to, status);
+		unlink(in_pack(converting, to, ".new"));
+		failed |= 1u << (converting - engine_here->packs);
+	}
+	converting = NULL;
+	convert();
+}
+static void models(struct conn *c)
+{
+	static char b[4096]; int n = snprintf(b, sizeof b, "{\"object\":\"list\",\"chip\":\"%s\",\"data\":[", engine_here->name);
+	failed = 0; convert();		/* whoever asks may have downloaded one a moment ago */
+	for (const struct engine_pack *k = engine_here->packs; k->id; k++) {
+		int steps = 0; while (steps < 6 && k->step[steps].to) steps++;
+		n += snprintf(b + n, sizeof b - n, "%s{\"id\":\"%s\",\"object\":\"model\",\"owned_by\":\"phone\",\"kind\":\"%s\",\"state\":\"%s\"", k == engine_here->packs ? "" : ",", k->id, k->kind,
+			      ready(k) ? "ready" : k == converting ? "preparing" : failed >> (k - engine_here->packs) & 1 ? "failed" : there(k, k->step[0].from) || there(k, k->step[0].to) ? "waiting" : "absent");
+		if (k == converting) n += snprintf(b + n, sizeof b - n, ",\"step\":%d,\"steps\":%d", convert_step + 1, steps);
+		n += snprintf(b + n, sizeof b - n, "}");
+	}
+	snprintf(b + n, sizeof b - n, "]}\n");
+	whole(c, "200 OK", b);
+}
+
+/* ---- a chat: the picture is looked at, the beginning that every request shares is read (or comes from its file), then words are written */
+static struct prompt prompt; static struct { const void *tok; const int32_t *order; } vocabulary[2];
+static struct chat {
+	enum { LOOKING, READING, WRITING, AGAIN, LOADING } doing; const char *body; uint64_t picture; int model, max, n, shown, len, sent, calls; char said[SAID]; double began, first; } chat;
+static const char *state_name(int upto)		/* the kept text after prompt.text[0..upto), named by what was read */
+{
+	static char p[2][256]; static int i; const uint64_t h = hash(prompt.text, upto);
+	i ^= 1;
+	snprintf(p[i], sizeof p[i], "%s/%016llx.%d.%s", cache, (unsigned long long)h, chat.model, engine_here->state);
+	return p[i];
+}
+static void states_clean(void)		/* they are large, and yesterday's date is never asked for again: the newest few stay */
+{
+	struct { char n[64]; time_t t; } f[STATES]; int k = 0; char p[512]; DIR *d = opendir(cache); struct stat st;
+	if (!d) return;
+	for (struct dirent *e; (e = readdir(d));) {
+		if (*e->d_name == '.' || strlen(e->d_name) >= sizeof f[0].n || (snprintf(p, sizeof p, "%s/%s", cache, e->d_name), stat(p, &st))) continue;
+		int old = k; if (k < STATES) k++; else { old = 0; for (int i = 1; i < STATES; i++) if (f[i].t < f[old].t) old = i; if (st.st_mtime <= f[old].t) { unlink(p); continue; } char q[512]; snprintf(q, sizeof q, "%s/%s", cache, f[old].n); unlink(q); }
+		strcpy(f[old].n, e->d_name); f[old].t = st.st_mtime;
+	}
+	closedir(d);
+}
+static int encode(int from, int to, int max)
+{
+	const char k = prompt.text[to]; prompt.text[to] = 0;
+	const int n = tok_encode(vocabulary[chat.model].tok, prompt.text + from, to - from, 1, sh->tokens, max);
+	prompt.text[to] = k;
+	return n;
+}
+static void chat_read(int from, int to)		/* text[from..to) after the kept text[0..from) */
+{
+	chat.doing = READING; sh->model = chat.model;
+	snprintf(sh->from, sizeof sh->from, "%s", from ? state_name(from) : "");
+	snprintf(sh->keep, sizeof sh->keep, "%s", state_name(to));
+	sh->n = encode(from, to, E_CTX - 1024);
+	fprintf(stderr, "a new beginning: %d tokens to read\n", sh->n);
+	engine_do(JOB_READ);
+}
+static void chat_write(int doing)
+{
+	const void *tok = vocabulary[chat.model].tok; const int room = E_CTX - chat.max - 1200;
+	const char *from = state_name(prompt.fixed);
+	snprintf(sh->from, sizeof sh->from, "%s", from); utimensat(AT_FDCWD, from, NULL, 0);
+	int n = encode(prompt.fixed, prompt.len, room); int32_t *t = sh->tokens;
+	chat.n = n;
+	/* a long conversation loses its oldest questions, eight messages at a time: so it stays the same for the next few */
+	for (int skip = 8; n >= room && skip < 400; skip += 8) prompt_build(&prompt, chat.body, has("lfm3-vl"), skip), n = chat.n = encode(prompt.fixed, prompt.len, room);
+	sh->on = live.len && live.len < prompt.len && live.model == chat.model && live.picture == chat.picture && !memcmp(live.text, prompt.text, live.len);
+	if (sh->on) n = encode(live.len, prompt.len, room);
+	live.model = chat.model; live.picture = chat.picture; live.len = prompt.len; memcpy(live.text, prompt.text, prompt.len);
+	sh->rows = 0;
+	if (prompt.picture && !sh->on) {		/* the newest picture's mark becomes a row for each square */
+		const int mark = tok_special(tok, "<|image|>"), rows = sh->down * sh->across / 4; int k = n - 1;
+		while (k >= 0 && t[k] != mark) k--;
+		if (k >= 0 && n + rows < room) {
+			memmove(t + k + rows, t + k + 1, 4 * (n - k - 1));
+			for (int i = 0; i < rows; i++) t[k + i] = -1 - i;
+			n += rows - 1; sh->rows = rows;
+		}
+	}
+	int32_t act[4] = { 0 }; tok_encode(tok, "<tool_call>", 11, 1, act, 4);
+	chat.doing = doing; chat.shown = chat.len = chat.sent = chat.calls = 0; chat.first = 0; *chat.said = 0;
+	sh->model = chat.model; sh->n = n; sh->max = chat.max + (prompt.thinks ? THOUGHT : 0); sh->end = tok_special(tok, "<|im_end|>");
+	sh->act = prompt.tools ? act[0] : 0; sh->bar = doing == AGAIN ? 99 : 1;
+	sh->nrules = prompt_rules(&prompt, tok, t + n, E_RULES, &sh->lrules);
+	engine_do(JOB_WRITE);
+}
+static void chat_go(void)	/* the state after everything that is the same for every question: kept in its file, or read now, in two parts */
+{
+	if (!access(state_name(prompt.fixed), R_OK)) {
+		if (chat.max) { chat_write(WRITING); return; }
+		chat.doing = LOADING; sh->model = chat.model; snprintf(sh->from, sizeof sh->from, "%s", state_name(prompt.fixed));
+		engine_do(JOB_LOAD);
+	}
+	else if (prompt.tools_end && access(state_name(prompt.tools_end), R_OK)) chat_read(0, prompt.tools_end);
+	else chat_read(prompt.tools_end, prompt.fixed);
+}
+static void chat_begin(struct conn *c)
+{
+	const char *m = js_member(c->body, "max_tokens"); char sum[96], d[160]; const int words = has("lfm3"), sees = engine_here->can >> JOB_LOOK & 1 && has("lfm3-vl");
+	if (!words && !sees) { whole(c, "503 Service Unavailable", "{\"error\":{\"message\":\"The model is not on this phone yet.\",\"code\":\"absent\"}}\n"); return; }
+	chat.began = now(); chat.body = c->body; chat.max = m ? atoi(m) : 400; if (chat.max < 0) chat.max = 0; if (chat.max > 1000) chat.max = 1000;	/* 0: only get ready for the question that comes next */
+	prompt_build(&prompt, c->body, sees, 0);
+	chat.model = prompt.picture || !words ? MODEL_SEES : MODEL_WORDS;
+	if (!vocabulary[chat.model].tok && !engine_here->vocabulary(dir, chat.model, &vocabulary[chat.model].tok, &vocabulary[chat.model].order)) { whole(c, "500 Internal Server Error", "{\"error\":{\"message\":\"The model's file cannot be read.\"}}\n"); return; }
+	put(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n");
+	if (!prompt.picture && prompt_sum(sum)) { snprintf(d, sizeof d, "\"content\":\"%s\"", sum); event(c, d, "null"); event(c, "", "\"stop\""); put(c, "data: [DONE]\n\n"); end(c); return; }
+	flush(c);
+	chat.picture = prompt.picture ? hash(prompt.picture, js_over(prompt.picture) - prompt.picture) : 0;
+	if (prompt.picture && engine && seen == chat.picture) chat_go();		/* another question about it */
+	else if (prompt.picture && picture_patches(prompt.picture, sh)) seen = chat.picture, chat.doing = LOOKING, engine_do(JOB_LOOK);
+	else chat.picture = 0, prompt.picture = NULL, chat_go();
+}
+static void chat_call(void *to, int i, const char *name, const char *args)
+{
+	static char d[1 << 18];
+	snprintf(d, sizeof d, "\"tool_calls\":[{\"index\":%d,\"id\":\"call_%ld_%d\",\"type\":\"function\",\"function\":{\"name\":\"%s\",\"arguments\":\"%s\"}}]", i, (long)time(NULL), i, name, args);
+	event(to, d, "null");
+}
+static void chat_words(int done)	/* new words since the last look: text goes out, an action waits until it is whole */
+{
+	static char esc[2 * SAID], d[2 * SAID + 32]; char *s = chat.said; int ended = 0, upto; const int new = __atomic_load_n(&sh->written, __ATOMIC_ACQUIRE);
+	while (chat.shown < new) {
+		int n; const char *w; const int t = sh->words[chat.shown++];
+		if (!chat.first) chat.first = now();
+		if (t == sh->end) { ended = 1; break; }
+		w = tok_text(vocabulary[chat.model].tok, vocabulary[chat.model].order, t, &n);
+		if (chat.len + n < SAID - 1) memcpy(s + chat.len, w, n), chat.len += n;
+	}
+	s[chat.len] = 0;
+	if (prompt.thinks && !strstr(s, "</think>")) { if (!done) return; *s = chat.len = 0; }
+	if (!chat.sent) for (char *z; (z = strstr(s, "</think>"));) chat.len -= z + 8 - s, memmove(s, z + 8, chat.len + 1);
+	if (!chat.sent && chat.len && !strncmp(s, "<think>", chat.len < 7 ? chat.len : 7)) { if (!done) return; *s = chat.len = 0; }
+	char *action = strstr(s, "<tool_call>"), *more = strstr(s, "</think>"), *open;
+	upto = action ? action - s : chat.len;
+	if (more && more - s < upto) upto = more - s > chat.sent ? more - s : chat.sent;		/* what comes behind it says the same again */
+	if (!action && !done && !ended && (open = strrchr(s + chat.sent, '<')) && (!strncmp(open, "<tool_call>", strlen(open)) || !strncmp(open, "</think>", strlen(open)))) upto = open - s;
+	while (!done && upto > chat.sent && (s[upto] & 0xc0) == 0x80) upto--;
+	if (upto > chat.sent) { js_quoted(s + chat.sent, upto - chat.sent, esc, sizeof esc); snprintf(d, sizeof d, "\"content\":\"%s\"", esc); event(busy, d, "null"); chat.sent = upto; }
+	if (!done) { flush(busy); return; }
+	if (action) chat.calls = prompt_called(&prompt, action, chat_call, busy);
+	event(busy, "", chat.calls ? "\"tool_calls\"" : chat.shown >= sh->max ? "\"length\"" : "\"stop\"");
+	put(busy, "data: {\"id\":\"npu\",\"object\":\"chat.completion.chunk\",\"model\":\"lfm3\",\"choices\":[],\"usage\":{\"prompt_tokens\":%d,\"completion_tokens\":%d,\"total_tokens\":%d}}\n\ndata: [DONE]\n\n", chat.n, chat.shown, chat.n + chat.shown);
+	fprintf(stderr, "%d of %d tokens read, first word after %.2f s, %d written in %d passes, %.2f s in all%s, lead %.2f\n", sh->n, chat.n, chat.first - chat.began, chat.shown, sh->passes, now() - chat.began, chat.calls ? ", an action" : "", sh->lead);
+	end(busy);
+}
+static void chat_done(void)		/* the engine has done its part */
+{
+	if (chat.doing == WRITING || chat.doing == AGAIN) for (int i = 0, l; i + 1 < sh->written; i++) {	/* the newest word was never read */
+		const char *w = tok_text(vocabulary[chat.model].tok, vocabulary[chat.model].order, sh->words[i], &l);
+		if (live.len + l < P_MAX) memcpy(live.text + live.len, w, l), live.len += l;
+	}
+	switch (chat.doing) {
+	case LOOKING: chat_go(); break;
+	case READING: states_clean(); chat_go(); break;
+	case WRITING: chat_words(0); if (busy && !chat.sent && !prompt.thinks && prompt_doubtful(chat.said, sh->lead)) { chat_write(AGAIN); break; }	/* fall through */
+	case AGAIN: if (busy) chat_words(1); break;
+	case LOADING: event(busy, "", "\"stop\""); put(busy, "data: [DONE]\n\n"); end(busy); break;
+	}
+}
+
+/* ---- requests */
+static void begin(struct conn *c)
+{
+	busy = c; c->at = SERVED;
+	if (!strncmp(c->in, "POST ", 5) && strstr(c->in, "/chat/completions ")) chat_begin(c);
+	else whole(c, "404 Not Found", "{\"error\":{\"message\":\"There is nothing here.\"}}\n");
+}
+static void next_one(void)	/* the one that waits longest */
+{
+	for (;;) {
+		struct conn *c = NULL;
+		for (int i = 0; i < CONNS; i++) if (conns[i].at == WAITING && (!c || (int)(conns[i].turn - c->turn) < 0)) c = conns + i;
+		if (!c || busy || DOING()) return;
+		begin(c);
+	}
+}
+static void readable(struct conn *c)
+{
+	for (;;) {
+		const ssize_t r = recv(c->fd, c->in + c->len, IN - 1 - c->len, 0);
+		if (r > 0) { c->len += r; continue; }
+		if (r < 0 && errno == EAGAIN) break;
+		drop(c); return;
+	}
+	if (c->at != COMING) return;
+	c->in[c->len] = 0;
+	char *h = strstr(c->in, "\r\n\r\n"), *l = strcasestr(c->in, "\r\ncontent-length:"); const int n = h && l && l < h ? atoi(l + 17) : 0;
+	if (!h) return;
+	if (n < 0 || n > IN - 1 - (h + 4 - c->in)) { whole(c, "413 Content Too Large", ""); return; }
+	if (c->len < h + 4 - c->in + n) return;
+	if (!strncmp(c->in, "GET ", 4) && strstr(c->in, "/models ")) { models(c); return; }		/* needs no engine and never waits */
+	c->body = h + 4; c->nbody = n; c->at = WAITING; c->turn = turns++;
+	next_one();
+}
+static void accept_all(int door)
+{
+	for (int s; (s = accept4(door, NULL, NULL, SOCK_NONBLOCK | SOCK_CLOEXEC)) >= 0;) {
+		int k = 0; while (k < CONNS && conns[k].at) k++;
+		if (k == CONNS) { close(s); continue; }
+		struct conn *c = conns + k;
+		c->at = COMING; c->fd = s; c->len = c->sent = c->outlen = 0;
+		watch(s, EPOLLIN | EPOLLOUT | EPOLLRDHUP | EPOLLET, k);
+	}
+}
+static void engine_ended(void)
+{
+	int status; waitpid(engine, &status, 0); close(engine_fd);
+	fprintf(stderr, "the engine has ended (%x)\n", status);
+	engine = 0; sh->job = JOB_NONE; model_now = -1; live.len = 0; seen = 0;
+	if (busy) { if (strstr(busy->in, "/chat/completions ")) put(busy, "data: {\"error\":{\"message\":\"The phone's %s gave up.\",\"code\":\"engine\"}}\n\n", engine_here->name); end(busy); }
+}
+static int door_open(void)	/* systemd's, or our own when started by hand */
+{
+	struct sockaddr_un a = { .sun_family = AF_UNIX }; int s;
+	if (getenv("LISTEN_FDS")) { fcntl(3, F_SETFL, O_NONBLOCK); fcntl(3, F_SETFD, FD_CLOEXEC); return 3; }
+	snprintf(a.sun_path, sizeof a.sun_path, "%s/vibeos-npu", getenv("XDG_RUNTIME_DIR") ?: "/tmp"); mkdir(a.sun_path, 0700);
+	strncat(a.sun_path, "/api", sizeof a.sun_path - strlen(a.sun_path) - 1); unlink(a.sun_path);
+	s = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+	if (bind(s, (void *)&a, sizeof a) || listen(s, 8)) { perror(a.sun_path); exit(1); }
+	return s;
+}
+
+int main(void)
+{
+	const char *home = getenv("HOME") ?: "/", *data = getenv("XDG_DATA_HOME"), *c_ = getenv("XDG_CACHE_HOME");
+	if (getenv("VIBEOS_NPU_MODELS")) snprintf(dir, sizeof dir, "%s", getenv("VIBEOS_NPU_MODELS"));
+	else snprintf(dir, sizeof dir, "%s%s/vibeos-dictate/npu", data && *data ? data : home, data && *data ? "" : "/.local/share");
+	snprintf(cache, sizeof cache, "%s%s/vibeos-npu", c_ && *c_ ? c_ : home, c_ && *c_ ? "" : "/.cache");
+	mkdir(cache, 0700);
+	if (getenv("VIBEOS_NPU_REST")) rest = atoi(getenv("VIBEOS_NPU_REST"));
+	signal(SIGPIPE, SIG_IGN);
+	for (size_t i = 0; i < sizeof engines / sizeof *engines && !engine_here; i++) if (engines[i]->here()) engine_here = engines[i];
+	if (!engine_here) {		/* someone asks nevertheless: an answer, so that nobody waits */
+		static const struct engine_pack none[] = { { 0 } }; static const struct engine nothing = { .name = "", .packs = none };
+		engine_here = &nothing;
+	}
+	sh = mmap(NULL, sizeof *sh, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+	if (sh == MAP_FAILED) { perror("memory"); return 1; }
+	const int door = door_open();
+	bell = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC); ep = epoll_create1(EPOLL_CLOEXEC);
+	watch(bell, EPOLLIN | EPOLLET, BELL); watch(door, EPOLLIN, DOOR);
+	convert();
+	for (struct epoll_event e[16];;) {
+		const int quiet = !busy && !DOING(), back = quiet && model_now == MODEL_SEES && has("lfm3");	/* the model that sees goes when nobody asks for 20 seconds */
+		const int n = epoll_wait(ep, e, 16, !quiet || converter ? -1 : back ? SWAP_BACK : rest * 1000);
+		if (!n && back) { sh->model = MODEL_WORDS; *sh->from = 0; engine_do(JOB_LOAD); continue; }
+		if (!n) return 0;		/* systemd keeps the door */
+		for (int i = 0; i < n; i++) {
+			const uint64_t w = e[i].data.u64; uint64_t x;
+			if (w == BELL) {
+				if (read(bell, &x, 8) != 8) continue;
+				const int job = DOING();
+				if (busy && job == JOB_WRITE) chat_words(0);
+				else if (!job) { if (busy) chat_done(); else live.len = 0; next_one(); }
+			} else if (w == DOOR) accept_all(door);
+			else if (w == ENGINE) engine_ended(), next_one();
+			else if (w == CONVERT) converted();
+			else if (conns[w].at) {
+				struct conn *c = conns + w;
+				if (e[i].events & (EPOLLRDHUP | EPOLLHUP | EPOLLERR)) { drop(c); continue; }
+				if (e[i].events & EPOLLIN) readable(c);
+				if (c->at && c->outlen) flush(c);
+			}
+		}
+	}
+}

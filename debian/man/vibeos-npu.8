@@ -1,0 +1,24 @@
+.TH VIBEOS-NPU 8 "2026-12-31" "vibeos 0.3.2" "VibeOS"
+.SH NAME
+vibeos-npu \- language and seeing models on this phone's own chip
+.SH SYNOPSIS
+.B /usr/libexec/vibeos-npu
+.SH DESCRIPTION
+Answers chat requests with models that run on the chip a phone has for them: so far the compute DSP of the POCO X3 NFC. The systemd user unit vibeos-npu.socket listens on $XDG_RUNTIME_DIR/vibeos-npu/api and starts it with the first request; after four quiet minutes it leaves, and 1.2 GB of memory with it. It cannot open a network connection (RestrictAddressFamilies in its unit).
+.PP
+The socket speaks HTTP/1.1 with the paths of OpenAI's API: GET /v1/models lists what this phone's chip can run and the state of each model ("absent", "waiting", "preparing", "ready" or "failed"), POST /v1/chat/completions answers, streamed, with tools and pictures. With "max_tokens": 0 a request is only prepared for: the next one with the same instructions and tools is answered at once.
+.PP
+The models are not part of VibeOS. Vibe downloads them (Settings, Chat model), each file checked against its size and SHA-256, into $XDG_DATA_HOME/vibeos-dictate/npu/\fIid\fR. The service then puts them into the chip's own form, once, with
+.B /usr/libexec/vibeos-npu-convert
+and removes the originals. What it has read of the instructions and tools that every request shares is kept in $XDG_CACHE_HOME/vibeos-npu, the newest six.
+.SH FILES
+.TP
+.I /usr/lib/vibeos-npu/dsp
+The programs that run on the DSP. They are loaded into an unsigned process of its own there.
+.TP
+.I /usr/lib/udev/rules.d/72-vibeos-npu.rules
+Gives the DSP's device to whoever uses the phone's screen.
+.SH ENVIRONMENT
+For tests: VIBEOS_NPU_MODELS, VIBEOS_NPU_PROGRAMS, VIBEOS_NPU_CONVERTER and VIBEOS_NPU_TABLES name other places, VIBEOS_NPU_REST the quiet seconds.
+.SH SEE ALSO
+curl(1), systemd.socket(5), /usr/share/doc/vibeos-npu

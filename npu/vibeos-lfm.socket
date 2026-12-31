@@ -1,8 +1,0 @@
-[Unit]
-Description=LFM3 on this phone's DSP, for Vibe: listens, and starts it with the first question
-
-[Socket]
-ListenStream=127.0.0.1:8000
-
-[Install]
-WantedBy=sockets.target

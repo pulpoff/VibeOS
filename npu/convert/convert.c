@@ -160,7 +160,8 @@ static void words(const int32_t *order)
 {
 	static uint32_t off[VOCAB + 1]; static int32_t tab[1 << BITS], col[VOCAB]; static uint8_t text[4 << 20]; size_t nc; const uint32_t *cls = table("classes.u32", 0); char p[600]; struct stat st;
 	snprintf(p, sizeof p, "%s/classes.u32", tables); stat(p, &st); nc = st.st_size / 4;
-	if (ntokens < VOCAB) die("the file has too few words"); int32_t back[324]; for (int i = 0; i < 324; i++) back[i] = -1;	/* GPT-2's letters for bytes */
+	if (ntokens < VOCAB) die("the file has too few words");
+	int32_t back[324]; for (int i = 0; i < 324; i++) back[i] = -1;	/* GPT-2's letters for bytes */
 	for (int b = 0, n = 0; b < 256; b++) if ((b > 32 && b < 127) || (b > 160 && b < 173) || (b > 173)) back[b] = b; else back[256 + n++] = b;
 	const uint8_t *q = tokens; size_t o = 0; memset(tab, 0xff, sizeof tab);
 	for (int i = 0; i < VOCAB; i++) {
@@ -287,7 +288,8 @@ static void drafter(const char *from, const char *to)
 		qsort(y, n, 4, larger); const double q = .99995 * (n - 1); const size_t j = (size_t)q; const float a = y[j], b = y[j + 1], v = a + (b - a) * (float)(q - j); const double u = (double)v / 127; free(y);
 		h.at[k] = align(128); h.f[k++] = (float)u; for (int i = 0; i < VOCAB; i++) { for (int c = 0; c < 256; c++) { float z = nearbyintf(x[(size_t)i * 256 + c] / (float)u); row_[c] = (int8_t)(z > 127 ? 127 : z < -127 ? -127 : z); } w(row_, 256); } free(x);
 	}
-	if (k != DPARTS) die("the drafter has %d parts", k); h.parts = k; h.end = align(4096); finish(&h, sizeof h);
+	if (k != DPARTS) die("the drafter has %d parts", k);
+	h.parts = k; h.end = align(4096); finish(&h, sizeof h);
 }
 
 /* ---- the eye: 8-bit weights */
@@ -312,7 +314,8 @@ static void eye_file(const char *from, const char *to)
 #define W_(...) whole(find(__VA_ARGS__))
 	{ float *a = W_("v.patch_embd.weight"), *b = W_("v.patch_embd.weight.1"); static int32_t bias[1024];
 	  for (int i = 0; i < 1024; i++) { double s = 0; for (int j = 0; j < 768; j++) s += a[i * 768 + j] += b[i * 768 + j]; bias[i] = (int32_t)nearbyint(s * .5 / 127.5 * 1048576); }
-	  for (int i = 0; i < 1024 * 768; i++) a[i] = a[i] / 127.5f; ematrix(a, 1024, 768); epart(bias, sizeof bias, 0); free(a); free(b); }
+	  for (int i = 0; i < 1024 * 768; i++) a[i] = a[i] / 127.5f;
+	  ematrix(a, 1024, 768); epart(bias, sizeof bias, 0); free(a); free(b); }
 	evector(find("v.embedding_norm.weight")); eh.f[ek] = 0; curve(sigmoid_, 512, 0, &o); eh.at[ek++] = o; curve(phi_, 512, 0, &o); eh.at[ek++] = o; decay(&o); eh.at[ek++] = o;
 	{ static int16_t t[256][32]; for (int p = 0; p < 256; p++) for (int i = 0; i < 16; i++) { double f = p * (1 / pow(1e6, 2 * i / 32.)); t[p][i] = (int16_t)nearbyint(32767 * cos(f)); t[p][16 + i] = (int16_t)nearbyint(32767 * sin(f)); } epart(t, sizeof t, 0); }
 	for (int l = 0; l < EYE_L; l++) {
@@ -334,7 +337,8 @@ static void eye_file(const char *from, const char *to)
 	static float x[4096]; static int32_t b[4096]; evector(find("mm.input_norm.weight")); evector(find("mm.input_norm.bias"));
 	float *y = W_("mm.0.weight"); ematrix(y, 4096, 4096); free(y); dense(find("mm.0.bias"), 0, 4096, x); for (int i = 0; i < 4096; i++) b[i] = (int32_t)nearbyintf(x[i] * 1024); epart(b, 4 * 4096, 0);
 	y = W_("mm.2.weight"); ematrix(y, 2048, 4096); free(y); dense(find("mm.2.bias"), 0, 2048, x); for (int i = 0; i < 2048; i++) b[i] = (int32_t)nearbyintf(x[i] * 1048576); epart(b, 4 * 2048, 0);
-	if (ek != EYE_PARTS) die("the eye has %d parts", ek); eh.parts = ek; eh.end = at; finish(&eh, sizeof eh); printf("100\n");
+	if (ek != EYE_PARTS) die("the eye has %d parts", ek);
+	eh.parts = ek; eh.end = at; finish(&eh, sizeof eh); printf("100\n");
 }
 int main(int c, char **v)
 {

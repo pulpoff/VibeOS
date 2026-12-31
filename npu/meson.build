@@ -1,0 +1,42 @@
+# vibeos-npu: language, seeing, hearing and speaking models on a phone's own chip, behind a socket (API.md).  arm64 only: the server has one engine for
+# each phone it knows and chooses when it starts.
+#   server/     the socket, the chat protocol, LFM3's own text, pictures
+#   engine/     the models in portable C, integers only
+#   dsp/        the POCO X3 NFC's compute DSP: the engine, and the programs that run on the DSP itself (clang's Hexagon target)
+#   convert/    the models as their makers publish them -> the engine's files, on the phone
+project('vibeos-npu', 'c', version: '0.1.0', license: 'GPL-3.0-or-later', meson_version: '>= 1.0',
+        default_options: ['warning_level=1', 'c_std=gnu11', 'buildtype=release'])
+
+libm = meson.get_compiler('c').find_library('m')
+prefix = get_option('prefix')
+programs = prefix / 'lib' / 'vibeos-npu' / 'dsp'
+tables = prefix / get_option('datadir') / 'vibeos-npu'
+libexec = prefix / get_option('libexecdir')
+add_project_arguments('-DPROGRAMS="@0@"'.format(programs), '-DTABLES="@0@"'.format(tables),
+                      '-DCONVERTER="@0@"'.format(libexec / 'vibeos-npu-convert'), language: 'c')
+
+executable('vibeos-npu', 'server/main.c', 'server/prompt.c', 'server/picture.c', 'dsp/engine.c', 'engine/tok.c',
+           dependencies: [dependency('gdk-pixbuf-2.0'), libm], install: true, install_dir: libexec)
+# the same bits on every phone: no fused multiply-adds
+convert = executable('vibeos-npu-convert', 'convert/convert.c', dependencies: libm, c_args: '-ffp-contract=off', install: true, install_dir: libexec)
+install_data('convert/tables/classes.u32', 'convert/tables/order.i32', 'convert/tables/ranges.f64', install_dir: tables)
+
+clang = find_program('clang')
+lld = find_program('ld.lld')
+python = find_program('python3')
+foreach name : ['llm']
+  custom_target(name, output: 'lib@0@_skel.so'.format(name), depend_files: files('dsp/@0@_skel.c'.format(name)),
+                command: [files('dsp/program.sh'), clang, lld, python, meson.current_source_dir(), '@PRIVATE_DIR@', name, '@OUTPUT@'],
+                install: true, install_dir: programs)
+endforeach
+
+install_data('data/vibeos-npu.socket', install_dir: prefix / 'lib' / 'systemd' / 'user')
+configure_file(input: 'data/vibeos-npu.service.in', output: 'vibeos-npu.service', configuration: {'path': libexec / 'vibeos-npu'},
+               install_dir: prefix / 'lib' / 'systemd' / 'user')
+install_data('data/72-vibeos-npu.rules', install_dir: prefix / 'lib' / 'udev' / 'rules.d')
+
+# a chat request as LFM3's own text and back, without a model
+test('prompt', executable('test-prompt', 'test/test-prompt.c', 'engine/tok.c'))
+# every operation of the engine against its check sum: the DSP's vector code gives the same bits
+test('operations', find_program('test/same.sh'),
+     args: [executable('optest', 'engine/optest.c', 'engine/ops.c', dependencies: libm, c_args: '-ffp-contract=off'), files('engine/optest.txt')])

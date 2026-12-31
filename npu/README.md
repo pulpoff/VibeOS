@@ -1,8 +1,30 @@
-# LFM3 on the DSP of the POCO X3 NFC (SM7150)
+# vibeos-npu: models on a phone's own chip
 
-An offline language model for Vibe. LiquidAI's LFM3-1.7B runs in integers on the phone's compute DSP (Hexagon v65, both
-vector units) behind the usual chat protocol on `http://127.0.0.1:8000/v1`, the address Vibe's "My own server" starts
-with. Nothing leaves the phone. **Work in progress: started by hand, not packaged.**
+A user service behind a socket (`API.md`) that runs language and seeing models on the chip a phone has for them. Vibe offers it as the chat
+model "On this phone" and downloads the models. Nothing that is said to it leaves the phone.
+
+| Phone | Chip | What runs |
+|---|---|---|
+| POCO X3 NFC (SM7150) | compute DSP, Hexagon v65, both vector units | LFM3-1.7B with its drafter, LFM3-VL-2B (pictures) |
+
+Another phone is one more file: `server/engine.h` is all the server asks of a chip.
+
+## The parts
+
+- `server/`: `main.c` is the service: one process in epoll, one request at a time, the others wait in their order; it puts downloaded models into the chip's
+  form (a child process, once) and forks the engine's process. `prompt.c` turns a chat request into LFM3's own text and its words into actions, `spoken.h`
+  reads times and numbers out of the user's words, `picture.c` makes patches of a picture.
+- `engine/`: the models in portable C, integers only. The DSP and a computer give the same bits; `optest.c` holds the check sums of every
+  operation. `main.c` runs a model on a computer.
+- `dsp/`: `engine.c` (the engine behind the server on the POCO), `rpc.h` (our own programs on a Qualcomm DSP from a plain process: loader and calls, no
+  daemon), `llm_skel.c` (the program that runs on the DSP), `llm_hvx.h` (its vector operations), `mkq4.py`, `mkq4n.py` (write the kernels
+  for the 4-bit products: 72 instruction packets for 16,384 multiply-adds), `ring.h` (reads 1.3 GB in 2.4 s with io_uring).
+- `convert/`: LiquidAI's 4-bit GGUF files -> the engine's files, in C, on the phone: about 135 MB of memory. `tables/` holds the order of the words (frequent ones
+  first), and the ranges of the eye's inner values on 40 pictures.
+- `test/`: `test-prompt.c` (no model needed), `ask.py` (asks the running service, scores Vibe's test requests), `host/check.sh` (the DSP's program on an ARM
+  computer under the compiler's memory, alignment and thread checkers).
+
+The weights are not here: LFM Open License v1.0, commercial use only below 10 million US dollars of yearly revenue.
 
 ## What it does (measured on one POCO X3 NFC, 31 December 2026)
 
@@ -13,37 +35,21 @@ with. Nothing leaves the phone. **Work in progress: started by hand, not package
 | reading | about 40 to 60 tokens a second, slower behind a long text |
 | actions | 87 of 91 of Vibe's own test requests get the right one of 32 (English, German, Spanish) |
 | plain questions | 23 of 35 left without an action; the others mostly open a card to confirm or look something up needlessly |
-| spoken request to spoken answer | an alarm in 2.8 s, 17 x 23 in 1.7 s, with speech recognition and voice on the same DSP (not in this directory) |
+| spoken request to spoken answer | an alarm in 2.8 s, 17 x 23 in 1.7 s, with speech recognition and voice on the same DSP (not in this directory yet) |
 | a question about a picture | answered in 5 to 6 s: the eye looks for 1.5 s (784 patches), then its 196 rows are read like words; 2.4 s more for the first one, when the model that sees comes in |
 | first word | 0.2 to 0.9 s after the request; an alarm is set after 1.0 s |
 | from nothing to the first answer | about 3 s; 1.2 GB of memory while it runs, none after four quiet minutes |
 
-## Parts
-
-- `engine/`: the model in portable C, integers only. The DSP and a computer give the same bits; `optest.c` holds the check sums
-  of every operation. `main.c` runs it on a computer.
-- `dsp/`: `llm_skel.c` (the DSP's program), `llm_hvx.h` (its vector operations), `mkq4.py` (writes the kernel for the 4-bit
-  products: 72 instruction packets for 16,384 multiply-adds), `mkq4n.py` (the same for 4 and 6 rows), `serve.c` (the server: one process in epoll, two helpers that
-  make the DSP calls).
-- `engine/signs.c`: makes a 32 MB table of signs from the weights. It names 64 candidates for each word, so 137 MB of the output table
-  stay unread (the same words in our two test texts).
-- `export/`: makes the 1 GB weights file from LiquidAI's 4-bit GGUF. The weights are not here: LFM Open License v1.0, commercial
-  use only below 10 million US dollars of yearly revenue.
-- `vibeos-lfm.socket`, `.service`: started by the first question.
-- The server looks for its files in `llm/`: `lfm3.bin`, `lfm3.sgn`, `lfm3.draft` and, for pictures, `vl.bin`, `vl.sgn`, `vl.draft`, `eye.bin`. All are made on
-  a computer from LiquidAI's GGUF files (`LFM_DIR` = where they lie; `LFM_GGUF`, `LFM_DRAFT` choose the model): `export_tok.py`, `export.py X.bin`, `signs X.bin X.sgn`,
-  `export_draft.py X.draft 0.03,0.047,0.064,0.167,0.3`, `export_eye.py eye.bin some.bmp pictures.bmp`.
-
 ## What the program does instead of the model
 
-LFM3 chooses the right action well and reads numbers badly ("half past seven" became 07:00, 17 x 23 became 1173). So `serve.c`
+LFM3 chooses the right action well and reads numbers badly ("half past seven" became 07:00, 17 x 23 became 1173). So the server
 - reads times out of the user's own words and puts them into the call;
 - works out sums of two numbers;
 - drops a label the user never said, and maps "mon" to "monday";
 - offers 32 everyday actions of 56, each described in one sentence;
 - lays down the fixed text of a call, which the model checks in one pass (an alarm: 3 passes);
 - answers again without actions when a mere look-up led by little ("Thank you!" -> the time);
-- keeps the state behind the list of actions in a file: read once (about 25 s), then 20 ms.
+- keeps the state behind the list of actions in a file: read once (about 30 s; Vibe has it done when the model is chosen), then 20 ms.
 
 ## The drafter
 
@@ -87,6 +93,4 @@ On the DSP the picture's rows lie still in its own memory and the weights stream
 ## Not done
 
 - the drafter does not see the fixed beginning (the list of actions); showing it should save some passes
-- reading a long text on the seeing model for the first time takes 28 s, like the other one's actions
-- a packaged build: it needs `hexagonrpcd` with unsigned programs allowed (`hexagonrpcd-unsigned.patch`) and clang for Hexagon
 - wrong actions still happen; everything that sends or calls stays behind Vibe's own confirmation card

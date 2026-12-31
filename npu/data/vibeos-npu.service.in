@@ -1,0 +1,10 @@
+[Unit]
+Description=Language, seeing, hearing and speaking models on this phone's own chip
+Documentation=man:vibeos-npu(8)
+Requires=vibeos-npu.socket
+
+[Service]
+ExecStart=@path@
+# what is said to it stays on the phone: it has no way out
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes

@@ -5,10 +5,20 @@ said to it stays on the phone. The paths are OpenAI's, so that anything that spe
 
 | | |
 |---|---|
-| `GET /v1/models` | `{"data": [{"id": "lfm3", "kind": "chat", "ready": true}, ...]}`: what this phone's chip can run, and whether its files are there |
-| `POST /v1/chat/completions` | text, tools, pictures (`image_url` with a `data:` address); the answer is streamed |
-| `POST /v1/audio/transcriptions?language=ru` | body: 16 kHz, one channel, 16-bit samples (`audio/pcm`); answer: `{"text": "..."}` |
-| `POST /v1/audio/speech` | `{"input": "...", "language": "ru", "voice": "female", "speed": 1.0}`; answer: 16-bit samples as they are made, their rate in `X-Rate` |
+| `GET /v1/models` | `{"chip": "DSP", "data": [{"id": "lfm3", "kind": "chat", "state": "ready"}, ...]}`: what this phone's chip can run. `chip` is empty on a phone it does not know |
+| `POST /v1/chat/completions` | text, tools, pictures (`image_url` with a `data:` address); the answer is always streamed. `"max_tokens": 0`: only get ready for the next question with the same instructions and tools |
 
-Models come through the speech library's downloads (`dictate-download.h`) into `~/.local/share/vibeos-dictate/npu/ID/`, each file with its size and
-SHA-256; `vibeos-npu-convert` puts them into the chip's own form once, on the phone.
+A model's `state`:
+
+| | |
+|---|---|
+| `absent` | its files are not on the phone |
+| `waiting` | they are, and wait for another one |
+| `preparing` | they are put into the chip's own form, `step` of `steps` |
+| `ready` | |
+| `failed` | that went wrong (the log says why); asking for the list again tries again |
+
+Models come through the speech library's downloads (`speech/src/dictate-download.h`) into `~/.local/share/vibeos-dictate/npu/ID/`, each file with its size
+and SHA-256. Whoever has downloaded one asks for the list: that starts the preparation.
+
+An answer that cannot be finished ends with `data: {"error": {"message": ..., "code": "engine"}}`; before a model is there, the status is 503.

@@ -1,0 +1,7 @@
+usr/libexec/vibeos-npu
+usr/libexec/vibeos-npu-convert
+usr/lib/vibeos-npu
+usr/lib/systemd/user/vibeos-npu.socket
+usr/lib/systemd/user/vibeos-npu.service
+usr/lib/udev/rules.d/72-vibeos-npu.rules
+usr/share/vibeos-npu

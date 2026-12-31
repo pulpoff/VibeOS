@@ -93,14 +93,14 @@ __attribute__((visibility("default"))) int llm_skel_invoke(u32 sc, remote_arg *a
 		o[0] = HAP_perf_get_time_us(); o[1] = HAP_perf_get_pcycles();
 		for (u32 l = 0; l < p[3]; l++) for (u32 c = 0, z = p[2] >= 64 ? 64 : 4; c + z <= p[2]; c += z) { panels_q4(x, g, p[0], K, w + c * B, z * 32, out, p[7] ? p[7] : z * 32, u, k); if (k > 1) meet(u); }
 		o[0] = HAP_perf_get_time_us() - o[0]; o[1] = lonely | (own_ready > 0 ? 256 : 0); if (!u) { u64 z = HAP_perf_get_time_us(); while (k > 1 && HAP_perf_get_time_us() - z < 200) ; came[0].n = came[1].n = 0; } break; }
-	case 5: /* fallthrough: the same with p[4]: 1 = start from the kept text, 2 = keep the text after the prompt, 3 = both; p[5] = where in the work buffer */
+	case 5: /* fallthrough: the same with p[4]: 1 = start from the kept text, 2 = keep the text after the prompt, 3 = both, 4 = go on from the text as it stands; p[5] = where in the work buffer */
 	case 3: { /* {tokens in, most out, end token, context, state, where, unit, units}, tokens, work, pieces of the weights; out: tokens as they come (count first), times */
 		
 		static struct weights w; static draft *volatile G; static volatile u64 tg, tv; static volatile int halt; static int passes; static llm *M; static s32 *O; const int more = p[12] & 15, seen = p[12] >> 4; int np = p[6] ? 0 : (sc >> 16 & 255) - 3 - more; s32 *t = a[1].buf.pv, *o = p[6] ? 0 : a[3 + np + more].buf.pv; u64 *q = p[6] ? 0 : a[4 + np + more].buf.pv;	/* unit 1 brings only the tokens and works with unit 0's addresses */ int n = p[0], c, u = p[6], k = p[7]; if (!u) { O = o; } u8 *keep = u ? 0 : (u8 *)a[2].buf.pv + p[5];
 		if (!u) {
 			u32 from[PIECES + 1]; w.n = np; for (i = 0; i < np; i++) w.p[i] = a[3 + i].buf.pv;
 			llm_cut((const void *)w.p[0], from); for (i = 0; i < np; i++) w.from[i] = from[i], ends[i] = w.p[i] + (from[i + 1] - from[i]); nends = np;
-			halt = 0; passes = 0; q[0] = HAP_perf_get_time_us(); lonely = 0; M = p[4] & 1 ? llm_attach(a[2].buf.pv, &w, p[3]) : llm_init(a[2].buf.pv, &w, p[3]); if (p[4] & 1) llm_load(M, keep);
+			halt = 0; passes = 0; q[0] = HAP_perf_get_time_us(); lonely = 0; M = p[4] & 5 ? llm_attach(a[2].buf.pv, &w, p[3]) : llm_init(a[2].buf.pv, &w, p[3]); if (p[4] & 1) llm_load(M, keep);
 			tables((const s16 *)at(M, M->h->sigm), (const s16 *)at(M, M->h->expo)); M->units = k; M->k = k; llm_signs(M, more > seen ? a[3 + np].buf.pv : 0); llm_seen(M, seen ? a[2 + np + more].buf.pv : 0); G = 0; M->tap = 0;
 			if (more - seen == 4 && !(p[4] & 2)) {	/* the drafter: its weights, and room for it: taps, then its own */
 				static const float size[5] = { 0.03f, 0.047f, 0.064f, 0.167f, 0.3f }; u8 *g_ = a[6 + np].buf.pv; const struct draft_head *dh = a[4 + np].buf.pv;

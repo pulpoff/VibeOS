@@ -1,0 +1,2 @@
+# the compute DSP for whoever sits in front of the phone, as the camera and the sound are (vibeos-npu)
+SUBSYSTEM=="misc", KERNEL=="fastrpc-cdsp", TAG+="uaccess"

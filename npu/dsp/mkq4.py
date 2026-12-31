@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # mkq4.py: writes q4_kern8.h: 8 rows x 32 columns x 64 inputs (two scale groups) of 4-bit weights in 72 packets, both multipliers
 # busy in every one (64 packets of products, 8 for the scales).  Loads and nibble splitting sit in the free slots.
+import sys
 A, B, S = range(0, 8), range(8, 16), range(16, 24)
 b, L, H, low, m, X, C = 24, 25, 26, 27, 28, (29, 30), 31
 P = []
@@ -34,7 +35,7 @@ pre += [[f'v{b}=vmem(%[w]++#1)', f'v{low}=vsplat(%[mask])'], [f'r{5+2*i}:{4+2*i}
 k = next(i for i, x in enumerate(pre) if x[0].startswith('r5:4')); pre[k:k+2] = [[f'r{r+1}:{r}=memd(%[a]++#8)'] for r in (4, 6, 8, 10)]
 post = [[f'vmem(%[S]+#{j-4})=v{S[j]}'] for j in range(8)]
 pk = lambda x, e='': '\t\t"{ ' + '; '.join(x) + ' }' + e + '\\n"\n'
-with open('q4_kern8.h', 'w') as f:
+with open((sys.argv[1] + '/' if len(sys.argv) > 1 else '') + 'q4_kern8.h', 'w') as f:
     f.write('/* q4_kern8.h: written by mkq4.py */\n/* a: rows interleaved; w: weights; c: the 8 first values of the sums of each odd group; e: those of the even groups, 8 words in a vector of their own; ctl: settings of the network; s: scales as halfwords, a vector for two groups; S: 8 vectors of sums, added to; n = inputs / 64 */\n'
             '#ifndef Q4DIST\n#define Q4DIST "512"\n#endif\nstatic void q4_kern8(const s8 *a, const u8 *w, const V *c, const V *e, const V *s, const V *ctl, V *S, int n)\n{\n\tS += 4; ctl += 4;\n\tasm volatile(\n')
     body = ''.join(pk(x) for x in pre) + '\t\t".p2align 5\\n1:\\n"\n' + ''.join(pk(x, ':endloop0' if i == 71 else '') for i, x in enumerate(P)) + ''.join(pk(x) for x in post)

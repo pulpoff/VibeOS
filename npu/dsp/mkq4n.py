@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # mkq4n.py: writes q4_kernn.h: the kernel of mkq4.py for 4 and 6 rows.  The inputs keep the layout of eight interleaved rows, the
 # first R of each eight are read.  Two groups of 32 inputs take 9 * R packets: both multipliers busy in every one.
+import sys
 A, B, S = range(0, 8), range(8, 16), range(16, 24)
 b, L, H, low, m, X, C = 24, 25, 26, 27, 28, (29, 30), 31
 
@@ -47,5 +48,5 @@ def kernel(R):
         + '\t\t: [a] "+r"(a), [w] "+r"(w), [c] "+r"(c), [e] "+r"(e), [s] "+r"(s) : [S] "r"(S), [ctl] "r"(ctl), [n] "r"(n), [four] "r"(4), [mask] "r"(0x0f0f0f0f)\n\t\t: '
         + ', '.join(f'"r{i}"' for i in range(4, 12)) + ', ' + ', '.join(f'"v{i}"' for i in range(32)) + ', "lc0", "sa0", "usr", "memory");\n}\n')
 
-with open('q4_kernn.h', 'w') as f:
+with open((sys.argv[1] + '/' if len(sys.argv) > 1 else '') + 'q4_kernn.h', 'w') as f:
     f.write('/* q4_kernn.h: written by mkq4n.py: q4_kern8 (see there) for the first 4 or 6 of the eight rows */\n' + kernel(4) + kernel(6))

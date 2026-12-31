@@ -66,6 +66,10 @@ Build-Depends: debhelper-compat (= 13),
                libespeak-ng-dev,
                libllama-dev,
                libonnxruntime-dev,
+# the programs vibeos-npu runs on a phone's DSP: clang's Hexagon target
+               clang [arm64],
+               lld [arm64],
+               python3 [arm64],
                dbus-daemon <!nocheck>,
                gjs <!nocheck>,
                libglib2.0-bin <!nocheck>,
@@ -903,6 +907,7 @@ Depends: vibeos-speech-common (= ${source:Version}),
 Recommends: vibeos-dictate-en | vibeos-dictate-de | vibeos-dictate-es | vibeos-dictate-fr | vibeos-dictate-it | vibeos-dictate-ru,
             vibeos-dictate-voice-en,
             gstreamer1.0-pulseaudio,
+            vibeos-npu (= ${binary:Version}) [arm64],
 Suggests: vibeos-dictate-de,
           vibeos-dictate-en,
           vibeos-dictate-es,
@@ -925,6 +930,24 @@ Description: voice assistant for VibeOS
  voice comes in the vibeos-dictate-voice-en package, which this one
  recommends and VibeOS's system image has installed; the others are
  downloaded with their language when it is chosen.
+
+Package: vibeos-npu
+Architecture: arm64
+Section: science
+Depends: ${shlibs:Depends},
+         ${misc:Depends},
+Description: language and speech models on a phone's own chip, for VibeOS
+ vibeos-npu runs models on the chip a phone has for them, on the phone alone:
+ nothing that is said to it leaves the phone. It knows the compute DSP of the
+ POCO X3 NFC (Snapdragon 732G), where LiquidAI's LFM3-1.7B answers at 12 to 39
+ words a second, picks the action a request asks for, and LFM3-VL-2B answers
+ questions about a picture in about 6 seconds.
+ .
+ It is a systemd user service behind a socket, started by the first question
+ and gone, with its memory, after four quiet minutes. Vibe offers it as the
+ chat model "On this phone" and downloads the models, which are not in this
+ package: they have licences of their own. On a phone it does not know, it
+ does nothing.
 
 Package: vibeos-speech-common
 Architecture: all

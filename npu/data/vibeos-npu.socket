@@ -1,0 +1,13 @@
+[Unit]
+Description=Language, seeing, hearing and speaking models on this phone's own chip
+Documentation=man:vibeos-npu(8)
+# one of the phones it knows (server/main.c asks each engine whether this is its phone)
+ConditionPathExists=|/dev/fastrpc-cdsp
+
+[Socket]
+ListenStream=%t/vibeos-npu/api
+SocketMode=0600
+DirectoryMode=0700
+
+[Install]
+WantedBy=sockets.target

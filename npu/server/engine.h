@@ -1,53 +1,85 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* engine.h: what the server asks of a phone's chip.  One file per chip fills in `struct engine`:
+/* engine.h: what the server asks of a phone's chip.  One file per chip fills in a `struct engine`; the server takes the one whose phone this is:
  *   ../dsp/engine.c           the compute DSP of the POCO X3 NFC (SM7150)
  *   ../exynos9820/engine.c    the NPU of the Galaxy S10e
  *
- * The server is one process in epoll.  It forks one process for the engine, once, before anything large is loaded; `serve` below runs in there and
- * may block.  Both sides see `struct shared` (an anonymous shared mapping): the server fills in a job and rings, the engine answers and rings back.
- * No threads, no locks: only one job is under way at a time, and each field has one writer. */
+ * The server is one process in epoll.  It forks one process for the engine, before anything large is loaded; open() and serve() below run in
+ * there and may block.  Both sides see `struct shared` (an anonymous shared mapping): the server fills in a job and rings, the engine answers and
+ * rings back.  No threads, no locks: only one job is under way at a time, and each field has one writer.  When a job cannot be done because the
+ * chip refuses, the engine's process ends; the server starts another one for the next job. */
 #ifndef ENGINE_H
 #define ENGINE_H
 #include <stdint.h>
 
-enum { E_CTX = 8192, E_WORDS = 16384, E_RULES = 8192, E_SOUND = 16000 * 40, E_TEXT = 8192, E_ROWS = 320, E_WIDTH = 2048 };
+enum {
+	E_CTX = 8192,			/* tokens of a conversation, the answer included */
+	E_WORDS = 1024 + 512,		/* tokens of one answer, a hidden thought included */
+	E_RULES = 8192,
+	E_ROWS = 320, E_WIDTH = 2048,	/* a picture's rows, and the numbers in one */
+	E_SOUND = 24000 * 40,		/* samples: 40 s at 24 kHz, a minute at 16 kHz */
+	E_TEXT = 16384,
+};
 enum engine_job {
 	JOB_NONE,
-	JOB_LOAD,	/* bring in `model`: 0 words and actions, 1 the one that sees (a chip without it says no in `can`) */
-	JOB_READ,	/* read tokens[0..n) after the kept state (from_state) or from nothing, then keep the state in `state` (a file name); nothing is written */
-	JOB_WRITE,	/* read tokens[0..n) after the kept state, then write at most `max` tokens until `end` */
+	JOB_LOAD,	/* bring in `model`, and the text kept in `from`, nothing else: what is asked next goes faster */
+	JOB_READ,	/* read tokens[0..n) after the text kept in `from`, then keep the text in the file `keep`; nothing is written */
+	JOB_WRITE,	/* read tokens[0..n) after the text kept in `from`, then write at most `max` tokens, until `end` */
 	JOB_LOOK,	/* `patches`: down * across rows of 768 bytes (colour, line, column, each value - 128; the four patches of a 2 x 2 block follow
 			 * each other).  Its result, down * across / 4 rows, stands where JOB_WRITE's tokens are negative: token -1 - i is row i */
-	JOB_HEAR,	/* sound[0..n): 16 kHz, one channel, 16 bits -> text (UTF-8) in `language` (a code, "" unknown) */
-	JOB_SAY,	/* ids[0..n): the voice's own symbols, `voice`, `speaker` -> sound at `rate` */
+	JOB_HEAR,	/* sound[0..n): 16 kHz, one channel, 16 bits -> text (UTF-8); `language` is a code, "" when nobody knows */
+	JOB_SAY,	/* tokens[0..n): the voice's own symbols, stress[0..n) -> sound at `rate`, a piece at a time */
+	JOBS
 };
+enum { MODEL_WORDS, MODEL_SEES };	/* two language models: one for words and actions, one that sees */
+
 struct shared {
 	/* the server's */
-	int32_t job, model, n, max, end, from_state, down, across, speaker;
+	volatile int32_t job;		/* the engine sets it back to JOB_NONE when it is done, and rings */
+	volatile int32_t stop;		/* 1: nobody wants the rest */
+	int32_t model, n, max, end;
+	int32_t down, across;
+	int32_t on;			/* JOB_WRITE goes on behind the last JOB_WRITE's words (all but the newest, which was never read), as they stand in the
+					 * chip; `from` is not looked at */
+	int32_t rows;			/* JOB_WRITE: so many rows of the last JOB_LOOK stand among the tokens */
 	int32_t act;			/* the token that begins an action, 0: none on offer.  As the first word it is only taken when it leads the next best */
 	float bar;			/* by more than this (natural units) */
-	int32_t nrules, lrules;		/* rules behind the tokens: {length of the sign, of the text, first and last forced place, sign, text}.  Once `act` was written,
-					 * whenever the last words are a rule's sign, its text is laid down: the engine checks it in one pass and keeps what the model
-					 * agrees with, in the forced places whatever stands there */
-	volatile int32_t stop;		/* 1: nobody wants the rest */
-	char state[256], language[8], file[256];
+	int32_t nrules, lrules;		/* behind the tokens: rules {length of the sign, of the text, first and last forced place, sign, text}.  Once `act` was
+					 * written, whenever the last words are a rule's sign, its text is laid down: the engine checks it in one pass and keeps what
+					 * the model agrees with, and in the forced places whatever stands there.  An engine may leave the rules alone */
+	int32_t speaker; float speed, pitch;
+	char from[256], keep[256];	/* files; from "" begins with nothing */
+	char language[8], voice[64];
 	int32_t tokens[E_CTX + E_RULES];
+	uint8_t stress[E_CTX];
 	int8_t patches[E_ROWS * 4 * 768] __attribute__((aligned(4096)));
 	/* the engine's */
-	volatile int32_t written;	/* words[0..written) are there; stored after them (__ATOMIC_RELEASE) */
+	volatile int32_t written;	/* words[0..written) are there, or sound[0..written); stored after them (__ATOMIC_RELEASE) */
 	int32_t words[E_WORDS];
-	int32_t failed, passes, rate;
+	int32_t passes, rate;
 	float lead;			/* by how much `act` led as the first word, -99: it did not */
 	float read_ms, write_ms;
 	char text[E_TEXT];
-	int16_t sound[E_SOUND];		/* JOB_HEAR's from the server, JOB_SAY's from the engine; `written` counts samples there, so that they can be played as they come */
+	int16_t sound[E_SOUND];		/* the server's for JOB_HEAR, the engine's for JOB_SAY */
+};
+
+/* What can be put on the phone, one directory each under the models' directory.  It is downloaded as its makers publish it and then put into the
+ * chip's own form once, by vibeos-npu-convert WHAT FROM TO, step by step; the originals go when the last step is done. */
+struct engine_pack {
+	const char *id, *kind;		/* "chat", "eyes", "hearing", "voice" */
+	struct { const char *what, *from, *to; } step[6];
 };
 struct engine {
-	const char *name, *device;	/* "DSP"; the file whose presence means this phone has it */
-	unsigned can;			/* 1 << JOB_...: what it can do */
-	int (*open)(const char *dir, struct shared *s);	/* in the engine's process, first: `dir` holds the converted models.  0: failed */
-	void (*serve)(struct shared *s);			/* one job; s->failed says how it went */
-	void (*close)(void);
+	const char *name;		/* "DSP" */
+	int (*here)(void);		/* is this its phone, and may we use the chip? */
+	unsigned can;			/* 1 << JOB_... */
+	const struct engine_pack *packs;	/* ends with an id of NULL */
+	const char *state;		/* version of the files JOB_READ keeps */
+	/* the server's process: the word list of a language model; 0: it is not there */
+	int (*vocabulary)(const char *dir, int model, const void **tok, const int32_t **order);
+	/* the engine's process */
+	int (*open)(const char *dir, struct shared *s);		/* 0: failed */
+	int (*serve)(struct shared *s);				/* one job; 0: the chip refused, this process is of no more use */
 };
-extern const struct engine engine_here;	/* the one this build is for */
+extern const struct engine engine_sm7150;	/* dsp/engine.c */
+void engine_ring(struct shared *s);		/* there is something new to look at; serve()'s return rings by itself */
 #endif
