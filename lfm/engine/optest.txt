@@ -1,0 +1,15 @@
+27692e02 pack8 + panel_q4
+154ccebd row_q4
+9560308a maxabs_s32, maxabs_s16
+3f27dc60 scale_s32_s16
+2b6970c5 sumsq_s16
+db49786a mulq15, mulr12, mulw
+7186c25c quant_s16_s8
+c4bd5ce4 swish_s16
+561ee2b0 accum_s32
+501ea8aa fir_s16
+c3dabc27 rope_s16, rope_row
+0ba5394c scores_block
+155c84dc softmax, weigh, split_u14
+ac5294ce values_block
+5ca9efa4 first_look
