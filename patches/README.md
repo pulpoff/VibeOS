@@ -25,6 +25,7 @@ was checked against the build that made the shipped binaries; each README says h
 | [libcamera](libcamera/0.7.2-1+surya17/) | 0.7.2-1+surya17 | Debian libcamera 0.7.2-1 | POCO X3 NFC image | LGPL-2.1-or-later |
 | [libcamera](libcamera/0.7.2-1+gts4lv1/) | 0.7.2-1+gts4lv1 | Debian libcamera 0.7.2-1 | Galaxy Tab S5e image | LGPL-2.1-or-later |
 | [libcamera](libcamera/0.7.2-1+surya21+fajita14/) | 0.7.2-1+surya21+fajita14 | Debian libcamera 0.7.2-1 | not in an image yet (OnePlus 6T) | LGPL-2.1-or-later |
+| [libcamera](libcamera/0.7.2-1+surya21+fajita14+nabu2/) | 0.7.2-1+surya21+fajita14+nabu2 | Debian libcamera 0.7.2-1 | Galaxy S9 zip r3 (s9-0.3.1-2) | LGPL-2.1-or-later |
 | [webkit2gtk](webkit2gtk/2.54.2-2+neo1/) | 2.54.2-2+neo1 | Debian webkit2gtk 2.54.2-2 | system image | BSD-2-Clause (the files changed) |
 | [webkit2gtk](webkit2gtk/2.54.2-2+neo4/) | 2.54.2-2+neo4 | Debian webkit2gtk 2.54.2-2 | phones by hand before 0.1.7, no image; superseded by +neo6 | BSD-2-Clause (the files changed) |
 | [webkit2gtk](webkit2gtk/2.54.2-2+neo6/) | 2.54.2-2+neo6 | Debian webkit2gtk 2.54.2-2 | no image and not in the archive; superseded by 2.54.3-1+neo6 | BSD-2-Clause (the files changed) |

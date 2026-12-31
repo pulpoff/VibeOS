@@ -1,0 +1,42 @@
+Description: gstreamer: apply the controls only to a request that is queued
+ GstLibcameraSrcState::queueRequest() merged the pending controls into a new request (and cleared them) before it
+ looked for free buffers. The task tries a new request on every pass, and while streaming most of those tries find
+ no free buffer and drop the request with -ENOBUFS, taking the controls with it: a property set while the camera
+ runs (af-mode for the Camera app's tap to focus) reached the camera only by chance. On the S10e, 0 of 3 taps
+ reached the IPA; with this change each af-mode change arrives in the next request (14 ms after the set) and the
+ scan restarts. The controls are also taken under the object lock, which set_property() holds while it writes them.
+ Upstream has the same code.
+Author: pulpoff <40654959+pulpoff@users.noreply.github.com>
+---
+diff --git a/src/gstreamer/gstlibcamerasrc.cpp b/src/gstreamer/gstlibcamerasrc.cpp
+index 495d47f..2205f8d 100644
+--- a/src/gstreamer/gstlibcamerasrc.cpp
++++ b/src/gstreamer/gstlibcamerasrc.cpp
+@@ -186,9 +186,6 @@ int GstLibcameraSrcState::queueRequest()
+ 	if (!request)
+ 		return -ENOMEM;
+ 
+-	/* Apply controls */
+-	controls_.applyControls(request);
+-
+ 	std::unique_ptr<RequestWrap> wrap =
+ 		std::make_unique<RequestWrap>(std::move(request));
+ 
+@@ -210,6 +207,17 @@ int GstLibcameraSrcState::queueRequest()
+ 		wrap->attachBuffer(srcpad, buffer);
+ 	}
+ 
++	/*
++	 * Apply the controls only to a request that is queued: the task tries a
++	 * new request on every pass and most of them find no free buffer, and
++	 * a control taken (and cleared) by one of those was lost (an AfMode
++	 * set while streaming never reached the camera). The object lock is
++	 * the one set_property() holds while it writes them.
++	 */
++	GST_OBJECT_LOCK(src_);
++	controls_.applyControls(wrap->request_);
++	GST_OBJECT_UNLOCK(src_);
++
+ 	GST_TRACE_OBJECT(src_, "Requesting buffers");
+ 
+ 	{

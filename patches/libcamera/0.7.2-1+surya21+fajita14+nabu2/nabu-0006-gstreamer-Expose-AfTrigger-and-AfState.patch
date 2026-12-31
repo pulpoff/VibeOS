@@ -1,0 +1,20 @@
+Description: gstreamer: expose AfTrigger and AfState
+ libcamerasrc had af-mode but no af-trigger, so an app could restart a scan only by leaving continuous AF and coming
+ back, and could not tell when a scan was over. af-trigger (start, cancel) is sent once, with the next request, as
+ every control set at run time; af-state reads the last state the camera reported (idle, scanning, focused, failed).
+ Writing af-state is refused as for any control the camera does not take.
+Author: pulpoff <40654959+pulpoff@users.noreply.github.com>
+---
+diff --git a/utils/codegen/gen-gst-controls.py b/utils/codegen/gen-gst-controls.py
+index 31f1862..2dd7f70 100755
+--- a/utils/codegen/gen-gst-controls.py
++++ b/utils/codegen/gen-gst-controls.py
+@@ -26,6 +26,8 @@ exposed_controls = [
+     'Saturation', 'Sharpness', 'ColourCorrectionMatrix', 'ScalerCrop',
+     'DigitalGain', 'AfMode', 'AfRange', 'AfSpeed', 'AfMetering', 'AfWindows',
+     'LensPosition', 'Gamma',
++    # VibeOS: an app's tap starts a scan (AfModeAuto), and reads when it is over
++    'AfTrigger', 'AfState',
+ ]
+ 
+ 
