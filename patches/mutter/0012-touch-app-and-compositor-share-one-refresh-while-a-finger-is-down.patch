@@ -1,0 +1,624 @@
+From: pulpoff <40654959+pulpoff@users.noreply.github.com>
+Subject: [PATCH] touch: App and compositor share one refresh while a finger is down
+
+What an app draws for a finger reached the panel three refreshes after the
+touchscreen reported it: the app drew in one, the compositor put its frame on
+the screen in the next, and a queued frame waited for the third. Most of that
+time finished frames waited for a refresh.
+
+With MUTTER_TOUCH_ONE_REFRESH=1 in its environment, and only while a finger is
+on the screen, all of it happens in one refresh:
+
+- The app's frame callback comes at each refresh, not after the compositor has
+  drawn, and also when the last frame missed its refresh: an app that waited
+  for its frame to be shown would be at half the refresh rate from then on.
+- The compositor starts at a fixed time before the next refresh and takes the
+  newest frame there is. It starts earlier when its own last updates were
+  slow, as with the shade's blur.
+- It does not wait for the GPU to finish the app's frame. The acquire fence
+  becomes a wait on the GPU, and the compositor's drawing queues behind it.
+- An update that looks too late is tried all the same: a frame that misses is
+  shown at the next refresh, as it would be if it was put off.
+
+Once the finger is lifted frames queue as before: a fling has nothing to follow
+and wants an even rate. Unset, nothing changes.
+
+For mutter-mobile 51.1.mobile.22 with 0001-0011.
+---
+--- a/clutter/clutter/clutter-frame-clock.c
++++ b/clutter/clutter/clutter-frame-clock.c
+@@ -45,6 +45,11 @@ static guint signals[N_SIGNALS];
+ 
+ #define SYNC_DELAY_FALLBACK_FRACTION 0.875f
+ 
++/* The number of updates looked back at while app and compositor share a refresh */
++#define N_RECENT_UPDATES 16
++/* How long before a refresh the compositor starts then: the app has the rest */
++#define ONE_REFRESH_FRACTION 0.64f
++
+ #define MINIMUM_REFRESH_RATE 30.f
+ 
+ G_DEFINE_ABSTRACT_TYPE (ClutterFrameClockDriver, clutter_frame_clock_driver,
+@@ -146,6 +151,18 @@ struct _ClutterFrameClock
+   /* Minimum update duration estimate */
+   int64_t min_update_duration_us;
+ 
++  /* Whether app and compositor share one refresh */
++  gboolean one_refresh;
++
++  struct {
++    /* Durations of the last updates, a ring */
++    int64_t durations_us[N_RECENT_UPDATES];
++    int n_durations;
++    int next;
++    /* All but one of them took at most this long */
++    int64_t max_duration_us;
++  } recent_updates;
++
+   struct {
+     /* Current margin for maximum update duration estimate */
+     int64_t current_us;
+@@ -537,6 +554,40 @@ get_max_update_time_margin_us (ClutterFrameClock *frame_clock)
+          frame_clock->max_update_margin.current_us;
+ }
+ 
++static void
++record_recent_update (ClutterFrameClock *frame_clock,
++                      int64_t            update_duration_us)
++{
++  int64_t longest_us = 0;
++  int64_t second_longest_us = 0;
++  int i;
++
++  frame_clock->recent_updates.durations_us[frame_clock->recent_updates.next] =
++    update_duration_us;
++  frame_clock->recent_updates.next =
++    (frame_clock->recent_updates.next + 1) % N_RECENT_UPDATES;
++  frame_clock->recent_updates.n_durations =
++    MIN (frame_clock->recent_updates.n_durations + 1, N_RECENT_UPDATES);
++
++  for (i = 0; i < frame_clock->recent_updates.n_durations; i++)
++    {
++      int64_t duration_us = frame_clock->recent_updates.durations_us[i];
++
++      if (duration_us > longest_us)
++        {
++          second_longest_us = longest_us;
++          longest_us = duration_us;
++        }
++      else if (duration_us > second_longest_us)
++        {
++          second_longest_us = duration_us;
++        }
++    }
++
++  frame_clock->recent_updates.max_duration_us =
++    second_longest_us > 0 ? second_longest_us : longest_us;
++}
++
+ static void
+ adjust_update_duration_estimates (ClutterFrameClock *frame_clock,
+                                   int64_t            update_duration_us,
+@@ -548,6 +599,8 @@ adjust_update_duration_estimates (ClutterFrameClock *frame_clock,
+   int64_t target_margin_us;
+   int64_t now_us;
+ 
++  record_recent_update (frame_clock, update_duration_us);
++
+   if (frame_clock->max_update_duration_us == 0)
+     {
+       frame_clock->max_update_duration_us = update_duration_us;
+@@ -1070,6 +1123,22 @@ clutter_frame_clock_estimate_max_update_time_us (ClutterFrameClock *frame_clock,
+    * - The duration of vertical blank.
+    * - A margin to account for variations in the above estimates.
+    */
++  /* One refresh for app and compositor: late enough for the newest frame of the
++   * app, drawn since the last refresh, and early enough to be shown at the next.
++   * What the compositor draws itself may take longer than putting an app's frame
++   * on the screen: then its last updates say how early to start. The estimate
++   * below goes up with one slow update and takes seconds to come down: frames
++   * then queue for all of a touch gesture.
++   */
++  if (frame_clock->one_refresh)
++    {
++      *max_update_time_estimate_us =
++        CLAMP (frame_clock->recent_updates.max_duration_us + 1500,
++               (int64_t) (frame_clock->refresh_interval_us * ONE_REFRESH_FRACTION),
++               maximum_us);
++      return TRUE;
++    }
++
+   *max_update_time_estimate_us =
+     frame_clock->max_update_duration_us +
+     frame_clock->deadline_evasion_us +
+@@ -1235,7 +1304,14 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
+       next_update_time_us =
+         next_presentation_time_us - max_update_time_estimate_us;
+ 
+-      if (next_update_time_us < now_us)
++      if (next_update_time_us < now_us &&
++          frame_clock->one_refresh)
++        {
++          /* Too late for certain, not too late to try: a frame that misses is
++           * shown at the next refresh, as it would be if it was put off */
++          next_update_time_us = now_us;
++        }
++      else if (next_update_time_us < now_us)
+         {
+           int64_t min_update_time_estimate_us;
+ 
+@@ -1413,6 +1489,29 @@ want_triple_buffering (ClutterFrameClock *frame_clock)
+   return TRUE;
+ }
+ 
++/* App and compositor in one refresh: a frame clock that waits for the app's
++ * frame and puts it on the screen within the refresh it was drawn in. Only
++ * with MUTTER_TOUCH_ONE_REFRESH=1: both have to fit, see
++ * clutter_stage_update_touch_points().
++ */
++void
++clutter_frame_clock_set_one_refresh (ClutterFrameClock *frame_clock,
++                                     gboolean           one_refresh)
++{
++  static int enabled = -1;
++
++  if (enabled == -1)
++    enabled = g_strcmp0 (g_getenv ("MUTTER_TOUCH_ONE_REFRESH"), "1") == 0;
++
++  frame_clock->one_refresh = one_refresh && enabled;
++}
++
++gboolean
++clutter_frame_clock_is_one_refresh (ClutterFrameClock *frame_clock)
++{
++  return frame_clock->one_refresh;
++}
++
+ void
+ clutter_frame_clock_schedule_update_now (ClutterFrameClock *frame_clock)
+ {
+--- a/clutter/clutter/clutter-frame-clock.h
++++ b/clutter/clutter/clutter-frame-clock.h
+@@ -122,6 +122,12 @@ void clutter_frame_clock_inhibit (ClutterFrameClock *frame_clock);
+ CLUTTER_EXPORT
+ void clutter_frame_clock_uninhibit (ClutterFrameClock *frame_clock);
+ 
++CLUTTER_EXPORT
++gboolean clutter_frame_clock_is_one_refresh (ClutterFrameClock *frame_clock);
++
++void clutter_frame_clock_set_one_refresh (ClutterFrameClock *frame_clock,
++                                          gboolean           one_refresh);
++
+ void clutter_frame_clock_add_timeline (ClutterFrameClock *frame_clock,
+                                        ClutterTimeline   *timeline);
+ 
+--- a/clutter/clutter/clutter-main.c
++++ b/clutter/clutter/clutter-main.c
+@@ -154,6 +154,8 @@ clutter_stage_handle_event (ClutterStage *stage,
+   context = clutter_actor_get_context (CLUTTER_ACTOR (stage));
+   event_type = clutter_event_type (event);
+ 
++  clutter_stage_update_touch_points (stage, event);
++
+   switch (event_type)
+     {
+     case CLUTTER_ENTER:
+--- a/clutter/clutter/clutter-stage-private.h
++++ b/clutter/clutter/clutter-stage-private.h
+@@ -88,6 +88,9 @@ void                _clutter_stage_maybe_setup_viewport  (ClutterStage
+ void                clutter_stage_maybe_relayout         (ClutterActor          *stage);
+ void                clutter_stage_finish_layout          (ClutterStage          *stage);
+ 
++void     clutter_stage_update_touch_points                (ClutterStage       *stage,
++                                                           const ClutterEvent *event);
++
+ CLUTTER_EXPORT
+ void     _clutter_stage_queue_event                       (ClutterStage *stage,
+                                                            ClutterEvent *event,
+--- a/clutter/clutter/clutter-stage.c
++++ b/clutter/clutter/clutter-stage.c
+@@ -101,6 +101,7 @@ typedef struct _ClutterStagePrivate
+   ClutterGrab *topmost_grab;
+ 
+   GQueue *event_queue;
++  int n_touch_points;
+ 
+   GSList *pending_relayouts;
+ 
+@@ -665,6 +666,48 @@ clutter_stage_set_active (ClutterStage *stage,
+     g_object_notify_by_pspec (G_OBJECT (stage), obj_props[PROP_KEY_FOCUS]);
+ }
+ 
++/* While a finger is on the screen what is under it has to follow it: app and
++ * compositor then share one refresh. Once it is lifted nobody can tell the
++ * latency any more, and frames may queue again: an even rate matters most.
++ */
++void
++clutter_stage_update_touch_points (ClutterStage       *stage,
++                                   const ClutterEvent *event)
++{
++  ClutterStagePrivate *priv = clutter_stage_get_instance_private (stage);
++  int n_touch_points = priv->n_touch_points;
++  GList *l;
++
++  switch (clutter_event_type (event))
++    {
++    case CLUTTER_TOUCH_BEGIN:
++      n_touch_points++;
++      break;
++    case CLUTTER_TOUCH_END:
++    case CLUTTER_TOUCH_CANCEL:
++      n_touch_points = MAX (n_touch_points - 1, 0);
++      break;
++    case CLUTTER_DEVICE_REMOVED:
++      n_touch_points = 0;
++      break;
++    default:
++      return;
++    }
++
++  if ((n_touch_points > 0) != (priv->n_touch_points > 0))
++    {
++      for (l = clutter_stage_peek_stage_views (stage); l; l = l->next)
++        {
++          ClutterFrameClock *frame_clock =
++            clutter_stage_view_get_frame_clock (l->data);
++
++          clutter_frame_clock_set_one_refresh (frame_clock, n_touch_points > 0);
++        }
++    }
++
++  priv->n_touch_points = n_touch_points;
++}
++
+ void
+ _clutter_stage_queue_event (ClutterStage *stage,
+                             ClutterEvent *event,
+--- a/src/common/meta-drm-timeline.c
++++ b/src/common/meta-drm-timeline.c
+@@ -226,6 +226,26 @@ meta_drm_timeline_get_eventfd (MetaDrmTimeline *timeline,
+ #endif
+ }
+ 
++/* The fence of a sync point as a sync file, -1 if nothing was submitted for it */
++int
++meta_drm_timeline_get_sync_file (MetaDrmTimeline *timeline,
++                                 uint64_t         sync_point)
++{
++  uint32_t tmp;
++  int sync_fd = -1;
++
++  if (drmSyncobjCreate (timeline->drm, 0, &tmp) != 0)
++    return -1;
++
++  if (drmSyncobjTransfer (timeline->drm, tmp, 0,
++                          timeline->drm_syncobj, sync_point, 0) != 0 ||
++      drmSyncobjExportSyncFile (timeline->drm, tmp, &sync_fd) != 0)
++    sync_fd = -1;
++
++  drmSyncobjDestroy (timeline->drm, tmp);
++  return sync_fd;
++}
++
+ gboolean
+ meta_drm_timeline_set_sync_point (MetaDrmTimeline *timeline,
+                                   uint64_t         sync_point,
+--- a/src/common/meta-drm-timeline.h
++++ b/src/common/meta-drm-timeline.h
+@@ -41,6 +41,9 @@ int meta_drm_timeline_get_eventfd (MetaDrmTimeline *timeline,
+                                    uint64_t         sync_point,
+                                    GError         **error);
+ 
++int meta_drm_timeline_get_sync_file (MetaDrmTimeline *timeline,
++                                     uint64_t         sync_point);
++
+ gboolean meta_drm_timeline_set_sync_point (MetaDrmTimeline *timeline,
+                                            uint64_t         sync_point,
+                                            int              sync_fd,
+--- a/src/wayland/meta-wayland-dma-buf.c
++++ b/src/wayland/meta-wayland-dma-buf.c
+@@ -37,6 +37,8 @@
+ 
+ #include "wayland/meta-wayland-dma-buf.h"
+ 
++#include "cogl/cogl-renderer-egl.h"
++
+ #include <drm_fourcc.h>
+ #include <glib/gstdio.h>
+ #include <linux/dma-buf.h>
+@@ -1095,6 +1097,68 @@ meta_wayland_dma_buf_create_source (MetaWaylandBuffer               *buffer,
+   return &source->parent;
+ }
+ 
++static gboolean
++wait_on_gpu (MetaWaylandBuffer *buffer,
++             int                sync_fd)
++{
++  MetaContext *context =
++    meta_wayland_compositor_get_context (buffer->compositor);
++  MetaBackend *backend = meta_context_get_backend (context);
++  ClutterBackend *clutter_backend = meta_backend_get_clutter_backend (backend);
++  CoglContext *cogl_context =
++    clutter_backend_get_cogl_context (clutter_backend);
++  CoglRendererEGL *renderer_egl =
++    COGL_RENDERER_EGL (cogl_context_get_renderer (cogl_context));
++  EGLSync egl_sync = EGL_NO_SYNC;
++  g_autoptr (GError) error = NULL;
++  EGLAttrib attribs[3] = {
++    EGL_SYNC_NATIVE_FENCE_FD_ANDROID, sync_fd, EGL_NONE,
++  };
++  gboolean waits;
++
++  if (!cogl_renderer_egl_create_egl_sync (renderer_egl,
++                                          EGL_SYNC_NATIVE_FENCE_ANDROID,
++                                          attribs, &egl_sync, &error))
++    {
++      close (sync_fd);
++      g_warning_once ("No wait on the GPU: %s", error->message);
++      return FALSE;
++    }
++
++  waits = cogl_renderer_egl_wait_egl_sync (renderer_egl, egl_sync, 0, &error);
++  if (!waits)
++    g_warning_once ("No wait on the GPU: %s", error->message);
++  cogl_renderer_egl_destroy_egl_sync (renderer_egl, egl_sync, NULL);
++
++  return waits;
++}
++
++/* Whether everything drawn from now on waits on the GPU for what is still
++ * being drawn into buffer, so that nobody has to wait for it here */
++gboolean
++meta_wayland_buffer_wait_on_gpu (MetaWaylandBuffer          *buffer,
++                                 MetaWaylandSyncobjTimeline *timeline,
++                                 uint64_t                    sync_point)
++{
++  MetaWaylandDmaBufBuffer *dma_buf = buffer->dma_buf.dma_buf;
++  int sync_fd;
++
++  if (timeline)
++    {
++      sync_fd = meta_wayland_sync_timeline_get_sync_file (timeline, sync_point);
++    }
++  else
++    {
++      if (!dma_buf || dma_buf->fds[0] < 0)
++        return FALSE;
++      if (mtk_is_fd_readable (dma_buf->fds[0]))
++        return TRUE;
++      sync_fd = get_sync_file (dma_buf->fds[0]);
++    }
++
++  return sync_fd >= 0 && wait_on_gpu (buffer, sync_fd);
++}
++
+ GSource *
+ meta_wayland_drm_syncobj_create_source (MetaWaylandBuffer                *buffer,
+                                         MetaWaylandSyncobjTimeline       *timeline,
+--- a/src/wayland/meta-wayland-dma-buf.h
++++ b/src/wayland/meta-wayland-dma-buf.h
+@@ -63,6 +63,10 @@ meta_wayland_dma_buf_create_source (MetaWaylandBuffer               *buffer,
+                                     MetaWaylandDmaBufSourceDispatch  dispatch,
+                                     gpointer                         user_data);
+ 
++gboolean meta_wayland_buffer_wait_on_gpu (MetaWaylandBuffer          *buffer,
++                                          MetaWaylandSyncobjTimeline *timeline,
++                                          uint64_t                    sync_point);
++
+ GSource *
+ meta_wayland_drm_syncobj_create_source (MetaWaylandBuffer                *buffer,
+                                         MetaWaylandSyncobjTimeline       *timeline,
+--- a/src/wayland/meta-wayland-linux-drm-syncobj.c
++++ b/src/wayland/meta-wayland-linux-drm-syncobj.c
+@@ -179,6 +179,13 @@ meta_wayland_sync_timeline_set_sync_point (MetaWaylandSyncobjTimeline  *timeline
+                                            error);
+ }
+ 
++int
++meta_wayland_sync_timeline_get_sync_file (MetaWaylandSyncobjTimeline *timeline,
++                                          uint64_t                    sync_point)
++{
++  return meta_drm_timeline_get_sync_file (timeline->drm_timeline, sync_point);
++}
++
+ int
+ meta_wayland_sync_timeline_get_eventfd (MetaWaylandSyncobjTimeline  *timeline,
+                                         uint64_t                     sync_point,
+--- a/src/wayland/meta-wayland-linux-drm-syncobj.h
++++ b/src/wayland/meta-wayland-linux-drm-syncobj.h
+@@ -53,6 +53,9 @@ meta_wayland_sync_timeline_set_sync_point (MetaWaylandSyncobjTimeline  *timeline
+                                            int                          sync_fd,
+                                            GError                     **error);
+ 
++int meta_wayland_sync_timeline_get_sync_file (MetaWaylandSyncobjTimeline *timeline,
++                                              uint64_t                    sync_point);
++
+ int
+ meta_wayland_sync_timeline_get_eventfd (MetaWaylandSyncobjTimeline  *timeline,
+                                         uint64_t                     sync_point,
+--- a/src/wayland/meta-wayland-transaction.c
++++ b/src/wayland/meta-wayland-transaction.c
+@@ -427,6 +427,33 @@ meta_wayland_transaction_add_drm_syncobj_source (MetaWaylandTransaction *transac
+   return TRUE;
+ }
+ 
++/* While app and compositor share a refresh the compositor takes a frame the GPU
++ * still draws: its own drawing queues behind it. Waiting for the app's here would
++ * cost the refresh. */
++static gboolean
++waits_on_gpu (MetaWaylandSurface      *surface,
++              MetaWaylandSurfaceState *state)
++{
++  MetaSurfaceActor *actor;
++  ClutterFrameClock *frame_clock;
++
++  if (!state->buffer)
++    return FALSE;
++
++  actor = meta_wayland_surface_get_actor (surface);
++  frame_clock =
++    actor ? clutter_actor_pick_frame_clock (CLUTTER_ACTOR (actor), NULL) : NULL;
++
++  if (!frame_clock || !clutter_frame_clock_is_one_refresh (frame_clock))
++    return FALSE;
++
++  return meta_wayland_buffer_wait_on_gpu (state->buffer,
++                                          state->drm_syncobj.acquire ?
++                                          state->drm_syncobj.acquire->timeline : NULL,
++                                          state->drm_syncobj.acquire ?
++                                          state->drm_syncobj.acquire->sync_point : 0);
++}
++
+ static void
+ meta_wayland_transaction_add_placement_surfaces (MetaWaylandTransaction  *transaction,
+                                                  MetaWaylandSurfaceState *state)
+@@ -467,7 +494,9 @@ meta_wayland_transaction_commit (MetaWaylandTransaction *transaction)
+         {
+           MetaWaylandBuffer *buffer = entry->state->buffer;
+ 
+-          if ((entry->state->drm_syncobj.acquire &&
++          if (waits_on_gpu (surface, entry->state))
++            ;
++          else if ((entry->state->drm_syncobj.acquire &&
+                meta_wayland_transaction_add_drm_syncobj_source (transaction, buffer,
+                                                                 entry->state->drm_syncobj.acquire))
+               || (buffer &&
+--- a/src/wayland/meta-wayland.c
++++ b/src/wayland/meta-wayland.c
+@@ -120,6 +120,9 @@ typedef struct
+   int tfd;
+   struct itimerspec tfd_spec;
+ #endif
++  gboolean held;
++  int64_t flip_time_us;
++  int64_t refresh_interval_us;
+ } FrameCallbackSource;
+ 
+ static void meta_wayland_compositor_update_focus (MetaWaylandCompositor *compositor,
+@@ -271,6 +274,7 @@ frame_callback_source_dispatch (GSource     *source,
+   MetaWaylandCompositor *compositor = frame_callback_source->compositor;
+   ClutterStageView *stage_view = frame_callback_source->stage_view;
+ 
++  frame_callback_source->held = FALSE;
+   emit_frame_callbacks_for_stage_view (compositor, stage_view);
+   g_source_set_ready_time (source, -1);
+ 
+@@ -437,6 +441,25 @@ on_before_update (ClutterStage          *stage,
+     frame->is_target_presentation_time = TRUE;
+ }
+ 
++/* The apps draw their next frame at the next refresh: on_presented() lets them
++ * go. The timer does if nothing is shown then: an app that waited for its frame
++ * to be shown would be at half the refresh rate once a frame missed */
++static void
++hold_frame_callbacks (GSource *source)
++{
++  FrameCallbackSource *callbacks = (FrameCallbackSource *) source;
++  int64_t now_us = g_get_monotonic_time ();
++  int64_t next_us = now_us + 8000;
++
++  if (callbacks->refresh_interval_us > 0)
++    next_us = callbacks->flip_time_us +
++              ((now_us - callbacks->flip_time_us) / callbacks->refresh_interval_us + 1) *
++              callbacks->refresh_interval_us + 600;
++
++  callbacks->held = TRUE;
++  g_source_set_ready_time (source, next_us);
++}
++
+ static void
+ on_after_update (ClutterStage          *stage,
+                  ClutterStageView      *stage_view,
+@@ -458,6 +481,14 @@ on_after_update (ClutterStage          *stage,
+ 
+   source = ensure_source_for_stage_view (compositor, stage_view);
+ 
++  if (clutter_frame_get_result (frame) ==
++      CLUTTER_FRAME_RESULT_PENDING_PRESENTED &&
++      clutter_frame_clock_is_one_refresh (clutter_stage_view_get_frame_clock (stage_view)))
++    {
++      hold_frame_callbacks (source);
++      return;
++    }
++
+   if (clutter_frame_get_result (frame) ==
+       CLUTTER_FRAME_RESULT_PENDING_PRESENTED ||
+       !clutter_frame_get_frame_deadline (frame,
+@@ -550,12 +581,39 @@ meta_wayland_compositor_update (MetaWaylandCompositor *compositor,
+   meta_wayland_seat_update (compositor->seat, event);
+ }
+ 
++static void
++release_held_frame_callbacks (MetaWaylandCompositor *compositor,
++                              ClutterStageView      *stage_view)
++{
++  MetaWaylandCompositorPrivate *priv =
++    meta_wayland_compositor_get_instance_private (compositor);
++  GSource *source;
++
++  source = g_hash_table_lookup (priv->frame_callback_sources, stage_view);
++  if (!source || !((FrameCallbackSource *) source)->held)
++    return;
++
++  ((FrameCallbackSource *) source)->held = FALSE;
++  g_source_set_ready_time (source, -1);
++  emit_frame_callbacks_for_stage_view (compositor, stage_view);
++}
++
+ static void
+ on_presented (ClutterStage          *stage,
+               ClutterStageView      *stage_view,
+               ClutterFrameInfo      *frame_info,
+               MetaWaylandCompositor *compositor)
+ {
++  if (frame_info->presentation_time > 0 && frame_info->refresh_rate > 1.0f)
++    {
++      FrameCallbackSource *callbacks =
++        (FrameCallbackSource *) ensure_source_for_stage_view (compositor, stage_view);
++
++      callbacks->flip_time_us = frame_info->presentation_time;
++      callbacks->refresh_interval_us =
++        (int64_t) (G_USEC_PER_SEC / frame_info->refresh_rate);
++    }
++  release_held_frame_callbacks (compositor, stage_view);
+   meta_wayland_presentation_time_notify_frame_presented (compositor,
+                                                          stage_view,
+                                                          frame_info);
+@@ -567,6 +625,7 @@ on_frame_discarded (ClutterStage          *stage,
+                     CoglFrameInfo         *frame_info,
+                     MetaWaylandCompositor *compositor)
+ {
++  release_held_frame_callbacks (compositor, stage_view);
+   meta_wayland_presentation_time_notify_frame_discarded (compositor,
+                                                          stage_view,
+                                                          frame_info);
+@@ -604,11 +663,29 @@ void
+ meta_wayland_compositor_add_frame_callback_surface (MetaWaylandCompositor *compositor,
+                                                     MetaWaylandSurface    *surface)
+ {
++  MetaSurfaceActor *actor;
++  GList *l;
++
+   if (g_list_find (compositor->frame_callback_surfaces, surface))
+     return;
+ 
+   compositor->frame_callback_surfaces =
+     g_list_prepend (compositor->frame_callback_surfaces, surface);
++
++  /* Also when the compositor cannot draw this frame yet: the app's next one is
++   * due at the next refresh all the same */
++  actor = meta_wayland_surface_get_actor (surface);
++  for (l = actor ? clutter_actor_peek_stage_views (CLUTTER_ACTOR (actor)) : NULL; l; l = l->next)
++    {
++      GSource *source;
++
++      if (!clutter_frame_clock_is_one_refresh (clutter_stage_view_get_frame_clock (l->data)))
++        continue;
++
++      source = ensure_source_for_stage_view (compositor, l->data);
++      if (!((FrameCallbackSource *) source)->held)
++        hold_frame_callbacks (source);
++    }
+ }
+ 
+ void
