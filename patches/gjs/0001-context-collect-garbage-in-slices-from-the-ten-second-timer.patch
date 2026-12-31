@@ -1,0 +1,105 @@
+From: pulpoff <40654959+pulpoff@users.noreply.github.com>
+Subject: [PATCH] context: Collect garbage in slices from the ten-second timer
+
+An object that JS lets go of sets a timer, and ten seconds later the whole heap
+is collected in one piece. In a GNOME Shell on a phone that stops everything for
+40 to 70 ms, every ten seconds for as long as something moves.
+
+The timer starts an incremental collection now, which the engine is set up for
+already (JSGC_INCREMENTAL_GC_ENABLED), and an idle source of low priority does
+the rest in slices of 3 ms, each after what is more urgent. The first slice
+finalizes the pending toggle references, as before (JSGC_BEGIN). One that is
+under way when the timer comes is only continued; the one before the context
+goes stays in one piece, and so do System.gc() and those for low memory.
+
+For gjs 1.90.1.
+---
+--- a/gjs/context-private.h
++++ b/gjs/context-private.h
+@@ -87,6 +87,7 @@
+     char* m_repl_history_path;
+ 
+     unsigned m_auto_gc_id;
++    unsigned m_gc_slice_id = 0;
+ 
+     GjsAtoms* m_atoms;
+ 
+@@ -140,6 +141,7 @@
+     bool m_should_listen_sigusr2 : 1;
+ 
+     void schedule_gc_internal(bool force_gc);
++    static gboolean gc_slice(void* data);
+     static gboolean trigger_gc_if_needed(void* data);
+     void on_garbage_collection(JSGCStatus, JS::GCReason);
+ 
+--- a/gjs/context.cpp
++++ b/gjs/context.cpp
+@@ -47,6 +47,7 @@
+ #include <js/ErrorReport.h>
+ #include <js/Exception.h>     // for StealPendingExceptionStack
+ #include <js/GCAPI.h>         // for JS_GC, JS_AddExtraGCRootsTr...
++#include <js/SliceBudget.h>
+ #include <js/GCHashTable.h>   // for WeakCache
+ #include <js/GlobalObject.h>  // for CurrentGlobalOrNull
+ #include <js/HeapAPI.h>       // for ExposeObjectToActiveJS
+@@ -452,6 +453,10 @@
+         if (m_auto_gc_id > 0) {
+             g_source_remove(m_auto_gc_id);
+             m_auto_gc_id = 0;
++        }
++        if (m_gc_slice_id > 0) {
++            g_source_remove(m_gc_slice_id);
++            m_gc_slice_id = 0;
+         }
+ 
+         gjs_debug(GJS_DEBUG_CONTEXT, "Ending trace on global object");
+@@ -853,14 +858,48 @@
+     return GJS_CONTEXT(
+         g_object_new(GJS_TYPE_CONTEXT, "search-path", search_path, nullptr));
+ }
++
++// A collection of the whole heap in one piece stops the program for as long as
++// it takes: 50 to 80 ms in a GNOME Shell on a phone, every ten seconds, in
++// whatever animation runs then. In slices of this length, each when the main
++// loop has nothing more urgent to do, nobody sees it.
++static constexpr int64_t GC_SLICE_MS = 3;
+ 
++gboolean GjsContextPrivate::gc_slice(void* data) {
++    auto* gjs = static_cast<GjsContextPrivate*>(data);
++
++    // the engine may have finished it by itself meanwhile
++    if (JS::IsIncrementalGCInProgress(gjs->m_cx)) {
++        JS::PrepareForIncrementalGC(gjs->m_cx);
++        JS::IncrementalGCSlice(gjs->m_cx, Gjs::GCReason::BIG_HAMMER,
++                               JS::SliceBudget{JS::TimeBudget{GC_SLICE_MS}});
++        if (JS::IsIncrementalGCInProgress(gjs->m_cx))
++            return G_SOURCE_CONTINUE;
++    }
++
++    gjs->m_gc_slice_id = 0;
++    return G_SOURCE_REMOVE;
++}
++
+ gboolean GjsContextPrivate::trigger_gc_if_needed(void* data) {
+     auto* gjs = static_cast<GjsContextPrivate*>(data);
+     gjs->m_auto_gc_id = 0;
+ 
+     if (gjs->m_force_gc) {
+         gjs_debug_lifecycle(GJS_DEBUG_CONTEXT, "Big Hammer hit");
+-        JS_GC(gjs->m_cx, Gjs::GCReason::BIG_HAMMER);
++        if (!JS::IsIncrementalGCInProgress(gjs->m_cx)) {
++            JS::PrepareForFullGC(gjs->m_cx);
++            JS::StartIncrementalGC(
++                gjs->m_cx, JS::GCOptions::Normal, Gjs::GCReason::BIG_HAMMER,
++                JS::SliceBudget{JS::TimeBudget{GC_SLICE_MS}});
++        }
++        if (gjs->m_gc_slice_id == 0 &&
++            JS::IsIncrementalGCInProgress(gjs->m_cx)) {
++            gjs->m_gc_slice_id =
++                g_idle_add_full(G_PRIORITY_LOW, gc_slice, gjs, nullptr);
++            g_source_set_name_by_id(gjs->m_gc_slice_id,
++                                    "[gjs] Garbage Collection slice");
++        }
+     } else {
+         gjs_gc_if_needed(gjs->m_cx);
+     }
