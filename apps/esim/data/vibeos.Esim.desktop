@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=eSIM
+Comment=Manage eSIM profiles and the modem's remote SIM path
+Exec=vibeos-esim
+Icon=vibeos.Esim
+Terminal=false
+StartupNotify=false
+DBusActivatable=true
+Categories=System;Settings;GTK;
+Keywords=eSIM;SIM;Mobile;Profile;SM-DP;eUICC;
+X-Purism-FormFactor=Workstation;Mobile;

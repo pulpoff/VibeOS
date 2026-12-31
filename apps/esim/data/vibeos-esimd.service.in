@@ -1,0 +1,12 @@
+[Unit]
+Description=VibeOS eSIM remote SIM bridge
+After=graphical-session.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@bindir@/vibeos-esimctl bridge start
+ExecStop=@bindir@/vibeos-esimctl bridge stop
+
+[Install]
+WantedBy=default.target
