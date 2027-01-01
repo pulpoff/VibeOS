@@ -26,9 +26,9 @@ finger under it, each only where the device asks for it.
 | `0015-frame-clock-an-app-that-needs-more-than-a-refresh-starts-before-it.patch` | frame clock, Wayland: while a finger is down an app whose frame, with the desktop's, takes longer than a refresh is told to draw up to 3.5 ms before it. Needs 0012 to 0014 |
 
 `series` lists them in order. The build scripts take `0*.patch` from this folder in name order, but for
-`mobile-only`: 0012 and 0013 are for mutter-mobile alone (they change `src/wayland/meta-wayland.c` where it differs from
-Debian's 51.0-3), so `image/build-mutter.sh` leaves them out of Debian's mutter and `image/test/mutter-close-test.sh`
-applies them to mutter-mobile only.
+`mobile-only`: 0012 to 0015 are for mutter-mobile alone (0012 and 0013 change `src/wayland/meta-wayland.c` where it
+differs from Debian's 51.0-3, and 0014 and 0015 build on 0012), so `image/build-mutter.sh` leaves them out of Debian's
+mutter and `image/test/mutter-close-test.sh` applies them to mutter-mobile only.
 
 0006 to 0015 are in neither build below yet. The next `/opt/gnome-mobile` takes them as they are (0006 and
 0008 apply 159 lines further down; 0007's file is the same in both mutters). A Debian mutter build with them needs a version after
