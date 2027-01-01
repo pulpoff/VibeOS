@@ -402,8 +402,8 @@ static void readable(struct conn *c)
 	if (post && chat && lfm) c->waits = 1;			/* its turn comes when the answer before is written */
 	else if (post && sound && ear.h) hear(c, c->body, n);
 	else if (post && voice && (mouth[0] || mouth[1])) speak(c, c->body);
-	else if (models) {						/* as ../API.md has it: all are there and in the chip's form, or this would not run */
-		static const char *const V[2] = { "tiny-voca-ru", "tiny-voca-en" }; char b[700]; int k = sprintf(b, "{\"chip\": \"NPU\", \"data\": ["), n = 0;
+	else if (models) {						/* as ../API.md has it: all are there and in the chip's form, or this would not run. Names of their own: none of them is the POCO's model, which Vibe downloads under its name */
+		static const char *const V[2] = { "voice-ru", "voice-en" }; char b[700]; int k = sprintf(b, "{\"chip\": \"NPU\", \"data\": ["), n = 0;
 		#define HAS(id, kind) k += sprintf(b + k, "%s{\"id\": \"%s\", \"kind\": \"%s\", \"state\": \"ready\"}", n++ ? ", " : "", id, kind)
 		if (lfm) HAS("lfm3", "chat"); if (ear.h) HAS("parakeet", "hearing"); for (int i = 0; i < 2; i++) if (mouth[i]) HAS(V[i], "voice");
 		#undef HAS
