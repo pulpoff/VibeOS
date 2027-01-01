@@ -33,3 +33,11 @@ to arrive. The longest stop was 101 to 137 ms, and 20 to 35 ms with the patch. W
 does not divide, signing off the wrappers of dead objects, 3600 at a time in this test.
 
 Collections in one piece remain for System.gc(), as `extension/gc.js` calls it at still moments, and for low memory.
+
+## When Debian's GJS moves
+
+The archive's pin (`archive/vibeos-builds.pref`) keeps GJS at 500, as WebKitGTK: a phone takes Debian's newer GJS at
+once, its security and ABI fixes with it, and loses this patch until the next build. So at each release check
+Debian's gjs against the archive's (`archive/check-builds-pin.sh` says when Debian's is newer) and, if it moved,
+rebuild `+vibeosN` on Debian's new version with this patch (it must still apply: `patch --dry-run`), GJS's own tests
+and stops.js, the extension's suite and its whole-shell tests on the mobile shell with it.
