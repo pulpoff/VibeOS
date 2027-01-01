@@ -85,7 +85,7 @@ int main(void)
 	prompt_note(&p, useless); prompt_note(&p, none); assert(!p.known); prompt_note(&p, known); assert(p.known == 1 && p.len == (int)strlen(p.text));
 	static char once[4096]; snprintf(once, sizeof once, "%.*s", (int)(strstr(p.text, "<|im_end|>\n<|im_start|>assistant") - p.text), p.text); assert(strstr(once, "Чада?\n(Looked up: What is the capital of Chad? N'Djamena. Now") && strstr(once, "letters.)\n\n[Answer in"));
 	strcpy(strrchr(body, ']'), ", {\"role\": \"assistant\", \"content\": \"Нджамена.\"}, {\"role\": \"user\", \"content\": \"А какая там валюта?\"}]}"); prompt_build(&p, body, 0, 0);
-	assert(!strncmp(p.text, once, strlen(once)) && !p.ask && !p.known);
+	assert(!strncmp(p.text, once, strlen(once)) && !p.ask && !p.known && !strncmp(p.text + p.turn, "<|im_start|>user\nА какая", 24) && p.turn > p.fixed);
 
 	/* a long conversation loses its oldest questions, and begins with one */
 	snprintf(body, sizeof body, "{\"messages\": [{\"role\": \"system\", \"content\": \"S\"}, {\"role\": \"user\", \"content\": \"1\"}, {\"role\": \"assistant\", \"content\": \"2\"}, {\"role\": \"user\", \"content\": \"3\"}, {\"role\": \"assistant\", \"content\": \"4\"}, {\"role\": \"user\", \"content\": \"5\"}]}");

@@ -20,6 +20,7 @@ enum {
 	E_SAY = 512,			/* tokens spoken in one breath */
 	E_SOUND = 24000 * 40,		/* samples: 40 s at 24 kHz, a minute at 16 kHz */
 	E_TEXT = 16384,
+	E_ALWAYS = -1000,
 };
 enum engine_job {
 	JOB_NONE,
@@ -45,7 +46,7 @@ struct shared {
 	int32_t rows;			/* JOB_WRITE: so many rows of the last JOB_LOOK stand among the tokens */
 	int32_t peek;			/* JOB_WRITE: nothing is written unless the first word is `act` */
 	int32_t act;			/* the token that begins an action, 0: none on offer.  As the first word it is only taken when it leads the next best */
-	float bar;			/* by more than this (natural units) */
+	float bar;			/* by more than this (natural units); E_ALWAYS: it is taken whatever it does */
 	int32_t nrules, lrules;		/* behind the tokens: rules {length of the sign, of the text, first and last forced place, sign, text}.  Once `act` was
 					 * written, whenever the last words are a rule's sign, its text is laid down: the engine checks it in one pass and keeps what
 					 * the model agrees with, and in the forced places whatever stands there.  An engine may leave the rules alone */

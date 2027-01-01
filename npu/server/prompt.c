@@ -159,7 +159,7 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 {
 	const char *ms = js_member(body, "messages"), *m = js_item(ms), *said = NULL; static char last[4096]; char called[sizeof p->failed] = ""; int system = 0;
 	p->tools = js_item(js_member(body, "tools")) ? js_member(body, "tools") : NULL;
-	p->picture = NULL; p->len = p->tools_end = p->asked = p->ask = p->known = 0; *p->failed = 0; p->looked = from_vibe(ms);
+	p->picture = NULL; p->len = p->tools_end = p->asked = p->ask = p->known = p->turn = 0; *p->failed = 0; p->looked = from_vibe(ms);
 	if (sees && p->tools && !p->looked) for (const char *u = m; u; u = js_next(u))		/* a question about a picture is answered, not acted on */
 		for (const char *i = js_item(js_member(u, "content")); i; i = js_next(i)) if (js_member(i, "image_url")) p->tools = NULL;
 	all_actions = 0;
@@ -188,7 +188,7 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 		for (const char *i = js_item(js_member(m, "tool_calls")); i; i = js_next(i)) js_text(js_member(js_member(i, "function"), "name"), called, sizeof called);
 		if (js_is(role, "tool")) { char z[16]; js_text(c, z, sizeof z); strcpy(p->failed, strncmp(z, "{\"error\"", 8) ? "" : called); }
 		if (js_is(role, "user")) {
-			add(p, "<|im_start|>user\n");
+			p->turn = p->len; add(p, "<|im_start|>user\n");
 			const int from = p->len; add_content(p, c, sees); said = c;
 			const int to = behind(p, from), n = to - from; const struct note *note = n > 0 && n < (int)sizeof p->question ? note_of(p->text + from, n) : NULL;
 			p->ask = p->known = 0;

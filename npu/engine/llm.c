@@ -220,6 +220,8 @@ int llm_best_unless(const llm *m, int row, int tok, float bar)
 	int second = -1;
 	int32_t lead = 0;
 	llm_lead = -99;
+	if (bar < -500)		/* whatever the others are */
+		return tok;
 	if (m->best[row] != tok) {	/* not the best: by how much behind?  A bar below 0 takes it all the same */
 		int32_t top = 0;
 		int there = 0;
