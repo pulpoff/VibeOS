@@ -8,6 +8,7 @@
 
 #define ENTER_MS 450.0          /* the press: p 0 -> 0.5 */
 #define EXIT_MS  375.0          /* the release: p 0.5 -> 1 */
+#define LOST_MS  60.0           /* the press is lost to a scroll: gone by then */
 
 static double
 clamp01 (double v)
@@ -23,6 +24,8 @@ wave_progress (const VibeosRippleWave *wave, gint64 now)
   double enter = 0.5 * spongy_curve (SPONGY_FAST_OUT_SLOW_IN, clamp01 (since_press / ENTER_MS));
   if (!wave->released_us)
     return enter;
+  if (wave->released_us < 0)
+    return now + wave->released_us < LOST_MS * 1000 ? enter : -1;
   /* the exit waits for the enter to finish */
   gint64 exit_start = MAX (wave->released_us, wave->pressed_us + (gint64) (ENTER_MS * 1000));
   if (now < exit_start)
@@ -104,6 +107,15 @@ vibeos_ripple_release (VibeosRipple *ripple)
       ripple->waves[i].released_us = now;
 }
 
+void
+vibeos_ripple_lose (VibeosRipple *ripple)
+{
+  gint64 now = frame_time (ripple);
+  for (int i = 0; i < VIBEOS_RIPPLE_WAVES; i++)
+    if (ripple->waves[i].pressed_us && ripple->waves[i].released_us >= 0)
+      ripple->waves[i].released_us = -now;
+}
+
 gboolean
 vibeos_ripple_is_active (VibeosRipple *ripple)
 {
@@ -134,6 +146,8 @@ vibeos_ripple_snapshot (VibeosRipple *ripple, GtkSnapshot *snapshot, const graph
     if (p <= 0)
       continue;
     double alpha = MIN (clamp01 (p / 0.13), 1 - clamp01 ((p - 0.4) / 0.6));
+    if (wave->released_us < 0)
+      alpha *= 1 - clamp01 ((now + wave->released_us) / (LOST_MS * 1000));
     double radius = max_radius * p;
     if (alpha <= 0 || radius < 0.5)
       continue;

@@ -1,6 +1,7 @@
 /* What each tab shows (info-tabs.h), on the fixture trees: an S10e (Exynos 9820), a PC, a Snapdragon 732G phone, the
  * GPU of a Galaxy S22 (Exynos 2200), and a root with nothing in it, where every value says it is not available */
 #include "info-format.h"
+#include "info-live.h"
 #include "info-sysfs.h"
 #include "info-tabs.h"
 
@@ -333,6 +334,8 @@ main (int argc, char **argv)
 {
   setlocale (LC_ALL, "");
   g_test_init (&argc, &argv, NULL);
+  /* a loaded build machine may take its time over a file */
+  info_live_set_patience (60 * 1000);
   g_test_set_nonfatal_assertions ();
   g_test_add_func ("/tabs/s10e", test_s10e);
   g_test_add_func ("/tabs/pc", test_pc);

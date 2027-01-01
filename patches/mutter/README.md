@@ -1,10 +1,11 @@
 # mutter: 51.0-3+gp1 and the mobile shell's mutter-mobile 51.1.mobile.22
 
-Eleven patches to mutter 51, for a phone. The first five do nothing on a desktop; 0006 fixes a desktop's window too
+Thirteen patches to mutter 51, for a phone. The first five do nothing on a desktop; 0006 fixes a desktop's window too
 (one maximized when it went fullscreen and the monitors changed before it came out), 0007 a crash any Wayland
 client could cause on any mutter, 0008 a critical any Wayland client asking for fullscreen before its first
 commit causes beside another window, and 0009 a crash 0005 brought in when an app closes its window. 0010 and 0011
-save GPU time: 0010 on an Adreno only, 0011 only where the device asks for it.
+save GPU time: 0010 on an Adreno only, 0011 only where the device asks for it. 0012 and 0013 keep what is under a
+finger under it, each only where the device asks for it.
 
 | Patch | What it does |
 | --- | --- |
@@ -19,10 +20,15 @@ save GPU time: 0010 on an Adreno only, 0011 only where the device asks for it.
 | `0009-window-actor-wayland-don-t-sync-a-window-actor-that-is-torn-down.patch` | window actor (Wayland): 0005's sync is skipped once the window actor is destroyed; before, GNOME Shell crashed when an app closed its window (`image/test/mutter-close-test.sh`) |
 | `0010-stage-impl-on-adreno-repair-the-bounding-box-instead-of-using-the-stencil.patch` | stage: on an Adreno (GL vendor `freedreno`) a partial redraw of several rectangles paints their bounding box with a scissor. The stencil clip made the GPU load and store every tile of that box |
 | `0011-onscreen-native-an-8-bpc-buffer-for-a-panel-that-shows-no-more.patch` | onscreen (native): with `MUTTER_SCANOUT_8BPC=1` the screen's buffer is XRGB8888 before XRGB2101010, for a panel with 8 bits per color. Unset, nothing changes |
+| `0012-touch-app-and-compositor-share-one-refresh-while-a-finger-is-down.patch` | frame clock, Wayland: with `MUTTER_TOUCH_ONE_REFRESH=1`, while a finger is down, an app's frame is drawn and shown within one refresh instead of three |
+| `0013-seat-impl-show-a-finger-where-it-will-be-when-the-frame-is-on-the-panel.patch` | seat (native): with `MUTTER_TOUCH_PREDICT=1` a finger is shown where it will be when the frame drawn for it is on the panel. Needs 0012 |
 
-`series` lists them in order. The build scripts take `0*.patch` from this folder in name order.
+`series` lists them in order. The build scripts take `0*.patch` from this folder in name order, but for
+`mobile-only`: 0012 and 0013 are for mutter-mobile alone (they change `src/wayland/meta-wayland.c` where it differs from
+Debian's 51.0-3), so `image/build-mutter.sh` leaves them out of Debian's mutter and `image/test/mutter-close-test.sh`
+applies them to mutter-mobile only.
 
-0006 to 0011 are in neither build below yet. The next `/opt/gnome-mobile` takes them as they are (0006 and
+0006 to 0013 are in neither build below yet. The next `/opt/gnome-mobile` takes them as they are (0006 and
 0008 apply 159 lines further down; 0007's file is the same in both mutters). A Debian mutter build with them needs a version after
 51.0-3+gp1: [`image/build-mutter.sh`](../../image/build-mutter.sh) still names its build that, though its changelog
 line now lists 0001-0011.
@@ -44,6 +50,26 @@ Each build lists the patches it applied, one file name a line, beside its librar
 checks it on the desk). The shell's extension follows Android apps' orientation tags only when the list beside the
 libmutter it runs on has 0007: a mutter without 0007 is crashed by a tag on a toplevel without a window, and the two
 builds below have no list, so they have no tags.
+
+## What 0012 and 0013 do
+
+A POCO X3 NFC (Adreno 618, 120 Hz, touchscreen at 240 reports a second), 2026-12-31. Finger to panel is the time from
+the newest report an app could use to the refresh its frame is shown at, traced through the kernel for every refresh of
+a slow drag in Settings; the touchscreen's own delay before it reports is not in it:
+
+| | before | with 0012 and 0013 |
+| --- | --- | --- |
+| finger to panel, four drags each | 23.6 to 25.4 ms | 9.2 to 10.7 ms |
+| the same frame shown twice, of about 325 refreshes | 2 to 6 | 0 |
+| page behind the finger, slow reading stroke | 20 to 24 px | 1.3 to 3.3 px |
+| page behind the finger, to and fro twice a second | 47 to 52 px | 8 to 11 px |
+| page behind the finger, strokes as people make them | 18 to 28 px | 8 to 12 px |
+| fling in an app | 116 to 120 frames/s | 114 to 119 |
+
+What it costs: a finger that stops dead is passed for a moment. In the traces that was 20 px from 1500 px/s, and up to 50
+from 3800 px/s to nothing within one report, which a script can do and a hand cannot; the page is back under the finger
+80 ms later. At two turns a second it stays within some 14 px, with single frames at 35 as it sets off again. Closing the app drawer and going home lose up to about 5 frames a second of 117.
+One drag of 13 with this design (none of the four with the patches as they are here) stayed at two refreshes, 20 ms.
 
 ## What 0010 and 0011 save
 

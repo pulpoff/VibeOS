@@ -1,0 +1,6 @@
+# patches/mutter/mobile-only: the patches of this folder for mutter-mobile 51.1.mobile.22 alone, one file name a line.
+# They change src/wayland/meta-wayland.c where mutter-mobile differs from Debian's mutter 51.0-3 (on_presented,
+# on_frame_discarded), so image/build-mutter.sh leaves them out of Debian's mutter, and image/test/mutter-close-test.sh
+# applies them to mutter-mobile only. image/build-mobile.sh takes every patch.
+0012-touch-app-and-compositor-share-one-refresh-while-a-finger-is-down.patch
+0013-seat-impl-show-a-finger-where-it-will-be-when-the-frame-is-on-the-panel.patch

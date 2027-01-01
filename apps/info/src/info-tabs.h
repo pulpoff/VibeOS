@@ -58,6 +58,8 @@ typedef struct {
   char    *package_version;       /* the vibeos package's, "1:0.2.4+1", or NULL */
   char    *package_name;          /* the package it came from */
   gboolean packages_read;
+  /* the hardware monitors' sensors, read again only when a monitor comes or goes: their names do not change */
+  GPtrArray *monitors, *monitors_of;
 } InfoState;
 
 InfoState  *info_state_new   (void);

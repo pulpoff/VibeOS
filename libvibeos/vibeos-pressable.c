@@ -136,7 +136,7 @@ on_lost (GtkGesture *gesture, gpointer unused, VibeosPressable *self)
     return;
   self->down = FALSE;
   clear_timeouts (self);
-  vibeos_ripple_release (&self->ripple);
+  vibeos_ripple_lose (&self->ripple);
 }
 
 /* A finger that moves stays a tap for as long as it is on the widget or within the touch slop around it, as an Android

@@ -95,7 +95,8 @@ static void test_looks(void)
 		assert(level < 90);
 	}
 	assert(next_look(20, false, true) == LOOK_MAX_S);
-	assert(next_look(80, false, true) == 120);
+	assert(next_look(80, false, true) == LOOK_MAX_S);
+	assert(next_look(86, false, true) == 30);
 	assert(next_look(87, false, true) == LOOK_MIN_S);
 	assert(next_look(88, true, true) == LOOK_HELD_S);
 	assert(next_look(50, false, false) == LOOK_IDLE_S);

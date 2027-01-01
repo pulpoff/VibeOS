@@ -1,0 +1,521 @@
+From: pulpoff <40654959+pulpoff@users.noreply.github.com>
+Subject: [PATCH] seat-impl: Show a finger where it will be when the frame is on the panel
+
+What is drawn for a finger still trails it by a refresh and the age of the
+report. With MUTTER_TOUCH_PREDICT=1 each report is moved on to the refresh the
+frame drawn for it is shown at, along the curve through the finger's last
+reports. A finger that slows down is taken to stop, never to turn back; one
+that hardly moves is left where it is, so a tap or a long press sees nothing of
+this. What is shown never moves against the finger: when it stops or turns
+short of where it was expected, what is shown waits for it, and eases back once
+it rests. A touchscreen says nothing while a finger rests, so a timer does that.
+
+The lead is that of 0012 (MUTTER_TOUCH_ONE_REFRESH=1). Fixed memory for each
+finger, a fixed number of steps for each report. Unset, nothing changes.
+
+For mutter-mobile 51.1.mobile.22 with 0001-0012.
+---
+--- a/src/backends/native/meta-seat-impl.c
++++ b/src/backends/native/meta-seat-impl.c
+@@ -42,6 +42,7 @@
+ #include "backends/native/meta-input-thread.h"
+ #include "backends/native/meta-keyboard-a11y-private.h"
+ #include "backends/native/meta-virtual-input-device-native.h"
++#include "backends/native/meta-touch-predict.h"
+ #include "clutter/clutter-mutter.h"
+ #include "core/bell.h"
+ 
+@@ -112,6 +113,9 @@ typedef struct
+ 
+   int seat_slot;
+   graphene_point_t coords;
++
++  ClutterInputDevice *device;
++  MetaTouchTrack track;
+ } MetaTouchState;
+ 
+ typedef struct _MetaSeatImplPrivate
+@@ -132,6 +136,8 @@ typedef struct _MetaSeatImplPrivate
+   } a11y;
+ 
+   MetaKeymapDescription *keymap_description;
++
++  GSource *touch_rest_source;
+ } MetaSeatImplPrivate;
+ 
+ static void meta_seat_impl_initable_iface_init (GInitableIface *iface);
+@@ -1399,13 +1405,102 @@ meta_seat_impl_notify_discrete_scroll_in_impl (MetaSeatImpl        *seat_impl,
+ }
+ 
+ static gboolean
+-update_touch_state (MetaSeatImpl     *seat_impl,
+-                    ClutterEventType  evtype,
+-                    int               slot,
+-                    float            *x,
+-                    float            *y)
++touch_rest_dispatch (GSource     *source,
++                     GSourceFunc  callback,
++                     gpointer     user_data);
++
++static GSourceFuncs touch_rest_funcs = {
++  .dispatch = touch_rest_dispatch,
++};
++
++/* A touchscreen says nothing while a finger rests: when no report came for a
++ * while, what is shown ahead of the finger has to come back to it */
++static void
++watch_touch_rest (MetaSeatImpl *seat_impl,
++                  int64_t       ready_time_us)
++{
++  MetaSeatImplPrivate *priv = meta_seat_impl_get_instance_private (seat_impl);
++
++  if (!priv->touch_rest_source)
++    {
++      priv->touch_rest_source = g_source_new (&touch_rest_funcs,
++                                              sizeof (GSource));
++      g_source_set_callback (priv->touch_rest_source, NULL, seat_impl, NULL);
++      g_source_set_static_name (priv->touch_rest_source,
++                                "[mutter] Resting touch points");
++      g_source_attach (priv->touch_rest_source, seat_impl->input_context);
++    }
++
++  g_source_set_ready_time (priv->touch_rest_source, ready_time_us);
++}
++
++static gboolean
++touch_rest_dispatch (GSource     *source,
++                     GSourceFunc  callback,
++                     gpointer     user_data)
++{
++  MetaSeatImpl *seat_impl = user_data;
++  MetaSeatImplPrivate *priv = meta_seat_impl_get_instance_private (seat_impl);
++  int64_t now_us = g_get_monotonic_time ();
++  int64_t next_us = -1;
++  GHashTableIter iter;
++  gpointer value;
++
++  g_source_set_ready_time (source, -1);
++  if (!priv->touch_states)
++    return G_SOURCE_CONTINUE;
++
++  g_hash_table_iter_init (&iter, priv->touch_states);
++  while (g_hash_table_iter_next (&iter, NULL, &value))
++    {
++      MetaTouchState *state = value;
++      MetaTouchTrack *track = &state->track;
++      int64_t interval_us = track->interval_us;
++      float x, y;
++
++      if (!track->is_ahead)
++        continue;
++
++      x = track->positions[0][track->head];
++      y = track->positions[1][track->head];
++      meta_touch_track_move (track, now_us,
++                             meta_touch_predict_get_lead_us (now_us),
++                             &x, &y);
++      track->interval_us = interval_us;
++      if (track->is_ahead)
++        next_us = now_us + interval_us;
++
++      g_rw_lock_writer_lock (&seat_impl->state_lock);
++      state->coords.x = x;
++      state->coords.y = y;
++      g_rw_lock_writer_unlock (&seat_impl->state_lock);
++
++      queue_event (seat_impl,
++                   clutter_event_touch_new (CLUTTER_TOUCH_UPDATE,
++                                            CLUTTER_EVENT_NONE,
++                                            now_us,
++                                            state->device,
++                                            GINT_TO_POINTER (MAX (1, state->seat_slot + 1)),
++                                            xkb_state_serialize_mods (seat_impl->xkb, XKB_STATE_MODS_EFFECTIVE) |
++                                            CLUTTER_BUTTON1_MASK,
++                                            GRAPHENE_POINT_INIT (x, y)));
++    }
++
++  g_source_set_ready_time (source, next_us);
++  return G_SOURCE_CONTINUE;
++}
++
++static gboolean
++update_touch_state (MetaSeatImpl       *seat_impl,
++                    ClutterInputDevice *input_device,
++                    ClutterEventType    evtype,
++                    uint64_t            time_us,
++                    int                 slot,
++                    float              *x,
++                    float              *y)
+ {
+   MetaTouchState *touch_state;
++  int64_t rest_us = 0;
+   gboolean retval = FALSE;
+ 
+   g_rw_lock_writer_lock (&seat_impl->state_lock);
+@@ -1419,6 +1514,21 @@ update_touch_state (MetaSeatImpl     *seat_impl,
+ 
+   if (touch_state)
+     {
++      if (evtype == CLUTTER_TOUCH_BEGIN)
++        {
++          touch_state->device = input_device;
++          meta_touch_track_begin (&touch_state->track, time_us, *x, *y);
++        }
++      else if (evtype == CLUTTER_TOUCH_UPDATE &&
++               meta_touch_predict_is_enabled ())
++        {
++          meta_touch_track_move (&touch_state->track, time_us,
++                                 meta_touch_predict_get_lead_us (time_us),
++                                 x, y);
++          if (touch_state->track.is_ahead)
++            rest_us = time_us + touch_state->track.interval_us * 5 / 2;
++        }
++
+       if (evtype == CLUTTER_TOUCH_BEGIN || evtype == CLUTTER_TOUCH_UPDATE)
+         {
+           touch_state->coords.x = (float) *x;
+@@ -1434,6 +1544,9 @@ update_touch_state (MetaSeatImpl     *seat_impl,
+ 
+   g_rw_lock_writer_unlock (&seat_impl->state_lock);
+ 
++  if (rest_us)
++    watch_touch_rest (seat_impl, rest_us);
++
+   return retval;
+ }
+ 
+@@ -1455,7 +1568,7 @@ meta_seat_impl_notify_touch_event_in_impl (MetaSeatImpl       *seat_impl,
+ 
+   modifiers = xkb_state_serialize_mods (seat_impl->xkb, XKB_STATE_MODS_EFFECTIVE);
+ 
+-  if (!update_touch_state (seat_impl, evtype, slot, &x, &y))
++  if (!update_touch_state (seat_impl, input_device, evtype, time_us, slot, &x, &y))
+     return;
+ 
+   if (evtype == CLUTTER_TOUCH_BEGIN ||
+@@ -3371,6 +3484,11 @@ prepare_shutdown_in_impl (GTask *task)
+ 
+   g_clear_pointer (&seat_impl->libinput, libinput_unref);
+   g_clear_pointer (&seat_impl->tools, g_hash_table_unref);
++  if (priv->touch_rest_source)
++    {
++      g_source_destroy (priv->touch_rest_source);
++      g_clear_pointer (&priv->touch_rest_source, g_source_unref);
++    }
+   g_clear_pointer (&priv->touch_states, g_hash_table_destroy);
+   g_clear_pointer (&seat_impl->libinput_source, g_source_destroy);
+   g_clear_object (&seat_impl->keyboard_a11y);
+--- /dev/null
++++ b/src/backends/native/meta-touch-predict.c
+@@ -0,0 +1,241 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++
++/* What is drawn for a finger is on the panel a refresh or more after the
++ * touchscreen reported it, and trails the finger by that much. Here a report is
++ * moved on to where the finger will be when the frame drawn for it is shown,
++ * along the curve through its last reports (least squares, the newest counting
++ * most). A finger that slows down is taken to stop, never to turn back; one
++ * that hardly moves is left where it is, so a tap or a long press sees nothing
++ * of this. And what is shown never moves against the finger: when it stops or
++ * turns short of where it was expected, what is shown waits for it, and eases
++ * back once it rests.
++ *
++ * Fixed memory per finger, a fixed number of steps per report.
++ */
++
++#include "config.h"
++
++#include "backends/native/meta-touch-predict.h"
++
++#include <math.h>
++
++#define WINDOW_S 0.050f         /* the reports the curve is drawn through */
++#define CURVE 0.8f              /* how much of its bend is believed */
++#define STILL 40.f              /* logical px/s: slower moves less and less ahead */
++#define MOST 60.f               /* logical px ahead at most */
++#define N_VETO 5                /* the last reports, whose own speed has a veto */
++#define EASE_S 0.030f
++
++static gint64 last_flip_us;
++static gint64 refresh_us;
++
++/* Only with MUTTER_TOUCH_PREDICT=1: the lead is that of a frame clock whose app
++ * and compositor share one refresh (MUTTER_TOUCH_ONE_REFRESH) */
++gboolean
++meta_touch_predict_is_enabled (void)
++{
++  static int enabled = -1;
++
++  if (enabled == -1)
++    enabled = g_strcmp0 (g_getenv ("MUTTER_TOUCH_PREDICT"), "1") == 0;
++
++  return enabled;
++}
++
++/* From the main thread: when the panel showed the last frame */
++void
++meta_touch_predict_set_flip (int64_t flip_time_us,
++                             int64_t refresh_interval_us)
++{
++  __atomic_store_n (&refresh_us, refresh_interval_us, __ATOMIC_RELAXED);
++  __atomic_store_n (&last_flip_us, flip_time_us, __ATOMIC_RELEASE);
++}
++
++/* From a report until the frame drawn for it is on the panel: apps draw right
++ * after a flip, with the newest report there is, and are shown at the next one */
++int64_t
++meta_touch_predict_get_lead_us (int64_t time_us)
++{
++  int64_t flip_us = __atomic_load_n (&last_flip_us, __ATOMIC_ACQUIRE);
++  int64_t interval_us = __atomic_load_n (&refresh_us, __ATOMIC_RELAXED);
++  int64_t since_us = time_us + 300 - flip_us;
++
++  if (interval_us <= 0)
++    return 0;
++  if (since_us < 0 || since_us > 100000)
++    return interval_us + 1500;
++
++  return flip_us + (since_us + interval_us - 1) / interval_us * interval_us +
++         interval_us - time_us;
++}
++
++static inline int
++nth_last (const MetaTouchTrack *track,
++          int                   n)
++{
++  return (track->head - n + META_TOUCH_TRACK_KEPT) % META_TOUCH_TRACK_KEPT;
++}
++
++static float
++get_speed (const MetaTouchTrack *track,
++           int                   axis)
++{
++  int n = MIN (track->n_reports, N_VETO);
++  float st = 0, sx = 0, stt = 0, stx = 0, det;
++  int i;
++
++  for (i = 0; i < n; i++)
++    {
++      int k = nth_last (track, i);
++      float t = (track->times_us[k] - track->times_us[track->head]) / 1e6f;
++      float x = track->positions[axis][k] - track->positions[axis][track->head];
++
++      st += t;
++      sx += x;
++      stt += t * t;
++      stx += t * x;
++    }
++
++  det = n * stt - st * st;
++  return det > 0 ? (n * stx - st * sx) / det : 0;
++}
++
++static float
++get_distance_ahead (const MetaTouchTrack *track,
++                    int                   axis,
++                    float                 lead_s)
++{
++  double s[5] = { 0, }, b[3] = { 0, };
++  double det, v, a = 0;
++  int i, k, n = 0;
++  float ahead;
++
++  for (i = 0; i < track->n_reports; i++)
++    {
++      int at = nth_last (track, i);
++      double t = (track->times_us[at] - track->times_us[track->head]) / 1e6;
++      double x = track->positions[axis][at] - track->positions[axis][track->head];
++      double w;
++
++      if (-t > WINDOW_S)
++        break;
++
++      w = exp (t * 2 / WINDOW_S);
++      for (k = 0; k < 5; k++)
++        {
++          s[k] += w;
++          if (k < 3)
++            b[k] += w * x;
++          w *= t;
++        }
++      n++;
++    }
++
++  if (n < 4)
++    return 0;
++
++  det = s[0] * s[2] - s[1] * s[1];
++  if (det <= 0)
++    return 0;
++  v = (s[0] * b[1] - s[1] * b[0]) / det;
++
++  det = s[0] * (s[2] * s[4] - s[3] * s[3]) -
++        s[1] * (s[1] * s[4] - s[2] * s[3]) +
++        s[2] * (s[1] * s[3] - s[2] * s[2]);
++  if (det > 1e-18)
++    {
++      double c1 = (s[0] * (b[1] * s[4] - s[3] * b[2]) -
++                   b[0] * (s[1] * s[4] - s[2] * s[3]) +
++                   s[2] * (s[1] * b[2] - s[2] * b[1])) / det;
++      double c2 = (s[0] * (s[2] * b[2] - s[3] * b[1]) -
++                   s[1] * (s[1] * b[2] - s[2] * b[1]) +
++                   b[0] * (s[1] * s[3] - s[2] * s[2])) / det;
++
++      v += CURVE * (c1 - v);
++      a = 2 * CURVE * c2;
++    }
++
++  if (a * v < 0)
++    lead_s = MIN (lead_s, fabs (v / a));
++
++  ahead = (v * lead_s + a * lead_s * lead_s / 2) *
++          MIN (1.0, (v / STILL) * (v / STILL));
++  return CLAMP (ahead, -MOST, MOST);
++}
++
++static float
++show (MetaTouchTrack *track,
++      int             axis,
++      float           lead_s,
++      float           since_s)
++{
++  float at = track->positions[axis][track->head];
++  float speed, ahead, most, step;
++
++  if (track->n_reports < 4)
++    return at;
++
++  speed = get_speed (track, axis);
++  ahead = get_distance_ahead (track, axis, lead_s);
++  most = fabsf (speed) * lead_s * 1.15f;
++  ahead = ahead * speed <= 0 ? 0 : CLAMP (ahead, -most, most);
++  step = at + ahead - track->shown[axis];
++
++  if (fabsf (speed) < STILL)
++    return track->shown[axis] + step * (1 - expf (-since_s / EASE_S));
++  if (step * speed <= 0)
++    return track->shown[axis];
++
++  most = fabsf (speed) * since_s * 4 + 0.7f;
++  return track->shown[axis] + CLAMP (step, -most, most);
++}
++
++void
++meta_touch_track_begin (MetaTouchTrack *track,
++                        int64_t         time_us,
++                        float           x,
++                        float           y)
++{
++  *track = (MetaTouchTrack) {
++    .n_reports = 1,
++    .interval_us = 12000,
++    .times_us[0] = time_us,
++    .positions = { { x }, { y } },
++    .shown = { x, y },
++    .shown_time_us = time_us,
++  };
++}
++
++void
++meta_touch_track_move (MetaTouchTrack *track,
++                       int64_t         time_us,
++                       int64_t         lead_us,
++                       float          *x,
++                       float          *y)
++{
++  int64_t since_us = MAX (time_us - track->times_us[track->head], 0);
++  float since_s = MAX (time_us - track->shown_time_us, 0) / 1e6f;
++  int axis;
++
++  if (since_us < 36000)
++    track->interval_us =
++      CLAMP (track->interval_us + (since_us - track->interval_us) / 4, 4000, 12000);
++
++  track->head = (track->head + 1) % META_TOUCH_TRACK_KEPT;
++  track->n_reports = MIN (track->n_reports + 1, META_TOUCH_TRACK_KEPT);
++  track->times_us[track->head] = time_us;
++  track->positions[0][track->head] = *x;
++  track->positions[1][track->head] = *y;
++
++  track->is_ahead = FALSE;
++  for (axis = 0; axis < 2; axis++)
++    {
++      track->shown[axis] = show (track, axis, lead_us / 1e6f, since_s);
++      if (fabsf (track->shown[axis] - track->positions[axis][track->head]) > 0.2f)
++        track->is_ahead = TRUE;
++    }
++  track->shown_time_us = time_us;
++
++  *x = track->shown[0];
++  *y = track->shown[1];
++}
+--- /dev/null
++++ b/src/backends/native/meta-touch-predict.h
+@@ -0,0 +1,37 @@
++/* SPDX-License-Identifier: GPL-2.0-or-later */
++#pragma once
++
++#include <glib.h>
++
++#define META_TOUCH_TRACK_KEPT 16
++
++/* A finger's last reports, and where it is shown */
++typedef struct
++{
++  int64_t times_us[META_TOUCH_TRACK_KEPT];
++  float positions[2][META_TOUCH_TRACK_KEPT];
++  int head;
++  int n_reports;
++  float shown[2];
++  int64_t shown_time_us;
++  int64_t interval_us;
++  gboolean is_ahead;
++} MetaTouchTrack;
++
++gboolean meta_touch_predict_is_enabled (void);
++
++void meta_touch_predict_set_flip (int64_t flip_time_us,
++                                  int64_t refresh_interval_us);
++
++int64_t meta_touch_predict_get_lead_us (int64_t time_us);
++
++void meta_touch_track_begin (MetaTouchTrack *track,
++                             int64_t         time_us,
++                             float           x,
++                             float           y);
++
++void meta_touch_track_move (MetaTouchTrack *track,
++                            int64_t         time_us,
++                            int64_t         lead_us,
++                            float          *x,
++                            float          *y);
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -768,6 +768,8 @@ mutter_sources += [
+   'backends/native/meta-secondary-gpu-copy-state.h',
+   'backends/native/meta-seat-impl.c',
+   'backends/native/meta-seat-impl.h',
++  'backends/native/meta-touch-predict.c',
++  'backends/native/meta-touch-predict.h',
+   'backends/native/meta-seat-native.c',
+   'backends/native/meta-seat-native.h',
+   'backends/native/meta-sprite-native.c',
+--- a/src/wayland/meta-wayland.c
++++ b/src/wayland/meta-wayland.c
+@@ -69,6 +69,7 @@
+ #include "wayland/meta-wayland-xdg-foreign.h"
+ #include "wayland/meta-wayland-xdg-session-manager.h"
+ #include "wayland/meta-wayland-xdg-toplevel-tag.h"
++#include "backends/native/meta-touch-predict.h"
+ 
+ #ifdef HAVE_XWAYLAND
+ #include "wayland/meta-wayland-x11-interop.h"
+@@ -612,6 +613,8 @@ on_presented (ClutterStage          *stage,
+       callbacks->flip_time_us = frame_info->presentation_time;
+       callbacks->refresh_interval_us =
+         (int64_t) (G_USEC_PER_SEC / frame_info->refresh_rate);
++      meta_touch_predict_set_flip (callbacks->flip_time_us,
++                                   callbacks->refresh_interval_us);
+     }
+   release_held_frame_callbacks (compositor, stage_view);
+   meta_wayland_presentation_time_notify_frame_presented (compositor,

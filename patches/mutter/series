@@ -9,3 +9,5 @@
 0009-window-actor-wayland-don-t-sync-a-window-actor-that-is-torn-down.patch
 0010-stage-impl-on-adreno-repair-the-bounding-box-instead-of-using-the-stencil.patch
 0011-onscreen-native-an-8-bpc-buffer-for-a-panel-that-shows-no-more.patch
+0012-touch-app-and-compositor-share-one-refresh-while-a-finger-is-down.patch
+0013-seat-impl-show-a-finger-where-it-will-be-when-the-frame-is-on-the-panel.patch

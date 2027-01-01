@@ -34,6 +34,11 @@ test_focus = executable('test-focus', 'test-focus.c', test_schemas, dependencies
 test('focus', find_program('test-live-theme.sh'), args: [test_focus],
   env: test_env + ['GSETTINGS_SCHEMA_DIR=' + meson.current_build_dir()], timeout: 60)
 
+# a hidden window's buffers given back (vibeos-hidden.c), and there again as it is shown, as something in it changes and
+# as the app asks for the renderer; on a headless weston, as focus's. About 40 s of waits
+test_hidden = executable('test-hidden', 'test-hidden.c', include_directories: include_directories('..'), dependencies: vibeos_dep)
+test('hidden', find_program('test-live-theme.sh'), args: [test_hidden], env: test_env + ['GSETTINGS_SCHEMA_DIR='], timeout: 120)
+
 # window mode on a tablet (vibeos-window-mode.h): its rules, then a window put in and out of a window of its own,
 # its × and the ⋮s that move in for it, and its menu row; the display's as test-focus's, the screen a tablet's
 test_window_mode = executable('test-window-mode', 'test-window-mode.c', test_schemas, dependencies: vibeos_dep)

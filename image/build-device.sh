@@ -461,6 +461,7 @@ s10e)
 	# brcmfmac as s10e-minimal does, under its lock (s10e-minimal comes from sleepd/, see sleepd below)
 	install -D -m 755 "$T/s10e/s10e-wifi-revive" "$P/usr/local/sbin/s10e-wifi-revive"
 	install -D -m 644 "$T/s10e/s10e-wifi-revive.service" "$P/etc/systemd/system/s10e-wifi-revive.service"
+	install -D -m 644 "$T/s10e/s10e-brcmfmac.conf" "$P/usr/lib/modprobe.d/s10e-brcmfmac.conf"
 	# No speed caps (the owner, 2026-12-24: every core up to its full speed, with schedutil taking them down at idle):
 	# s10e-speed-caps.service (2026-12-19: big cores 1976 MHz, middle 2002) is gone; the postinst below lifts the caps
 	# an upgrade from a package with it leaves set
@@ -727,6 +728,7 @@ poco)
 	install -D -m 644 "$T/poco/61-surya-wowlan.conf" "$P/usr/lib/NetworkManager/conf.d/61-surya-wowlan.conf"
 	# An 8 bpc screen buffer: the panels show no more, and the GPU fills it twice as fast (patches/mutter 0011)
 	install -D -m 644 "$T/poco/60-poco-scanout.conf" "$P/etc/environment.d/60-poco-scanout.conf"
+	install -D -m 644 "$T/poco/60-poco-touch.conf" "$P/etc/environment.d/60-poco-touch.conf"
 	# Its own Wi-Fi, Bluetooth and USB addresses (2026-12-22). The Wi-Fi's was NetworkManager's "stable" one, made from
 	# the machine-id and so new with every install, Bluetooth's bootmac's (from the machine-id too), and the USB
 	# gadget's random at every boot (the computer named its side anew each time). The modem keeps the factory Wi-Fi and
