@@ -836,7 +836,9 @@ show (Page *p)
       /* TRANSLATORS: a row in Settings, Chat model: the model on the phone that answers; under it, whether it is there */
       chip_row (p, 0, _("Answers"));
       /* TRANSLATORS: a row in Settings, Chat model: the model on the phone that looks at photos */
-      chip_row (p, 1, _("Photos"));
+      /* (not where the phone's chip has none that does) */
+      if (dictate_chip_get_state (p->chip, DICTATE_CHIP_EYES) != DICTATE_CHIP_UNKNOWN)
+        chip_row (p, 1, _("Photos"));
     }
   else if (chosen)
     {

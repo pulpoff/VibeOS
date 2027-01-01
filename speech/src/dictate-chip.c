@@ -354,6 +354,15 @@ dictate_chip_cancel (DictateChip *self, const char *id)
 }
 
 gboolean
+dictate_chip_is_downloaded (const char *id)
+{
+  const DictatePack *pack = dictate_chip_pack (id);
+  g_autofree char *dir = pack ? g_build_filename (g_get_user_data_dir (), "vibeos-dictate", pack->place, NULL) : NULL;
+
+  return dir && g_file_test (dir, G_FILE_TEST_IS_DIR);
+}
+
+gboolean
 dictate_chip_remove (DictateChip *self, const char *id, GError **error)
 {
   int i = index_of (id);

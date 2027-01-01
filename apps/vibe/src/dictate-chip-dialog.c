@@ -43,6 +43,9 @@ dictate_chip_dialog_new (const char *id)
   if (state == DICTATE_CHIP_ABSENT && dictate_pack_size (pack) > LARGE)
     message = g_strdup_printf ("%s\n\n%s\n\n%s", what, _("Use Wi-Fi: it is large. You can go on using the phone while "
                                                          "it comes."), facts);
+  else if (state == DICTATE_CHIP_READY && !dictate_chip_is_downloaded (id))
+    /* (it came with the system: no size and no place it was downloaded from) */
+    message = g_strdup_printf ("%s\n\n%s", what, dictate_chip_licence (id));
   else
     message = g_strdup_printf ("%s\n\n%s", what, facts);
   vibeos_dialog_set_message (dialog, message);
@@ -58,7 +61,8 @@ dictate_chip_dialog_new (const char *id)
     }
   else
     {
-      vibeos_dialog_add_button (dialog, _("Remove"), DICTATE_CHIP_RESPONSE_REMOVE);
+      if (dictate_chip_is_downloaded (id))
+        vibeos_dialog_add_button (dialog, _("Remove"), DICTATE_CHIP_RESPONSE_REMOVE);
       vibeos_dialog_add_button (dialog, _("Close"), VIBEOS_RESPONSE_CANCEL);
     }
   g_object_set_data_full (G_OBJECT (dialog), "dictate-chip", g_strdup (id), g_free);

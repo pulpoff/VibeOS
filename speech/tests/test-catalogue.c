@@ -659,6 +659,8 @@ test_chip (void)
   in_use = dictate_catalogue_in_use (settings, "de", DICTATE_OPTION_RECOGNISER);
   g_assert_cmpstr (in_use, ==, "vosk-model-small-de-0.15");
   g_clear_pointer (&in_use, g_free);
+  /* a model the service does not name is not on offer */
+  g_assert_cmpint (dictate_chip_get_state (chip, DICTATE_CHIP_EYES), ==, DICTATE_CHIP_UNKNOWN);
   /* Hebrew it does not know; Russian's voice is being made ready */
   g_assert_null (dictate_catalogue_find ("he", DICTATE_OPTION_RECOGNISER, DICTATE_NPU_HEARING));
   g_assert_cmpint (dictate_chip_get_state (chip, DICTATE_NPU_RUSSIAN), ==, DICTATE_CHIP_PREPARING);
@@ -668,7 +670,9 @@ test_chip (void)
   g_clear_pointer (&option, dictate_option_free);
 
   /* ready: what German, and each of the others, uses, unless another is chosen */
+  g_assert_false (dictate_chip_is_downloaded (DICTATE_NPU_HEARING));
   file = put (TRUE, "npu/" DICTATE_NPU_HEARING "/hear.bin", 100);
+  g_assert_true (dictate_chip_is_downloaded (DICTATE_NPU_HEARING));
   dir = g_path_get_dirname (file);
   option = dictate_catalogue_find ("de", DICTATE_OPTION_RECOGNISER, DICTATE_NPU_HEARING);
   g_assert_nonnull (option);

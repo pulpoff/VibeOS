@@ -58,6 +58,9 @@ void               dictate_chip_download    (DictateChip *self, const char *id);
 void               dictate_chip_cancel      (DictateChip *self, const char *id);
 /* one that failed to be made ready is tried once more */
 void               dictate_chip_retry       (DictateChip *self);
+/* it lies among the user's files, downloaded: FALSE for one that came with the system (a phone's own package may bring
+ * its models), which is not Vibe's to remove */
+gboolean           dictate_chip_is_downloaded (const char *id);
 /* takes it off the phone */
 gboolean           dictate_chip_remove      (DictateChip *self, const char *id, GError **error);
 
