@@ -9,6 +9,10 @@
 #define DESCRIPTION     "npu.json"
 #define TIMEOUT         60      /* seconds: a start of the service (about 3) and the longest request, behind another */
 
+/* where the service listens when it is the system's and not the session's: a chip that only root may open, as the
+ * Galaxy S10e's neural processor (npu/exynos9820) */
+#define SYSTEM_SOCKET   "/run/vibeos-npu/api"
+
 /* the chip's models that hear and speak: the languages, and the file that is there once the service has made it */
 static const struct {
   const char *id, *file;
@@ -27,8 +31,9 @@ GSocketConnectable *
 dictate_npu_address (void)
 {
   g_autofree char *path = g_build_filename (g_get_user_runtime_dir (), "vibeos-npu", "api", NULL);
+  gboolean system = !g_file_test (path, G_FILE_TEST_EXISTS) && g_file_test (SYSTEM_SOCKET, G_FILE_TEST_EXISTS);
 
-  return G_SOCKET_CONNECTABLE (g_unix_socket_address_new (path));
+  return G_SOCKET_CONNECTABLE (g_unix_socket_address_new (system ? SYSTEM_SOCKET : path));
 }
 
 static int
@@ -97,12 +102,15 @@ dictate_npu_free (DictateNpu *self)
   g_free (self);
 }
 
-/* `url` is one on the phone itself: 127.0.0.1 written out, so that no name can lead elsewhere */
+/* `url` is one on the phone itself: the chip's service, whose socket it is, or 127.0.0.1 written out, so that no name
+ * can lead elsewhere */
 static gboolean
 on_this_phone (const char *url)
 {
   g_autoptr (GUri) uri = url ? g_uri_parse (url, G_URI_FLAGS_NONE, NULL) : NULL;
 
+  if (!g_strcmp0 (url, DICTATE_NPU_CHIP_URL))
+    return TRUE;
   return uri && g_str_equal (g_uri_get_scheme (uri), "http") && !g_uri_get_userinfo (uri) &&
          !g_strcmp0 (g_uri_get_host (uri), "127.0.0.1");
 }

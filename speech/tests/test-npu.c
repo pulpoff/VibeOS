@@ -31,7 +31,8 @@ test_address (void)
   static const char *const ELSEWHERE[] = {
     "{ \"url\": \"http://192.168.1.2:8000/v1\" }", "{ \"url\": \"https://example.org/v1\" }",
     "{ \"url\": \"http://localhost:8000/v1\" }", "{ \"url\": \"http://127.0.0.1.example.org/v1\" }",
-    "{ \"url\": \"http://127.0.0.1@example.org/v1\" }", "{ \"url\": \"file:///v1\" }", "{ \"url\": 7 }",
+    "{ \"url\": \"http://127.0.0.1@example.org/v1\" }", "{ \"url\": \"http://vibeos-npu.example.org/v1\" }",
+    "{ \"url\": \"http://vibeos-npu/v1/elsewhere\" }", "{ \"url\": \"file:///v1\" }", "{ \"url\": 7 }",
     "{ \"title\": \"no address\" }", "[]", "",
   };
   g_autoptr (DictateNpu) npu = read_text ("{ \"url\": \"http://127.0.0.1:8000/v1/\", \"title\": \"T\","
@@ -43,6 +44,13 @@ test_address (void)
   g_assert_null (npu->licence);
   g_assert_cmpstr (npu->voice, ==, "ru");
   g_assert_cmpuint (g_strv_length (npu->voices), ==, 2);
+  /* the chip's own service, by the name its socket goes by */
+  {
+    g_autoptr (DictateNpu) chip = read_text ("{ \"url\": \"" DICTATE_NPU_CHIP_URL "\" }", NULL);
+
+    g_assert_nonnull (chip);
+    g_assert_cmpstr (chip->url, ==, DICTATE_NPU_CHIP_URL);
+  }
   for (guint i = 0; i < G_N_ELEMENTS (ELSEWHERE); i++)
     {
       g_autoptr (GError) error = NULL;

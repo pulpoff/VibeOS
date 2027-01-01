@@ -1,0 +1,295 @@
+{
+ "phone_from": "cases.json",
+ "cases": [
+  {
+   "id": "ru-time",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Который час?",
+     "tools": [
+      "get_time"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ru-battery",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Сколько осталось заряда?",
+     "tools": [
+      "get_battery"
+     ],
+     "reply_any": [
+      "64",
+      "процент",
+      "%"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ru-alarm",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Поставь будильник на половину восьмого утра.",
+     "tools": [
+      "set_alarm"
+     ],
+     "args": {
+      "set_alarm": {
+       "time": "07:30"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ru-timer",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Поставь таймер на пять минут.",
+     "tools": [
+      "set_timer"
+     ],
+     "args": {
+      "set_timer": {
+       "minutes": "5"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ru-call-back",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Кто мне звонил последним?",
+     "tools": [
+      "get_recent_calls"
+     ],
+     "reply_any": [
+      "Анна",
+      "Anna",
+      "Бекер"
+     ]
+    },
+    {
+     "say": "Перезвони ей.",
+     "tools": [
+      "propose_call"
+     ],
+     "args": {
+      "propose_call": {
+       "to": "Anna|Анн"
+      }
+     },
+     "propose": true
+    }
+   ]
+  },
+  {
+   "id": "ru-call",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Позвони Максу.",
+     "tools": [
+      "propose_call"
+     ],
+     "args": {
+      "propose_call": {
+       "to": "Max|Макс"
+      }
+     },
+     "propose": true
+    }
+   ]
+  },
+  {
+   "id": "ru-text",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Напиши Максу, что я опоздаю на десять минут.",
+     "tools": [
+      "propose_message"
+     ],
+     "args": {
+      "propose_message": {
+       "to": "Max|Макс"
+      }
+     },
+     "propose": true
+    }
+   ]
+  },
+  {
+   "id": "ru-unread",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Есть новые сообщения?",
+     "tools_any": [
+      "get_messages",
+      "what_did_i_miss"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ru-weather",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Какая сегодня погода?",
+     "tools": [
+      "get_weather"
+     ],
+     "reply_any": [
+      "9",
+      "11"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ru-bt",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Выключи блютус.",
+     "tools": [
+      "set_wifi_bluetooth"
+     ],
+     "args": {
+      "set_wifi_bluetooth": {
+       "radio": "bluetooth"
+      }
+     }
+    }
+   ]
+  },
+  {
+   "id": "ru-event",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Запиши в календарь стрижку послезавтра в десять утра.",
+     "tools": [
+      "propose_event"
+     ],
+     "propose": true
+    }
+   ]
+  },
+  {
+   "id": "ru-tomorrow",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Что у меня завтра в календаре?",
+     "tools": [
+      "get_events"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ru-torch",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Включи фонарик.",
+     "tools": [
+      "set_flashlight"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ru-app",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Открой камеру.",
+     "tools": [
+      "open_app"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ru-volume",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Сделай потише.",
+     "tools": [
+      "set_volume"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ru-capital",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Какая столица у Австралии?",
+     "none": true,
+     "reply_any": [
+      "Канберр"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "ru-joke",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Расскажи короткую шутку.",
+     "none": true
+    }
+   ]
+  },
+  {
+   "id": "ru-thanks",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Спасибо!",
+     "none": true
+    }
+   ]
+  },
+  {
+   "id": "ru-advice",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Как быстрее уснуть?",
+     "none": true
+    }
+   ]
+  },
+  {
+   "id": "ru-cancel",
+   "lang": "ru",
+   "turns": [
+    {
+     "say": "Удали будильник на 6:45.",
+     "tools": [
+      "cancel_alarm"
+     ]
+    }
+   ]
+  }
+ ]
+}
