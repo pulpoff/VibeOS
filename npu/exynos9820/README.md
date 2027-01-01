@@ -7,7 +7,7 @@ the socket `/run/vibeos-npu/api` (`../API.md`), starts with the first request, h
 | Request | What it does |
 |---|---|
 | `POST /v1/chat/completions` | LFM3, streamed or whole, with tools |
-| `POST /v1/audio/transcriptions` | Parakeet: a WAV file, or raw 16-bit samples at 16 kHz |
+| `POST /v1/audio/transcriptions` | Parakeet: a WAV file, or raw 16-bit samples at 16 kHz. `language` and `quick` are ignored: it hears the language by itself, and takes as long either way |
 | `POST /v1/audio/speech` | tiny-voca: phoneme numbers with their stress to 16-bit samples at 24 kHz. libvibeos-speech makes the phonemes |
 | `GET /v1/models` | the chip and its models, as in `../API.md` |
 
