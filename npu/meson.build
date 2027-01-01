@@ -26,8 +26,12 @@ install_data('convert/tables/classes.u32', 'convert/tables/order.i32', 'convert/
 clang = find_program('clang')
 lld = find_program('ld.lld')
 python = find_program('python3')
+# all that the DSP's programs are made from: a file missing here means that an old program stays in the phone after a change
+made_from = files('dsp/program.sh', 'dsp/hexver.py', 'dsp/mkq4.py', 'dsp/mkq4n.py', 'dsp/two.ld', 'dsp/llm_hvx.h', 'dsp/ops_hvx.h',
+                  'engine/draft.c', 'engine/draft.h', 'engine/eye.c', 'engine/eye.h', 'engine/llm.c', 'engine/llm.h', 'engine/ops.c', 'engine/ops.h', 'engine/optest.c',
+                  'speech/hear.c', 'speech/hear.h', 'speech/hearfile.h', 'speech/letters.h', 'speech/ops.c', 'speech/ops.h', 'speech/say.c', 'speech/say.h', 'speech/sayfile.h')
 foreach name : ['llm', 'hear', 'say']
-  custom_target(name, output: 'lib@0@_skel.so'.format(name), depend_files: files('dsp/@0@_skel.c'.format(name)),
+  custom_target(name, output: 'lib@0@_skel.so'.format(name), depend_files: files('dsp/@0@_skel.c'.format(name)) + made_from,
                 command: [files('dsp/program.sh'), clang, lld, python, meson.current_source_dir(), '@PRIVATE_DIR@', name, '@OUTPUT@'],
                 install: true, install_dir: programs)
 endforeach

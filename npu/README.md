@@ -23,7 +23,7 @@ Another phone is one more file: `server/engine.h` is all the server asks of a ch
 - `convert/`: LiquidAI's 4-bit GGUF files -> the engine's files, in C, on the phone: about 135 MB of memory. `tables/` holds the order of the words (frequent ones
   first), and the ranges of the eye's inner values on 40 pictures. `hear.c`, `say.c`: ONNX files -> the speech engines' files, each inner value's range
   measured on real speech (`test/measure.c`).
-- `test/`: `test-prompt.c` (no model needed), `ask.py` (asks the running service, scores Vibe's test requests), `host/check.sh` (the DSP's program on an ARM
+- `test/`: `test-prompt.c` (no model needed), `ask.py` (asks the running service, scores Vibe's test requests), `later.py` (the same behind other questions), `facts.py` (questions about the world in Russian), `host/check.sh` (the DSP's program on an ARM
   computer under the compiler's memory, alignment and thread checkers).
 
 The weights are not here. LFM3: LFM Open License v1.0, commercial use only below 10 million US dollars of yearly revenue. The FastConformer: CC BY 4.0
@@ -38,6 +38,8 @@ The weights are not here. LFM3: LFM Open License v1.0, commercial use only below
 | reading | about 40 to 60 tokens a second, slower behind a long text |
 | actions | 87 of 91 of Vibe's own test requests get the right one of 32 (English, German, Spanish) |
 | plain questions | 23 of 35 left without an action; the others mostly open a card to confirm or look something up needlessly |
+| the same behind two or three other questions | @MID@ |
+| questions about the world in Russian | @FACTS@ |
 | spoken request to spoken answer | an alarm in 2.8 s, 17 x 23 in 1.7 s, with speech recognition and voice on the same DSP |
 | a question about a picture | answered in 5 to 6 s: the eye looks for 1.5 s (784 patches), then its 196 rows are read like words; 2.4 s more for the first one, when the model that sees comes in |
 | hearing | 10 to 12 times faster than speech: 5 seconds in 0.4 s (0.3 s for a first look while somebody still speaks), a minute in 7 s; the first request 0.3 s more |
@@ -59,7 +61,24 @@ LFM3 chooses the right action well and reads numbers badly ("half past seven" be
 - after a web search that failed, asks for one or two sentences from what the model knows, in the language of the question: it thought aloud about the
   error for half a minute; a look-up that failed is not tried again in the same turn;
 - answers again without actions when a mere look-up led by little ("Thank you!" -> the time);
+- judges each new question on its own, see below; puts a question about the world in Russian into English first;
 - keeps the state behind the list of actions in a file: read once (about 30 s; Vibe has it done when the model is chosen), then 20 ms.
+
+## An order after other questions
+
+Asked alone, an order leads plain words by 7 to 12 (natural units) and small talk does not. Behind two ordinary questions and answers the same orders fall
+by about 12: LFM3 then says "the timer is set" and calls nothing, or writes the action's name as text. Single requests never show it. So the state before the
+newest question is kept (17 MB in `XDG_RUNTIME_DIR`, which is memory, gone when the service ends), and the question stands alone behind the instructions first. When an action leads by more than 3 it
+is carried out from there, as well as if it had been asked alone. An order with a word that points back ("call him", "one more") is written in the
+conversation instead, its first word given. Everything else is answered in the conversation as before. It costs about 0.6 s for each answer after the first one.
+
+## Russian questions by way of English
+
+LFM3 knows in English much of what it gets wrong in Russian ("the Hermitage is in Moscow", "spiders have no legs"). A short question with a question word and nothing about the user,
+this phone, today or what was said before is put into English together with its answer, in one go and a few words ("What is the capital of Kenya? Nairobi."). That stands behind the
+question as a note, and the answer is given in Russian. It keeps its place there: Vibe does not know it, so the server puts it back in later requests. While such an
+answer is written, pieces of words with Latin letters are left out of the choice: "Каир" instead of "Cairo", which the Russian voice cannot read. Signs like Au may
+stay. What remains wrong is mostly the way back: where the model does not know the Russian word, it now takes a wrong one (a cheetah became a bull).
 
 ## The drafter
 

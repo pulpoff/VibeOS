@@ -193,14 +193,21 @@ static void models(struct conn *c, int again)	/* again: what failed is tried onc
 /* ---- a chat: the picture is looked at, the beginning that every request shares is read (or comes from its file), then words are written */
 static struct prompt prompt; static struct { const void *tok; const int32_t *order; } vocabulary[2];
 static struct chat {
-	enum { LOOKING, READING, WRITING, AGAIN, LOADING } doing; int hush;		/* 1: it thinks aloud without being asked to; 2: stopped once */ const char *body; uint64_t picture; int have, upto, model, max, n, shown, len, sent, calls; char said[SAID]; double began, first; } chat;
-static const char *state_name(int upto)		/* the kept text after prompt.text[0..upto), named by what was read */
+	enum { LOOKING, READING, WRITING, AGAIN, LOADING, KEEPING, ALONE, LEARNING, ASIDE } doing;
+	int order;		/* asked on its own, the newest question is an order, and it leans on what was said before */
+	int peek;		/* only the first word is looked at, unless it begins an action */
+	float lead;		/* by how much it was one */
+	int hush;		/* 1: it thinks aloud without being asked to; 2: stopped once */ const char *body; uint64_t picture; int have, upto, model, max, n, shown, len, sent, calls; char said[SAID]; double began, first; } chat;
+static const char *state_of(const char *text, int n)		/* the file that keeps what the engine knows after this text */
 {
-	static char p[2][256]; static int i; const uint64_t h = hash(prompt.text, upto);
+	static char p[2][256]; static int i; const uint64_t h = hash(text, n);
 	i ^= 1;
 	snprintf(p[i], sizeof p[i], "%s/%016llx.%d.%s", cache, (unsigned long long)h, chat.model, engine_here->state);
 	return p[i];
 }
+static const char *state_name(int upto) { return state_of(prompt.text, upto); }
+static char place[200];		/* what the engine knows before the newest question, while that is looked at on its own: in memory, gone when we are */
+static struct { int len, model; uint64_t text; } placed;	/* after which text */
 static void states_clean(void)		/* they are large, and yesterday's date is never asked for again: the newest few stay */
 {
 	struct { char n[64]; time_t t; } f[STATES]; int k = 0; char p[512]; DIR *d = opendir(cache); struct stat st;
@@ -212,56 +219,126 @@ static void states_clean(void)		/* they are large, and yesterday's date is never
 	}
 	closedir(d);
 }
+static int encode_text(const char *t, int n, int max) { return tok_encode(vocabulary[chat.model].tok, t, n, 1, sh->tokens, max); }
 static int encode(int from, int to, int max)
 {
 	const char k = prompt.text[to]; prompt.text[to] = 0;
-	const int n = tok_encode(vocabulary[chat.model].tok, prompt.text + from, to - from, 1, sh->tokens, max);
+	const int n = encode_text(prompt.text + from, to - from, max);
 	prompt.text[to] = k;
 	return n;
 }
 static void chat_read(int from, int to)		/* text[from..to) after the kept text[0..from) */
 {
-	chat.doing = READING; chat.upto = to; sh->model = chat.model;
+	chat.doing = READING; chat.upto = to; sh->model = chat.model; sh->on = 0;
 	snprintf(sh->from, sizeof sh->from, "%s", from ? state_name(from) : "");
 	snprintf(sh->keep, sizeof sh->keep, "%s", state_name(to));
 	sh->n = encode(from, to, E_CTX - 1024);
 	fprintf(stderr, "a new beginning: %d tokens to read\n", sh->n);
 	engine_do(chats, JOB_READ);
 }
+static int no_latin(int32_t *to, int act)	/* for an answer in Russian: names in it are written in Russian letters, or the voice stumbles over them.  And no action */
+{
+	static uint32_t bits[E_VOCABULARY / 32]; static int made; int n;
+	_Static_assert(E_VOCABULARY / 32 <= E_RULES, "it takes the rules' place");
+	if (!made) for (int t = !(made = 1); t < E_VOCABULARY; t++) {
+		const char *w = tok_text(vocabulary[MODEL_WORDS].tok, vocabulary[MODEL_WORDS].order, t, &n);
+		if (!n) bits[t >> 5] |= 1u << (t & 31);		/* there is no such word */
+		for (int i = 0; i < n && *w != '<'; i++) if ((w[i] | 32) >= 'a' && (w[i] | 32) <= 'z') { bits[t >> 5] |= 1u << (t & 31); break; }
+	}
+	bits[act >> 5] |= 1u << (act & 31);
+	memcpy(to, bits, sizeof bits);
+	return 1;
+}
+static int goes_on(int upto)	/* does text[0..upto) begin with what stands in the chip? */
+{
+	return live.len && live.len < upto && live.model == chat.model && live.picture == chat.picture && !memcmp(live.text, prompt.text, live.len);
+}
+static void now_live(int upto) { live.model = chat.model; live.picture = chat.picture; live.len = upto; memcpy(live.text, prompt.text, upto); }
+static int placed_in(int upto) { return placed.len && placed.len < upto && placed.model == chat.model && !chat.picture && placed.text == hash(prompt.text, placed.len) ? placed.len : 0; }
+static int room(void) { return E_CTX - chat.max - 1200; }
 static void chat_write(int doing)
 {
-	const void *tok = vocabulary[chat.model].tok; const int room = E_CTX - chat.max - 1200;
-	const char *from = state_name(prompt.fixed);
+	const void *tok = vocabulary[chat.model].tok; int32_t *t = sh->tokens, act[4] = { 0 };
+	const int start = placed_in(prompt.len); const char *from = start ? place : state_name(prompt.fixed);
 	snprintf(sh->from, sizeof sh->from, "%s", from); utimensat(AT_FDCWD, from, NULL, 0);
-	int n = encode(prompt.fixed, prompt.len, room); int32_t *t = sh->tokens;
-	chat.n = n;
-	/* a long conversation loses its oldest questions, eight messages at a time: so it stays the same for the next few */
-	for (int skip = 8; n >= room && skip < 400; skip += 8) prompt_build(&prompt, chat.body, has("lfm3-vl"), skip), n = chat.n = encode(prompt.fixed, prompt.len, room);
-	sh->on = live.len && live.len < prompt.len && live.model == chat.model && live.picture == chat.picture && !memcmp(live.text, prompt.text, live.len);
-	if (sh->on) n = encode(live.len, prompt.len, room);
-	live.model = chat.model; live.picture = chat.picture; live.len = prompt.len; memcpy(live.text, prompt.text, prompt.len);
+	int n = chat.n = encode(prompt.fixed, prompt.len, room());
+	sh->on = goes_on(prompt.len);
+	if (sh->on || start) n = encode(sh->on ? live.len : start, prompt.len, room());
+	now_live(prompt.len);
 	sh->rows = 0;
 	if (prompt.picture && !sh->on) {		/* the newest picture's mark becomes a row for each square */
 		const int mark = tok_special(tok, "<|image|>"), rows = sh->down * sh->across / 4; int k = n - 1;
 		while (k >= 0 && t[k] != mark) k--;
-		if (k >= 0 && n + rows < room) {
+		if (k >= 0 && n + rows < room()) {
 			memmove(t + k + rows, t + k + 1, 4 * (n - k - 1));
 			for (int i = 0; i < rows; i++) t[k + i] = -1 - i;
 			n += rows - 1; sh->rows = rows;
 		}
 	}
-	int32_t act[4] = { 0 }; tok_encode(tok, "<tool_call>", 11, 1, act, 4);
+	tok_encode(tok, "<tool_call>", 11, 1, act, 4);
 	chat.doing = doing; chat.shown = chat.len = chat.sent = chat.calls = 0; chat.first = 0; *chat.said = 0;
 	sh->model = chat.model; sh->n = n; sh->max = chat.max + (prompt.thinks ? THOUGHT : 0); sh->end = tok_special(tok, "<|im_end|>");
-	sh->act = prompt.tools ? act[0] : 0; sh->bar = doing == AGAIN ? 99 : 1;
-	sh->nrules = prompt_rules(&prompt, tok, t + n, E_RULES, &sh->lrules);
+	sh->act = prompt.tools ? act[0] : 0; sh->bar = doing == AGAIN || prompt.known ? 99 : chat.order ? E_ALWAYS : 1; sh->peek = chat.peek;
+	sh->nrules = sh->lrules = sh->without = 0;
+	if (prompt.known == 1) sh->without = no_latin(t + n, act[0]), sh->act = 0;
+	else if (!prompt.known) sh->nrules = prompt_rules(&prompt, tok, t + n, E_RULES, &sh->lrules);
 	engine_do(chats, JOB_WRITE);
+}
+static void short_job(int doing, const char *from, int n, int max)	/* a few words outside the conversation */
+{
+	chat.doing = doing; chat.shown = chat.len = 0; *chat.said = 0; live.len = 0;
+	snprintf(sh->from, sizeof sh->from, "%s", from); utimensat(AT_FDCWD, from, NULL, 0);
+	sh->model = chat.model; sh->n = n; sh->max = max; sh->end = tok_special(vocabulary[chat.model].tok, "<|im_end|>");
+	sh->on = sh->act = sh->rows = sh->nrules = sh->lrules = sh->peek = sh->without = 0;
+}
+/* After a few questions the model forgets that it can act: an order that leads plain words by ten when asked alone is then answered with "done", or with
+ * the action's name as text.  So what was said before is kept in memory, and the newest question stands on its own
+ * first: when it is an order, it is carried out like that, unless it leans on what was said before ("call him") */
+static void chat_alone(void)
+{
+	int32_t act[4] = { 0 }; const void *tok = vocabulary[chat.model].tok; tok_encode(tok, "<tool_call>", 11, 1, act, 4);
+	chat.sent = chat.calls = 0; chat.first = 0;
+	short_job(ALONE, state_name(prompt.fixed), encode(prompt.turn, prompt.len, room()), chat.max);
+	sh->act = act[0]; sh->bar = 3; sh->peek = 1;		/* of Vibe's 91 test orders 90 lead by more, of 35 other questions 12, most of them orders with something missing */
+	sh->nrules = prompt_rules(&prompt, tok, sh->tokens + sh->n, E_RULES, &sh->lrules);
+	engine_do(chats, JOB_WRITE);
+}
+static void chat_keep(void)
+{
+	const int start = placed_in(prompt.turn + 1);
+	if (start == prompt.turn) { chat_alone(); return; }		/* the same question once more */
+	chat.doing = KEEPING;
+	sh->model = chat.model; sh->on = goes_on(prompt.turn);
+	snprintf(sh->from, sizeof sh->from, "%s", start ? place : state_name(prompt.fixed)); snprintf(sh->keep, sizeof sh->keep, "%s.new", place);
+	sh->n = encode(sh->on ? live.len : start ? start : prompt.fixed, prompt.turn, room());
+	engine_do(chats, JOB_READ);
+}
+static void chat_aside(void)	/* the question in English and its answer, a few words */
+{
+	static char t[1024]; const int all = strlen(prompt_aside); const char *from = state_of(prompt_aside, all);
+	if (access(from, R_OK) && chat.doing != LEARNING) {
+		chat.doing = LEARNING; sh->model = chat.model; sh->on = 0; *sh->from = 0; snprintf(sh->keep, sizeof sh->keep, "%s", from); sh->n = encode_text(prompt_aside, all, E_CTX - 1024);
+		engine_do(chats, JOB_READ); return;
+	}
+	short_job(ASIDE, from, encode_text(t, prompt_aside_ask(&prompt, t, sizeof t), 512), 60);
+	engine_do(chats, JOB_WRITE);
+}
+static void chat_talk(void) { chat.peek = 0; if (prompt.ask) chat_aside(); else chat_write(WRITING); }		/* it is no order */
+static void chat_turn(void)	/* everything before the questions is read: how is the newest one gone about? */
+{
+	/* a long conversation loses its oldest questions, eight messages at a time: so it stays the same for the next few */
+	for (int skip = 8; encode(prompt.fixed, prompt.len, room()) >= room() && skip < 400; skip += 8) prompt_build(&prompt, chat.body, has("lfm3-vl"), skip);
+	if (!prompt.asked || prompt.looked || chat.model != MODEL_WORDS || prompt.known || !(prompt.tools || prompt.ask)) chat_write(WRITING);
+	else if (prompt.turn > prompt.fixed && *place) chat_keep();
+	else if (!prompt.tools) chat_talk();
+	else chat.peek = prompt.ask > 0, chat_write(WRITING);
 }
 static int have(int upto) { return chat.have == upto || !access(state_name(upto), R_OK); }	/* read just now, the engine has it even where the disk is full */
 static void chat_go(void)	/* the state after everything that is the same for every question: kept in its file, or read now, in two parts */
 {
 	if (have(prompt.fixed)) {
-		if (chat.max) { chat_write(WRITING); return; }
+		if (chat.max) { chat_turn(); return; }
+		if (chat.doing != LEARNING && chat.model == MODEL_WORDS && prompt.russian && access(state_of(prompt_aside, strlen(prompt_aside)), R_OK)) { chat_aside(); return; }	/* while nobody waits */
 		chat.doing = LOADING; sh->model = chat.model; snprintf(sh->from, sizeof sh->from, "%s", state_name(prompt.fixed));
 		engine_do(chats, JOB_LOAD);
 	}
@@ -272,7 +349,7 @@ static void chat_begin(struct conn *c)
 {
 	const char *m = js_member(c->body, "max_tokens"); char sum[96], d[160]; const int words = has("lfm3"), sees = engine_here->can >> JOB_LOOK & 1 && has("lfm3-vl");
 	if (!words && !sees) { whole(c, "503 Service Unavailable", "{\"error\":{\"message\":\"The model is not on this phone yet.\",\"code\":\"absent\"}}\n"); return; }
-	chat.began = now(); chat.hush = 0; chat.body = c->body; chat.have = -1; chat.max = m ? atoi(m) : 400; if (chat.max < 0) chat.max = 0; if (chat.max > 1000) chat.max = 1000;	/* 0: only get ready for the question that comes next */
+	chat.began = now(); chat.hush = chat.order = chat.peek = 0; chat.doing = LOOKING; chat.body = c->body; chat.have = -1; chat.max = m ? atoi(m) : 400; if (chat.max < 0) chat.max = 0; if (chat.max > 1000) chat.max = 1000;	/* 0: only get ready for the question that comes next */
 	prompt_build(&prompt, c->body, sees, 0);
 	chat.model = prompt.picture || !words ? MODEL_SEES : MODEL_WORDS;
 	if (!vocabulary[chat.model].tok && !engine_here->vocabulary(dir, chat.model, &vocabulary[chat.model].tok, &vocabulary[chat.model].order)) { whole(c, "500 Internal Server Error", "{\"error\":{\"message\":\"The model's file cannot be read.\"}}\n"); return; }
@@ -301,6 +378,8 @@ static void chat_words(int done)	/* new words since the last look: text goes out
 		if (chat.len + n < SAID - 1) memcpy(s + chat.len, w, n), chat.len += n;
 	}
 	s[chat.len] = 0;
+	if (chat.doing == ASIDE) { if (strchr(s, '\n')) sh->stop = 1; return; }
+	if ((chat.doing == ALONE || chat.peek) && !done) return;
 	if (prompt.thinks && !strstr(s, "</think>")) { if (!done) return; *s = chat.len = 0; }
 	if (!chat.sent) for (char *z; (z = strstr(s, "</think>"));) chat.len -= z + 8 - s, memmove(s, z + 8, chat.len + 1);
 	if (!chat.hush && !prompt.thinks && !strncmp(s, "<think>", 7)) chat.hush = 1, chats->sh->stop = 1;
@@ -326,6 +405,7 @@ static void chat_done(void)		/* the engine has done its part */
 	}
 	if (chats->busy && (chat.doing == WRITING || chat.doing == AGAIN)) {
 		chat_words(0);
+		if (chats->busy && chat.peek && (sh->written < 1 || sh->words[0] != sh->act || prompt_doubtful(&prompt, chat.said, sh->lead))) { chat_talk(); return; }
 		if (chats->busy && chat.hush == 1 && live.len + 16 < P_MAX) {		/* a thought can take up the whole answer: closed at once, and on from there */
 			chat.hush = 2; memcpy(prompt.text, live.text, live.len); prompt.text[live.len] = 0; prompt.len = live.len; prompt.len += sprintf(prompt.text + prompt.len, "</think>");
 			chat_write(chat.doing); return;
@@ -334,8 +414,28 @@ static void chat_done(void)		/* the engine has done its part */
 	switch (chat.doing) {
 	case LOOKING: chat_go(); break;
 	case READING: states_clean(); chat.have = chat.upto; chat_go(); break;
-	case WRITING: if (chats->busy && !chat.sent && !prompt.thinks && prompt_doubtful(&prompt, chat.said, sh->lead)) { chat_write(AGAIN); break; }	/* fall through */
+	case WRITING: if (chats->busy && !chat.sent && !prompt.thinks && prompt_doubtful(&prompt, chat.said, chat.order ? chat.lead : sh->lead)) { chat.order = 0; chat_write(AGAIN); break; }	/* fall through */
 	case AGAIN: if (chats->busy) chat_words(1); break;
+	case KEEPING:
+		placed.len = 0; now_live(prompt.turn);
+		if (rename(sh->keep, place)) { chat_write(WRITING); break; }		/* no room for it */
+		placed.len = prompt.turn; placed.model = chat.model; placed.text = hash(prompt.text, prompt.turn);
+		if (prompt.tools) chat_alone(); else chat_talk();
+		break;
+	case ALONE: {
+		chat_words(0);
+		const int act = sh->written > 0 && sh->words[0] == sh->act && !prompt_doubtful(&prompt, chat.said, sh->lead);
+		fprintf(stderr, "on its own %s, lead %.2f, after %.2f s\n", act ? "an order" : "no order", sh->lead, now() - chat.began);
+		chat.lead = sh->lead;
+		if (act && !prompt.leans) { chat_words(1); break; }
+		chat.order = act;
+		if (act) chat_write(WRITING); else chat_talk();
+		break; }
+	case LEARNING: states_clean(); if (chat.max) chat_aside(); else chat_go(); break;
+	case ASIDE:
+		chat_words(0); fprintf(stderr, "by way of English after %.2f s, %d tokens read, %d written in %d passes\n", now() - chat.began, sh->n, sh->written, sh->passes);
+		prompt_note(&prompt, chat.said); chat_write(AGAIN);
+		break;
 	case LOADING: event(chats->busy, "", "\"stop\""); put(chats->busy, "data: [DONE]\n\n"); end(chats->busy); break;
 	}
 }
@@ -469,6 +569,7 @@ int main(void)
 	else snprintf(dir, sizeof dir, "%s%s/vibeos-dictate/npu", data && *data ? data : home, data && *data ? "" : "/.local/share");
 	snprintf(cache, sizeof cache, "%s%s/vibeos-npu", c_ && *c_ ? c_ : home, c_ && *c_ ? "" : "/.cache");
 	mkdir(cache, 0700);
+	if (getenv("XDG_RUNTIME_DIR")) snprintf(place, sizeof place, "%s/vibeos-npu/place", getenv("XDG_RUNTIME_DIR")), unlink(place);
 	if (getenv("VIBEOS_NPU_REST")) rest = atoi(getenv("VIBEOS_NPU_REST"));
 	signal(SIGPIPE, SIG_IGN);
 	for (size_t i = 0; i < sizeof engines / sizeof *engines && !engine_here; i++) if (engines[i]->here()) engine_here = engines[i];
@@ -490,7 +591,7 @@ int main(void)
 		const int quiet = !chats->busy && !doing(chats) && !speech->busy && !doing(speech), back = quiet && model_now == MODEL_SEES && has("lfm3");	/* the model that sees goes when nobody asks for 20 seconds */
 		const int n = epoll_wait(ep, e, 16, !quiet || converter ? -1 : back ? SWAP_BACK : rest * 1000);
 		if (!n && back) { sh->model = MODEL_WORDS; *sh->from = 0; engine_do(chats, JOB_LOAD); continue; }
-		if (!n) return 0;		/* systemd keeps the door */
+		if (!n) { unlink(place); return 0; }		/* systemd keeps the door */
 		for (int i = 0; i < n; i++) {
 			const uint64_t w = e[i].data.u64; uint64_t x;
 			if (w == BELL || w == BELL + 1) {

@@ -74,6 +74,24 @@ int main(void)
 	SAME(p.failed, "web_search"); assert(prompt_doubtful(&p, "<tool_call>\n<function=web_search>\n", 20) && !prompt_doubtful(&p, "<tool_call>\n<function=get_time>\n", 20));
 	strcpy(strrchr(body, ']'), ", {\"role\": \"user\", \"content\": \"And Gauss?\"}]}"); prompt_build(&p, body, 0, 0); SAME(p.failed, "");
 
+	/* questions about the world go by way of English; what it found stands behind its question from then on, before Vibe's own hint */
+	assert(worldly("Столица Сирии?") && worldly("В каком городе стоит Колизей?") && worldly("Из чего делают тофу?") && worldly("Кто такой Юрий Гагарин?") && worldly("Как называется столица Перу"));
+	assert(!worldly("Кто мне звонил?") && !worldly("Когда он умер?") && !worldly("Какой сегодня день?") && !worldly("Кто тебя создал?") && !worldly("Расскажи анекдот") && !worldly("Who wrote Hamlet?") && !worldly("Как приготовить борщ?")
+	       && !worldly("Яка столиця Індії, де вона?") && !worldly("Кто?") && !worldly("Поставь таймер на десять минут"));
+	snprintf(body, sizeof body, "{\"messages\": [{\"role\": \"system\", \"content\": \"Always answer in Russian.\"}, {\"role\": \"user\", \"content\": \"Столица Чада?\\n\\n[Answer in Russian.]\"}]}");
+	prompt_build(&p, body, 0, 0);
+	SAME(p.question, "Столица Чада?"); SAME(p.text + p.ask, "\n\n[Answer in Russian.]<|im_end|>\n<|im_start|>assistant\n<think></think>"); assert(p.russian);
+	char known[] = "What is the capital of Chad? N'Djamena.\nmore", useless[] = "What is it? I am not sure.", none[] = "Chad";
+	prompt_note(&p, useless); prompt_note(&p, none); assert(!p.known); prompt_note(&p, known); assert(p.known == 1 && p.len == (int)strlen(p.text));
+	static char once[4096]; snprintf(once, sizeof once, "%.*s", (int)(strstr(p.text, "<|im_end|>\n<|im_start|>assistant") - p.text), p.text); assert(strstr(once, "Чада?\n(Looked up: What is the capital of Chad? N'Djamena. Now") && strstr(once, "letters.)\n\n[Answer in"));
+	strcpy(strrchr(body, ']'), ", {\"role\": \"assistant\", \"content\": \"Нджамена.\"}, {\"role\": \"user\", \"content\": \"А какая там валюта?\"}]}"); prompt_build(&p, body, 0, 0);
+	assert(!strncmp(p.text, once, strlen(once)) && !p.ask && !p.known && !strncmp(p.text + p.turn, "<|im_start|>user\nА какая", 24) && p.turn > p.fixed);
+
+	/* an order that leans on what was said before is not carried out without that */
+	static const char *const back[] = { "Перезвони ему", "Call him back.", "А теперь ещё на пять минут", "Да", "Mach das nochmal", "Turn it off again" }, *const own[] = { "Поставь таймер на десять минут", "Open the camera.", "Schalte das WLAN aus.", "Позвони маме" };
+	for (int i = 0; i < 6; i++) { listen_to(back[i]); assert(leaning()); }
+	for (int i = 0; i < 4; i++) { listen_to(own[i]); assert(!leaning()); }
+
 	/* a long conversation loses its oldest questions, and begins with one */
 	snprintf(body, sizeof body, "{\"messages\": [{\"role\": \"system\", \"content\": \"S\"}, {\"role\": \"user\", \"content\": \"1\"}, {\"role\": \"assistant\", \"content\": \"2\"}, {\"role\": \"user\", \"content\": \"3\"}, {\"role\": \"assistant\", \"content\": \"4\"}, {\"role\": \"user\", \"content\": \"5\"}]}");
 	static const char *const left[] = { "1", "3", "3", "5", "5", "5" };

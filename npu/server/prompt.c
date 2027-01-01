@@ -99,11 +99,68 @@ static void add_calls(struct prompt *p, const char *calls)	/* what the assistant
 		add(p, "</function>\n</tool_call>");
 	}
 }
+
+/* ---- questions about the world */
+#define SHOT(q, a) "<|im_start|>user\n" q "<|im_end|>\n<|im_start|>assistant\n<think></think>" a "<|im_end|>\n"
+const char prompt_aside[] = "<|startoftext|><|im_start|>system\nWrite every question in English, then its answer in English, in a few words.<|im_end|>\n"
+	SHOT("Столица Сирии?", "What is the capital of Syria? Damascus.")
+	SHOT("Кто написал «Остров сокровищ»?", "Who wrote \"Treasure Island\"? Robert Louis Stevenson.")
+	SHOT("Сколько букв в английском алфавите?", "How many letters are in the English alphabet? 26.")
+	SHOT("Почему небо голубое?", "Why is the sky blue? Air scatters blue light more than red light.");
+int prompt_aside_ask(const struct prompt *p, char *out, int max) { return snprintf(out, max, "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think></think>", p->question); }
+
+enum { NOTES = 16 };		/* Vibe does not know the notes: they go back behind their questions in every later request, so that what was read stays read */
+static struct note { uint64_t of; int kind; char say[400]; } notes[NOTES]; static unsigned nnotes;
+static uint64_t name_of(const char *q, int n) { uint64_t h = 14695981039346656037u; while (n--) h = (h ^ (uint8_t)*q++) * 1099511628211u; return h ? h : 1; }
+static const struct note *note_of(const char *q, int n) { const uint64_t h = name_of(q, n); for (int i = 0; i < NOTES; i++) if (notes[i].of == h) return notes + i; return NULL; }
+static void put_in(struct prompt *p, int at, const char *t)
+{
+	const int n = strlen(t);
+	if (p->len + n >= P_MAX) return;
+	memmove(p->text + at + n, p->text + at, p->len - at + 1); memcpy(p->text + at, t, n); p->len += n;
+}
+static int behind(const struct prompt *p, int from)	/* a question's last word: Vibe writes "[Answer in Russian.]" behind it */
+{
+	const char *hint = NULL;
+	for (const char *h = p->text + from; (h = strstr(h, "\n\n[Answer in ")); h++) hint = h;
+	return hint ? hint - p->text : p->len;
+}
+/* something one knows or does not know, and that stands for itself: nothing about the user, this phone, today, or what was said before */
+static int leaning(void);
+static int worldly(const char *q)
+{
+	static const char ASKS[] = "кто кого кому кем чего чем где когда откуда сколько какой какая какое какие какого каком какую каким каких чей чья чье чьи столица назови",
+		OURS[] = "я меня мне мной мой моя мое мои моего моей моему моих моим мою мы нас нам нами наш наша наше наши ты тебя тебе тобой твой твоя твое твои твоего вы вас вам вами ваш ваша "
+			"он она оно они его ее их ему ей им ним нем ней них это этот эта эти этого этой этом этих тот та те того той там тогда туда тут здесь сюда "
+			"сегодня сейчас завтра вчера теперь телефон телефоне телефона";
+	int asks = 0;
+	for (const unsigned char *c = (const unsigned char *)q; *c; c++) if (*c == 0xd1 && c[1] >= 0x94 && c[1] <= 0x97) return 0;		/* є і ї: Ukrainian */
+	listen_to(q);
+	if (nword < 2 || nword > 16) return 0;
+	for (int i = 0; i < nword; i++) {
+		if (among(W(i), OURS)) return 0;
+		asks |= (i < 3 && among(W(i), ASKS)) || (!strcmp(W(i), "что") && !strcmp(W(i + 1), "такое")) || (!i && !strcmp(W(0), "как") && among(W(1), "называется называются звали зовут"));
+	}
+	return asks;
+}
+void prompt_note(struct prompt *p, char *back)
+{
+	char *e = strchr(back, '\n'), *q; if (e) *e = 0;
+	if (!(q = strchr(back, '?')) || strlen(q) < 4 || strlen(back) > 280 || strcasestr(q, "not sure") || strcasestr(q, "unknown") || strcasestr(q, "don't know") || strcasestr(q, "cannot")) return;
+	struct note *o = notes + nnotes++ % NOTES;
+	o->of = name_of(p->question, strlen(p->question));
+	snprintf(o->say, sizeof o->say, "\n(Looked up: %s Now answer in Russian, in one short sentence, every name in Russian letters.)", back);
+	put_in(p, p->ask, o->say);
+	for (q++; *q == ' '; q++) ;
+	const int n = strcspn(q, ".");
+	p->known = o->kind = n && n < 4 && (n < 3 || !(q[1] >= 'a' && q[2] >= 'a')) ? 2 : 1;
+}
+
 void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 {
 	const char *ms = js_member(body, "messages"), *m = js_item(ms), *said = NULL; static char last[4096]; char called[sizeof p->failed] = ""; int system = 0;
 	p->tools = js_item(js_member(body, "tools")) ? js_member(body, "tools") : NULL;
-	p->picture = NULL; p->len = p->tools_end = p->asked = 0; *p->failed = 0; p->looked = from_vibe(ms);
+	p->picture = NULL; p->len = p->tools_end = p->asked = p->ask = p->known = p->turn = 0; *p->failed = 0; p->looked = from_vibe(ms);
 	if (sees && p->tools && !p->looked) for (const char *u = m; u; u = js_next(u))		/* a question about a picture is answered, not acted on */
 		for (const char *i = js_item(js_member(u, "content")); i; i = js_next(i)) if (js_member(i, "image_url")) p->tools = NULL;
 	all_actions = 0;
@@ -119,7 +176,7 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 	/* last, or it is forgotten: 12 of 18 plain questions left alone for 4 */
 	if (p->tools) add(p, "\n\nThe tools are only for this phone and its data. Answer general knowledge, advice, jokes, translations, sums and small talk yourself, without a tool.");
 	if (system || p->tools) add(p, "<|im_end|>\n"); else p->len = 0, add(p, "<|startoftext|>");
-	p->fixed = p->len;
+	p->fixed = p->len; p->russian = strstr(p->text + p->tools_end, "nswer in Russian") != NULL;
 	for (int k = 0; m && skip && (k < skip || !js_is(js_member(m, "role"), "user")); k++) {	/* the oldest go, and what is left begins with a question */
 		const char *u = js_next(m);
 		if (!u) break;
@@ -131,7 +188,14 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 		if (p->asked) *p->failed = *called = 0;
 		for (const char *i = js_item(js_member(m, "tool_calls")); i; i = js_next(i)) js_text(js_member(js_member(i, "function"), "name"), called, sizeof called);
 		if (js_is(role, "tool")) { char z[16]; js_text(c, z, sizeof z); strcpy(p->failed, strncmp(z, "{\"error\"", 8) ? "" : called); }
-		if (js_is(role, "user")) add(p, "<|im_start|>user\n"), add_content(p, c, sees), said = c;
+		if (js_is(role, "user")) {
+			p->turn = p->len; add(p, "<|im_start|>user\n");
+			const int from = p->len; add_content(p, c, sees); said = c;
+			const int to = behind(p, from), n = to - from; const struct note *note = n > 0 && n < (int)sizeof p->question ? note_of(p->text + from, n) : NULL;
+			p->ask = p->known = 0;
+			if (note) { put_in(p, to, note->say); if (!js_next(m)) p->known = note->kind; }
+			else if (n > 0 && n < (int)sizeof p->question && !js_next(m)) { memcpy(p->question, p->text + from, n); p->question[n] = 0; if (worldly(p->question)) p->ask = to; }
+		}
 		else if (js_is(role, "system")) add(p, "<|im_start|>system\n"), add_content(p, c, sees);
 		else if (js_is(role, "tool")) add(p, "<|im_start|>tool\n<tool_response>\n"), add_content(p, c, sees), add(p, "\n</tool_response>");
 		else if (js_is(role, "assistant")) add(p, "<|im_start|>assistant\n<think></think>"), add_content(p, c, sees), add_calls(p, js_member(m, "tool_calls"));
@@ -148,6 +212,15 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 	nword = 0;
 	if (said && *said == '"') js_text(said, last, sizeof last), listen_to(last);
 	else for (const char *i = js_item(said); i; i = js_next(i)) if (js_text(js_member(i, "text"), last, sizeof last)) listen_to(last);
+	p->leans = leaning();
+}
+static int leaning(void)		/* words that point back, in the languages Vibe's orders were tried in; not those that are articles as well */
+{
+	static const char BACK[] = "he him his she her hers it its they them their that those these there then again too also same another instead one yes ok okay no "
+		"он его ему него нему им ним она ее ей ней нее они их них это этот эту эти этого этому этой то тот ту те того тому там туда тогда еще снова опять тоже также другой другую другое да нет давай лучше "
+		"ihn ihm ihnen dort dorthin davon damit dazu nochmal wieder auch stattdessen ja nein lieber eso ese esa esto allí también otra otro sí mejor";
+	for (int i = 0; i < nword; i++) if (among(W(i), BACK)) return 1;
+	return nword < 2;
 }
 int prompt_sum(char *out)
 {

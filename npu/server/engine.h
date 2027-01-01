@@ -15,11 +15,12 @@
 enum {
 	E_CTX = 8192,			/* tokens of a conversation, the answer included */
 	E_WORDS = 1024 + 512,		/* tokens of one answer, a hidden thought included */
-	E_RULES = 8192,
+	E_RULES = 8192, E_VOCABULARY = 1 << 17,	/* more than any of the models has */
 	E_ROWS = 320, E_WIDTH = 2048,	/* a picture's rows, and the numbers in one */
 	E_SAY = 512,			/* tokens spoken in one breath */
 	E_SOUND = 24000 * 40,		/* samples: 40 s at 24 kHz, a minute at 16 kHz */
 	E_TEXT = 16384,
+	E_ALWAYS = -1000,
 };
 enum engine_job {
 	JOB_NONE,
@@ -40,14 +41,16 @@ struct shared {
 	volatile int32_t stop;		/* 1: nobody wants the rest */
 	int32_t model, n, max, end;
 	int32_t down, across;
-	int32_t on;			/* JOB_WRITE goes on behind the last JOB_WRITE's words (all but the newest, which was never read), as they stand in the
+	int32_t on;			/* JOB_WRITE or JOB_READ goes on behind the last JOB_WRITE's words (all but the newest, which was never read), as they stand in the
 					 * chip; `from` is not looked at */
 	int32_t rows;			/* JOB_WRITE: so many rows of the last JOB_LOOK stand among the tokens */
+	int32_t peek;			/* JOB_WRITE: nothing is written unless the first word is `act` */
 	int32_t act;			/* the token that begins an action, 0: none on offer.  As the first word it is only taken when it leads the next best */
-	float bar;			/* by more than this (natural units) */
+	float bar;			/* by more than this (natural units); E_ALWAYS: it is taken whatever it does */
 	int32_t nrules, lrules;		/* behind the tokens: rules {length of the sign, of the text, first and last forced place, sign, text}.  Once `act` was
 					 * written, whenever the last words are a rule's sign, its text is laid down: the engine checks it in one pass and keeps what
 					 * the model agrees with, and in the forced places whatever stands there.  An engine may leave the rules alone */
+	int32_t without;		/* JOB_WRITE: behind the tokens and the rules stands a bit for each of E_VOCABULARY tokens: 1: not to be written */
 	int32_t quick;			/* JOB_HEAR: a first look at a sentence that goes on, quickly rather than as well as can be */
 	int32_t speaker; float speed, pitch;
 	char from[256], keep[256];	/* files; from "" begins with nothing */
