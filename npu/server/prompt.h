@@ -10,8 +10,8 @@ struct prompt {
 	int thinks;		/* the answer begins with a thought that is not passed on */
 	int looked;		/* the picture shows an app's screen and Vibe asks for the next step; else the user asks about it and gets an answer, no action */
 	int asked;		/* the last message is the user's: a question, not the next step of a task */
-	int ask;		/* a question about the world in Russian: a note may go in at text[ask], behind its last word; 0: it is none, or has its note */
-	int known;		/* its note stands behind it: 1; 2: and the answer is a sign, like Au */
+	int ask;		/* a question about the world, in Russian or English: a note may go in at text[ask], behind its last word; 0: it is none, or has its note */
+	int known;		/* its note stands behind it: 1; 2: and names may stay in Latin letters: a sign like Au, an answer in English */
 	char question[400];	/* that question */
 	int russian;		/* it is told to answer in Russian */
 	char failed[48];	/* the action that has just failed, in this turn; "": none */
@@ -26,6 +26,8 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip);	/* sk
  * conversation, and that goes behind the question as a note.  prompt_aside: what the detour begins with, always the same; prompt_aside_ask: the rest */
 extern const char prompt_aside[];
 int prompt_aside_ask(const struct prompt *p, char *out, int max);
+int prompt_looks(const struct prompt *p);	/* may it be looked up in the web, and has that not just failed? */
+void prompt_doubt(struct prompt *p, int looked_up);	/* the model does not know it: the note says so; or it is looked up now, and when that fails it has to say so */
 void prompt_note(struct prompt *p, char *back);	/* what came back -> the note, kept for the conversation's later requests, unless it is of no use */
 int prompt_sum(char *out);	/* two numbers and a sign in the user's last words: the sum, worked out here; 0: there is none */
 /* the texts that are known before the model says them, for one request: rules as in engine.h.  at: where they go.  Returns their number, *l their length */

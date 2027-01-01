@@ -76,7 +76,7 @@ int main(void)
 
 	/* questions about the world go by way of English; what it found stands behind its question from then on, before Vibe's own hint */
 	assert(worldly("Столица Сирии?") && worldly("В каком городе стоит Колизей?") && worldly("Из чего делают тофу?") && worldly("Кто такой Юрий Гагарин?") && worldly("Как называется столица Перу"));
-	assert(!worldly("Кто мне звонил?") && !worldly("Когда он умер?") && !worldly("Какой сегодня день?") && !worldly("Кто тебя создал?") && !worldly("Расскажи анекдот") && !worldly("Who wrote Hamlet?") && !worldly("Как приготовить борщ?")
+	assert(!worldly("Кто мне звонил?") && !worldly("Когда он умер?") && !worldly("Какой сегодня день?") && !worldly("Кто тебя создал?") && !worldly("Расскажи анекдот") && worldly("Who wrote Hamlet?") && worldly("How many strings does a violin have?") == 0 && !worldly("Who wrote to me?") && !worldly("What time is it?") && !worldly("Call Anna at home.") && !worldly("What's on my calendar today?") && !worldly("Как приготовить борщ?")
 	       && !worldly("Яка столиця Індії, де вона?") && !worldly("Кто?") && !worldly("Поставь таймер на десять минут"));
 	snprintf(body, sizeof body, "{\"messages\": [{\"role\": \"system\", \"content\": \"Always answer in Russian.\"}, {\"role\": \"user\", \"content\": \"Столица Чада?\\n\\n[Answer in Russian.]\"}]}");
 	prompt_build(&p, body, 0, 0);

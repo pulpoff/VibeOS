@@ -213,6 +213,27 @@ int llm_best(const llm *m, int row)	/* of the few that were looked at closely: w
 	return best;
 }
 
+/* the n-th best token, 0 the best, of those with a bit in `may` (NULL: all); -1: there are not so many.  llm_lead: by how much it is behind the best of all */
+int llm_nth(const llm *m, int row, int n, const uint32_t *may)
+{
+	int32_t last = INT32_MAX, top = INT32_MIN;
+	int t = -1;
+	for (int k = 0; k < TOPK; k++)
+		if (m->fine[row][k] > top)
+			top = m->fine[row][k];
+	for (int i = 0; i <= n; i++) {
+		int best = -1;
+		for (int k = 0; k < TOPK; k++)
+			if (m->fine[row][k] < last && (!may || (may[m->id[row][k] >> 5] >> (m->id[row][k] & 31) & 1)) && (best < 0 || m->fine[row][k] > m->fine[row][best]))
+				best = k;
+		if (best < 0)
+			return -1;
+		last = m->fine[row][best]; t = m->id[row][best];
+	}
+	extern float llm_lead;
+	llm_lead = (float)(last - top) * m->aunit[row] * m->h->fhead;
+	return t;
+}
 float llm_lead;			/* by how much `tok` led, or -99 */
 /* the best token, but `tok` only when it leads the next best by more than `bar` (natural units) */
 int llm_best_unless(const llm *m, int row, int tok, float bar)
