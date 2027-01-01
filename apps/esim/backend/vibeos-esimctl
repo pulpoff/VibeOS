@@ -1,0 +1,538 @@
+#!/usr/bin/env python3
+"""vibeos-esimctl: backend for the VibeOS eSIM app.
+
+It drives a software eUICC (freeEUICC) through lpac's stdio APDU driver and, on a
+Qualcomm modem with QMI UIM Remote (the POCO X3 NFC), starts the QMI remote-SIM
+bridge so the modem's real NAS/RF stack uses that software card.
+
+Subcommands (JSON on stdout unless noted):
+  info
+  init
+  profiles
+  download (--server ADDR --matching-id ID | --activation-code CODE)
+  enable ICCID
+  disable ICCID
+  delete ICCID
+  bridge start|stop|status
+  modem
+"""
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+APP = "vibeos-esim"
+
+
+def data_home():
+    return os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+
+
+def state_dir():
+    return os.environ.get("VIBEOS_ESIM_STATE") or os.path.join(data_home(), APP, "freeeuicc")
+
+
+def runtime_dir():
+    return os.environ.get("XDG_RUNTIME_DIR") or "/tmp"
+
+
+def pid_file():
+    return os.path.join(runtime_dir(), APP + "-bridge.pid")
+
+
+def log_file():
+    return os.path.join(runtime_dir(), APP + "-bridge.log")
+
+
+def status_file():
+    return os.path.join(runtime_dir(), APP + "-status.txt")
+
+
+def control_socket():
+    return os.path.join(runtime_dir(), APP + "-card.sock")
+
+
+def find_binary(env, names):
+    p = os.environ.get(env)
+    if p and os.path.isfile(p) and os.access(p, os.X_OK):
+        return p
+    for name in names:
+        p = shutil.which(name)
+        if p:
+            return p
+    for p in ("/usr/local/bin/" + names[0], "/usr/bin/" + names[0]):
+        if os.path.isfile(p) and os.access(p, os.X_OK):
+            return p
+    return None
+
+
+def freeeuicc_bin():
+    return find_binary("VIBEOS_ESIM_EUICC", ["freeeuicc"])
+
+
+def lpac_bin():
+    return find_binary("VIBEOS_ESIM_LPAC", ["lpac"])
+
+
+def helper_dir():
+    here = os.path.dirname(os.path.realpath(__file__))
+    candidates = [
+        os.environ.get("VIBEOS_ESIM_LIBEXEC"),
+        os.path.join(here, "..", "libexec", "vibeos-esim"),
+        os.path.join(here, "..", "esim", "bridge"),
+        here,
+        "/usr/local/libexec/vibeos-esim",
+        "/usr/libexec/vibeos-esim",
+    ]
+    for d in candidates:
+        if d and os.path.isfile(os.path.join(d, "uim_remote_bridge.py")):
+            return os.path.realpath(d)
+    return None
+
+
+def helper(name):
+    d = helper_dir()
+    return os.path.join(d, name) if d else None
+
+
+def run(cmd, timeout=30, env=None):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
+        return r.returncode, r.stdout, r.stderr
+    except FileNotFoundError as e:
+        return 127, "", str(e)
+    except subprocess.TimeoutExpired as e:
+        return 124, e.stdout or "", (e.stderr or "") + "\ntimeout"
+
+
+def init_state():
+    euicc = freeeuicc_bin()
+    if not euicc:
+        return False, "freeeuicc is not installed"
+    state = state_dir()
+    os.makedirs(os.path.dirname(state), mode=0o700, exist_ok=True)
+    if os.path.isfile(os.path.join(state, "CARD")):
+        return True, "already initialized"
+    rc, out, err = run([euicc, "--state", state, "init"], timeout=60)
+    if rc != 0:
+        return False, (out + err).strip() or "freeeuicc init failed"
+    return True, (out + err).strip()
+
+
+PROFILE_RE = re.compile(
+    r"slot\s+(\d+):\s+ICCID\s+(\S+)\s+(\S+)\s+class\s+(\d+)\s+name\s+'([^']*)'\s+nick\s+'([^']*)'"
+)
+EID_RE = re.compile(r"^EID\s+(\S+)", re.M)
+IDENTITY_RE = re.compile(r"^identity\s+(.*)$", re.M)
+DEFAULT_DP_RE = re.compile(r"^default SM-DP\+\s*(.*)$", re.M)
+ACTIVE_RE = re.compile(r"profile slot (\d+) active")
+
+
+def parse_euicc_info(text):
+    info = {
+        "installed": True,
+        "eid": None,
+        "identity": None,
+        "profiles": [],
+        "active_slot": None,
+        "active_iccid": None,
+        "default_smdp": "",
+    }
+    m = EID_RE.search(text)
+    if m:
+        info["eid"] = m.group(1)
+    m = IDENTITY_RE.search(text)
+    if m:
+        info["identity"] = m.group(1).strip()
+    m = DEFAULT_DP_RE.search(text)
+    if m:
+        info["default_smdp"] = m.group(1).strip()
+    by_slot = {}
+    for m in PROFILE_RE.finditer(text):
+        slot, iccid, state, cls, name, nick = m.groups()
+        p = {
+            "slot": int(slot),
+            "iccid": iccid,
+            "state": state.upper(),
+            "class": int(cls),
+            "name": name,
+            "nickname": nick,
+        }
+        info["profiles"].append(p)
+        by_slot[int(slot)] = iccid
+    m = ACTIVE_RE.search(text)
+    if m:
+        info["active_slot"] = int(m.group(1))
+        info["active_iccid"] = by_slot.get(info["active_slot"])
+    return info
+
+
+def card_meta(state):
+    """Read the CARD file (EID, identity, factory SM-DP+) without opening the card."""
+    meta = {"eid": None, "identity": None, "default_smdp": "(factory)"}
+    try:
+        with open(os.path.join(state, "CARD")) as f:
+            for line in f:
+                key, _, value = line.strip().partition(" ")
+                if key == "eid":
+                    meta["eid"] = value
+                elif key == "identity":
+                    if value == "own":
+                        meta["identity"] = "its own, under the SGP.26 test EUM"
+                    elif value == "sgp26":
+                        meta["identity"] = "the SGP.26 test eUICC's"
+                elif key == "default-dp":
+                    if value:
+                        meta["default_smdp"] = value
+    except OSError:
+        pass
+    return meta
+
+
+def fill_info(info, state):
+    meta = card_meta(state)
+    if not info.get("eid"):
+        info["eid"] = meta["eid"]
+    if not info.get("identity"):
+        info["identity"] = meta["identity"]
+    if not info.get("default_smdp"):
+        info["default_smdp"] = meta["default_smdp"]
+    if info.get("active_iccid") is None:
+        for p in info.get("profiles", []):
+            if p.get("state") == "ENABLED":
+                info["active_slot"] = p.get("slot")
+                info["active_iccid"] = p.get("iccid")
+                break
+    info["state"] = state
+    return info
+
+
+def euicc_info():
+    euicc = freeeuicc_bin()
+    if not euicc:
+        return {"installed": False, "error": "freeeuicc is not installed"}
+    state = state_dir()
+    if not os.path.isfile(os.path.join(state, "CARD")):
+        return {"installed": False, "error": "no eUICC state; run init", "state": state}
+
+    # freeEUICC gives the card to one process at a time.  When the bridge holds
+    # it, ask the bridge for the card's status instead of stopping the modem's
+    # remote SIM.
+    st = bridge_status()
+    if st["running"]:
+        sf = status_file()
+        try:
+            os.unlink(sf)
+        except OSError:
+            pass
+        try:
+            os.kill(st["pid"], signal.SIGUSR1)
+        except OSError:
+            pass
+        for _ in range(20):
+            if os.path.isfile(sf):
+                break
+            time.sleep(0.1)
+        if os.path.isfile(sf):
+            try:
+                with open(sf, errors="replace") as f:
+                    text = f.read()
+            except OSError:
+                text = ""
+            info = fill_info(parse_euicc_info(text), state)
+            return info
+        # Fall back to pausing the bridge if the status request did not arrive.
+        bridge_stop()
+        rc, out, err = run([euicc, "--state", state, "info"], timeout=30)
+        bridge_start()
+        text = out + err
+        if rc != 0:
+            return {"installed": True, "error": (out + err).strip() or "freeeuicc info failed", "state": state}
+        info = fill_info(parse_euicc_info(text), state)
+        return info
+
+    rc, out, err = run([euicc, "--state", state, "info"], timeout=30)
+    text = out + err
+    if rc != 0:
+        return {"installed": True, "error": (out + err).strip() or "freeeuicc info failed", "state": state}
+    info = fill_info(parse_euicc_info(text), state)
+    return info
+
+
+def qrtr_has_uimrmt():
+    q = shutil.which("qrtr-lookup")
+    if not q:
+        return False
+    rc, out, err = run([q], timeout=5)
+    return rc == 0 and "UIMRMT" in out
+
+
+def modem_info():
+    info = {"remote_sim": qrtr_has_uimrmt(), "state": None, "failed_reason": None, "operator": None}
+    mm = shutil.which("mmcli")
+    if not mm:
+        return info
+    rc, out, err = run([mm, "-L"], timeout=10)
+    if rc != 0:
+        return info
+    m = re.search(r"/Modem/(\d+)", out)
+    if not m:
+        return info
+    rc, out, err = run([mm, "-m", m.group(1)], timeout=10)
+    if rc != 0:
+        return info
+    ansi = re.compile(r"\x1b\[[0-9;]*m")
+    for line in out.splitlines():
+        line = ansi.sub("", line)
+        if "|" in line:
+            line = line.split("|", 1)[1].strip()
+        else:
+            line = line.strip()
+        if line.startswith("state:"):
+            info["state"] = line.split(":", 1)[1].strip()
+        elif line.startswith("failed reason:"):
+            info["failed_reason"] = line.split(":", 1)[1].strip()
+        elif line.startswith("operator-name:"):
+            info["operator"] = line.split(":", 1)[1].strip()
+    return info
+
+
+def bridge_pid():
+    try:
+        with open(pid_file()) as f:
+            return int(f.read().strip())
+    except Exception:
+        return None
+
+
+def bridge_status():
+    pid = bridge_pid()
+    running = False
+    if pid:
+        try:
+            os.kill(pid, 0)
+            running = True
+        except OSError:
+            running = False
+    tail = ""
+    try:
+        with open(log_file(), errors="replace") as f:
+            tail = "".join(f.readlines()[-8:])
+    except OSError:
+        pass
+    return {"running": running, "pid": pid if running else None, "log": log_file(), "tail": tail}
+
+
+def bridge_start():
+    st = bridge_status()
+    if st["running"]:
+        return True, "bridge already running (pid %d)" % st["pid"]
+    if not qrtr_has_uimrmt():
+        return False, "this modem has no QMI UIM Remote service"
+    euicc = freeeuicc_bin()
+    if not euicc:
+        return False, "freeeuicc is not installed"
+    ok, msg = init_state()
+    if not ok:
+        return False, msg
+    script = helper("uim_remote_bridge.py")
+    if not script:
+        return False, "uim_remote_bridge.py is not installed"
+    cmd = [sys.executable, script, "--port", "auto", "--euicc", euicc,
+           "--state", state_dir(), "--log", log_file(), "--status-file", status_file(),
+           "--control-socket", control_socket()]
+    try:
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL, start_new_session=True)
+    except OSError as e:
+        return False, str(e)
+    with open(pid_file(), "w") as f:
+        f.write(str(p.pid))
+    time.sleep(0.4)
+    if p.poll() is not None:
+        try:
+            with open(log_file(), errors="replace") as f:
+                tail = f.read()[-800:]
+        except OSError:
+            tail = ""
+        return False, "bridge exited: " + (tail.strip() or "no log")
+    return True, "bridge started (pid %d)" % p.pid
+
+
+def bridge_stop():
+    pid = bridge_pid()
+    if not pid:
+        return True, "bridge is not running"
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        pass
+    for _ in range(30):
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            break
+        time.sleep(0.1)
+    else:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except OSError:
+            pass
+    try:
+        os.unlink(pid_file())
+    except OSError:
+        pass
+    return True, "bridge stopped"
+
+
+def lpac_run(args, timeout=180):
+    lpac = lpac_bin()
+    euicc = freeeuicc_bin()
+    if not lpac:
+        return {"ok": False, "error": "lpac is not installed"}
+    if not euicc:
+        return {"ok": False, "error": "freeeuicc is not installed"}
+    ok, msg = init_state()
+    if not ok:
+        return {"ok": False, "error": msg}
+    runner = helper("run_lpac_stdio.py")
+    stdio = helper("freeeuicc_stdio.py")
+    if not runner or not stdio:
+        return {"ok": False, "error": "lpac stdio helpers are not installed"}
+    # If the bridge is running, send lpac's APDUs through the bridge's control
+    # socket so the modem keeps its remote SIM and lpac does not need the card
+    # exclusively.  Otherwise run lpac directly on the software card.
+    st = bridge_status()
+    env = dict(os.environ, LPAC_APDU="stdio")
+    if st["running"] and os.path.exists(control_socket()):
+        env["VIBEOS_ESIM_CARD_SOCK"] = control_socket()
+        rc, out, err = run([sys.executable, runner, lpac, euicc, state_dir(), "--"] + args,
+                           timeout=timeout, env=env)
+    else:
+        was = st["running"]
+        if was:
+            bridge_stop()
+        rc, out, err = run([sys.executable, runner, lpac, euicc, state_dir(), "--"] + args,
+                           timeout=timeout, env=env)
+        if was:
+            bridge_start()
+    # lpac's LPA result is a JSON line; the stdio wrapper forwards it to stderr
+    # as "lpac: {...}" (lpac's own stdout is the APDU driver channel).
+    result = None
+    for stream in (out, err):
+        for line in stream.splitlines():
+            line = line.strip()
+            if line.startswith("lpac:"):
+                line = line[5:].strip()
+            if line.startswith("{"):
+                try:
+                    obj = json.loads(line)
+                    if obj.get("type") == "lpa":
+                        result = obj.get("payload", {})
+                except Exception:
+                    pass
+    return {"ok": rc == 0 and (result is None or result.get("code", 0) == 0),
+            "returncode": rc, "result": result,
+            "stdout": out[-2000:], "stderr": err[-2000:]}
+
+
+def parse_activation(code):
+    if code.startswith("LPA:"):
+        parts = code[4:].split("$")
+        if len(parts) >= 2:
+            return parts[0], parts[1]
+    return None, None
+
+
+def cmd_download(args):
+    server = args.server or ""
+    matching = args.matching_id or ""
+    if args.activation_code:
+        s, m = parse_activation(args.activation_code)
+        if s is None:
+            return {"ok": False, "error": "invalid activation code"}
+        server, matching = s, m
+    if not server:
+        return {"ok": False, "error": "SM-DP+ address is required"}
+    lpac_args = ["profile", "download", "-s", server]
+    if matching:
+        lpac_args += ["-m", matching]
+    if args.confirmation_code:
+        lpac_args += ["-c", args.confirmation_code]
+    return lpac_run(lpac_args)
+
+
+def cmd_profile(action, iccid):
+    if not iccid:
+        return {"ok": False, "error": "ICCID is required"}
+    return lpac_run(["profile", action, iccid])
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="vibeos-esimctl")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("info")
+    sub.add_parser("init")
+    sub.add_parser("profiles")
+    d = sub.add_parser("download")
+    d.add_argument("--server")
+    d.add_argument("--matching-id")
+    d.add_argument("--activation-code")
+    d.add_argument("--confirmation-code")
+    for name in ("enable", "disable", "delete"):
+        p = sub.add_parser(name)
+        p.add_argument("iccid")
+    b = sub.add_parser("bridge")
+    b.add_argument("action", choices=["start", "stop", "status"])
+    sub.add_parser("modem")
+    args = ap.parse_args()
+
+    if args.cmd == "info":
+        # Read the modem before euicc_info pauses the bridge for the card.
+        modem = modem_info()
+        euicc = euicc_info()
+        out = {
+            "euicc": euicc,
+            "bridge": bridge_status(),
+            "modem": modem,
+        }
+        print(json.dumps(out))
+        return 0
+    if args.cmd == "init":
+        ok, msg = init_state()
+        print(json.dumps({"ok": ok, "message": msg}))
+        return 0 if ok else 1
+    if args.cmd == "profiles":
+        print(json.dumps(euicc_info().get("profiles", [])))
+        return 0
+    if args.cmd == "download":
+        r = cmd_download(args)
+        print(json.dumps(r))
+        return 0 if r.get("ok") else 1
+    if args.cmd in ("enable", "disable", "delete"):
+        r = cmd_profile(args.cmd, args.iccid)
+        print(json.dumps(r))
+        return 0 if r.get("ok") else 1
+    if args.cmd == "bridge":
+        if args.action == "start":
+            ok, msg = bridge_start()
+        elif args.action == "stop":
+            ok, msg = bridge_stop()
+        else:
+            print(json.dumps(bridge_status()))
+            return 0
+        print(json.dumps({"ok": ok, "message": msg}))
+        return 0 if ok else 1
+    if args.cmd == "modem":
+        print(json.dumps(modem_info()))
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

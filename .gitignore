@@ -9,3 +9,6 @@ __pycache__/
 /image/src/s10e-logo
 /image/src/s10e-logo-host
 /image/nura/initramfs/vibeos-loop.aarch64
+
+# eSIM reverse-engineering images (large, device-local)
+esim/images/

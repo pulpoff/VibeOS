@@ -1,0 +1,3 @@
+[D-BUS Service]
+Name=vibeos.Esim
+Exec=@bindir@/vibeos-esim --gapplication-service

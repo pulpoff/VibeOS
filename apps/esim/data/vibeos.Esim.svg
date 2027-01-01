@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect x="32" y="24" width="192" height="208" rx="24" fill="#00695C"/>
+  <rect x="56" y="72" width="144" height="112" rx="16" fill="#FFFFFF"/>
+  <text x="128" y="140" font-family="Roboto, sans-serif" font-size="40" font-weight="700" fill="#00695C" text-anchor="middle">eSIM</text>
+  <circle cx="128" cy="196" r="10" fill="#80CBC4"/>
+</svg>
