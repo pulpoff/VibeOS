@@ -56,9 +56,10 @@ void         dictate_npu_free  (DictateNpu *self);
 /* the service started, if it sleeps, without waiting for it: the connection, to be dropped later; NULL for none */
 GIOStream   *dictate_npu_wake  (const DictateNpu *self);
 /* the words of `n` samples (16 kHz, mono, -1..1), trimmed, "" for none; NULL with `error`. `language` (a code, or NULL):
- * what is spoken, for the chip's model, which knows many and writes with the letters of that one then */
-char        *dictate_npu_hear  (const DictateNpu *self, const char *language, const float *samples, guint n,
-                                GError **error);
+ * what is spoken, for the chip's model, which knows many and writes with the letters of that one then. `quick`: the
+ * sentence goes on, and this is its text so far; the chip takes twice the care with a whole one */
+char        *dictate_npu_hear  (const DictateNpu *self, const char *language, gboolean quick, const float *samples,
+                                guint n, GError **error);
 /* the tokens `ids` (gint64) with their `stress` (gint64) spoken by `speaker`; the samples (24 kHz, -1..1) appended to
  * `out` (float); G_IO_ERROR_MESSAGE_TOO_LARGE when they are too many, or last too long, for one utterance */
 gboolean     dictate_npu_speak (const DictateNpu *self, gint64 speaker, GArray *ids, GArray *stress, double speed,

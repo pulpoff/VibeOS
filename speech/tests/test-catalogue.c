@@ -597,7 +597,8 @@ chip_answers (SoupServer *server, SoupServerMessage *message, const char *path, 
   gboolean hears = g_str_equal (path, "/v1/audio/transcriptions");
 
   if (hears)
-    g_string_assign (data, query ? g_hash_table_lookup (query, "language") : "");
+    g_string_printf (data, "%s%s", query ? (const char *) g_hash_table_lookup (query, "language") : "",
+                     query && g_hash_table_contains (query, "quick") ? ", quick" : "");
   soup_server_message_set_response (message, "application/json", SOUP_MEMORY_STATIC, hears ? HEARD : MODELS,
                                     strlen (hears ? HEARD : MODELS));
   soup_server_message_set_status (message, SOUP_STATUS_OK, NULL);
@@ -609,7 +610,7 @@ hear_german (gpointer loop)
   g_autofree char *dir = dictate_npu_chip ("de", FALSE);
   g_autoptr (DictateNpu) npu = dictate_npu_read (dir, NULL);
   static const float SOUND[160];
-  char *text = npu ? dictate_npu_hear (npu, "de", SOUND, G_N_ELEMENTS (SOUND), NULL) : NULL;
+  char *text = npu ? dictate_npu_hear (npu, "de", TRUE, SOUND, G_N_ELEMENTS (SOUND), NULL) : NULL;
 
   g_main_loop_quit (loop);
   return text;
@@ -698,7 +699,7 @@ test_chip (void)
     text = g_thread_join (thread);
   }
   g_assert_cmpstr (text, ==, "Guten Tag.");
-  g_assert_cmpstr (asked->str, ==, "de");
+  g_assert_cmpstr (asked->str, ==, "de, quick");
 
   /* English's voice, a woman's and a man's; removed, it is gone, and everything of it */
   g_assert_false (dictate_voice_has_genders ("en"));

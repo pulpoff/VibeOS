@@ -736,9 +736,9 @@ begin (DictateRecogniser *model, char **error)
   return self;
 }
 
-/* the text of the segment's first `n` samples (a new string) */
+/* the text of the segment's first `n` samples (a new string); `quick`: it goes on, and there will be a better one */
 static char *
-pass (DictateStream *self, guint n)
+pass (DictateStream *self, guint n, gboolean quick)
 {
   DictateRecogniser *model = self->model;
   const Frontend *fe = &model->fe;
@@ -754,7 +754,7 @@ pass (DictateStream *self, guint n)
     {
       g_autoptr (GError) npu_error = NULL;
 
-      text = dictate_npu_hear (model->npu, model->language, (const float *) self->audio->data, n, &npu_error);
+      text = dictate_npu_hear (model->npu, model->language, quick, (const float *) self->audio->data, n, &npu_error);
       if (!text)
         g_warning ("the neural processor did not hear: %s", npu_error->message);
       self->pass_us = g_get_monotonic_time () - start;
@@ -881,7 +881,7 @@ cut (DictateStream *self, GPtrArray *finished)
     if (g_array_index (self->speechiness, float, i) < g_array_index (self->speechiness, float, quietest))
       quietest = i;
   at = quietest * DICTATE_VAD_FRAME / GRAIN * GRAIN;
-  add (finished, pass (self, at));
+  add (finished, pass (self, at, FALSE));
   drop (self, at);
 }
 
@@ -925,7 +925,7 @@ hear (DictateStream *self, const float *samples, guint n, GPtrArray *finished, c
       if (self->ahead && self->ahead_end == self->speech_end)
         add (finished, g_steal_pointer (&self->ahead));
       else
-        add (finished, pass (self, self->audio->len));
+        add (finished, pass (self, self->audio->len, FALSE));
       drop (self, self->audio->len - MS (preroll_ms ()));
       self->speech_end = 0;
     }
@@ -933,7 +933,7 @@ hear (DictateStream *self, const float *samples, guint n, GPtrArray *finished, c
     {
       /* perhaps the end of the turn: its text made now, while the engine waits to be sure */
       g_free (self->ahead);
-      self->ahead = pass (self, self->audio->len);
+      self->ahead = pass (self, self->audio->len, FALSE);
       self->ahead_end = self->speech_end;
       g_free (self->partial);
       self->partial = g_strdup (self->ahead);
@@ -949,7 +949,7 @@ hear (DictateStream *self, const float *samples, guint n, GPtrArray *finished, c
           )
     {
       g_free (self->partial);
-      self->partial = pass (self, self->audio->len);
+      self->partial = pass (self, self->audio->len, TRUE);
       self->partial_at = self->audio->len;
     }
   *partial = g_strdup (self->partial);
@@ -963,7 +963,7 @@ end (DictateStream *self, GPtrArray *finished)
       if (self->ahead && self->ahead_end == self->speech_end)
         add (finished, g_steal_pointer (&self->ahead));
       else
-        add (finished, pass (self, self->audio->len));
+        add (finished, pass (self, self->audio->len, FALSE));
     }
   dictate_vad_free (self->vad);
   g_clear_object (&self->awake);

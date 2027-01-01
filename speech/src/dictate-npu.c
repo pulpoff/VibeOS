@@ -226,11 +226,12 @@ post (const DictateNpu *self, const char *path, const char *type, GBytes *body, 
 }
 
 char *
-dictate_npu_hear (const DictateNpu *self, const char *language, const float *samples, guint n, GError **error)
+dictate_npu_hear (const DictateNpu *self, const char *language, gboolean quick, const float *samples, guint n,
+                  GError **error)
 {
   /* (another service is not asked for what it may not know) */
   g_autofree char *path = language && g_str_equal (self->url, DICTATE_NPU_CHIP_URL)
-                          ? g_strconcat ("audio/transcriptions?language=", language, NULL)
+                          ? g_strconcat ("audio/transcriptions?language=", language, quick ? "&quick" : NULL, NULL)
                           : g_strdup ("audio/transcriptions");
   gint16 *pcm = g_new (gint16, MAX (n, 1));
   g_autoptr (GBytes) body = NULL;
