@@ -26,3 +26,12 @@ Pin-Priority: 500
 Package: modemmanager libmm-glib0 gir1.2-modemmanager-1.0
 Pin: version /\+surya[0-9]+(~t[0-9]+)?$/
 Pin-Priority: 1001
+
+# GJS 1.90.1-1+vibeosN (patches/gjs: the shell's garbage collected in slices, not in one piece): GNOME Shell runs on
+# libgjs0, and gjs and libgjs-dev ask for its exact version, so the three move as one set. 1001, as ModemManager: the
+# archive's build replaces Debian's and Debian's newer version does not replace it until VibeOS's build is rebased on
+# it (check-builds-pin.sh says when Debian's is newer); the patch's pauses would otherwise come back with it. Only
+# these three names: the mobile shell's +vibeosN is its own package's version.
+Package: libgjs0 gjs libgjs-dev
+Pin: version /\+vibeos[0-9]+$/
+Pin-Priority: 1001

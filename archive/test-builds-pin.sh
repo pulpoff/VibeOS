@@ -16,8 +16,9 @@
 # "Debian" with 1.24.2-2 and a newer 1.24.2-3, the archive with 1.24.2-2+surya11; the S10e's three held at different
 # builds (modemmanager's trial +surya11~t1, libmm-glib0 and the typelib at +surya3) and an image's held at +surya3
 # move together once unheld; Debian's version, not held, and Debian's newer one move to the archive's build (one
-# ModemManager everywhere); a hold on Debian's own version stays. Needs apt-get, apt-ftparchive and dpkg-query; no
-# root, no network.
+# ModemManager everywhere); a hold on Debian's own version stays. Then libfprint's (1001), and GJS's (1001): libgjs0,
+# gjs and libgjs-dev, from Debian's 1.90.1-1 and its newer 1.90.2-1, to 1.90.1-1+vibeos1 together. Needs apt-get,
+# apt-ftparchive and dpkg-query; no root, no network.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 PREF=$here/vibeos-builds.pref
@@ -295,6 +296,29 @@ unhold fp-held
 want "$FPV held, the keyring's vibeos-builds.pref: apt-mark not called" "$(marks fp-held)" ""
 root fp-nopin install "$FPV"
 want "$FPV, without the pin: Debian's newer 1:1.94.100-2 (why the pin)" "$(upgrade fp-nopin)" "libfprint-2-2 1:1.94.100-2;"
+
+# ---- GJS (+vibeosN): Debian's 1.90.1-1 and a later 1.90.2-1; GNOME Shell's library, the console and the headers ----
+PREF=$here/vibeos-builds.pref
+LIBS="libgjs0 gjs libgjs-dev"
+GJV=1.90.1-1+vibeos1
+repo gjs-debian 1.90.1-1 1.90.2-1
+repo gjs-vibeos "$GJV"
+printf 'deb [trusted=yes] file:%s ./\ndeb [trusted=yes] file:%s ./\n' "$t/repo-gjs-debian" "$t/repo-gjs-vibeos" > "$t/sources.list"
+root gjs-lists install "$GJV" pin
+APT_CONFIG=$t/root-gjs-lists/apt.conf apt-get -q update > "$t/update-gjs.log" 2>&1 || { cat "$t/update-gjs.log"; exit 1; }
+APT_CONFIG=$t/root-gjs-lists/apt.conf apt-cache policy libgjs0 > "$t/policy-gjs" 2> "$t/policy-gjs.err"
+[ ! -s "$t/policy-gjs.err" ] && ok "apt reads GJS's stanza without a warning" || { bad "apt warns:"; cat "$t/policy-gjs.err"; }
+grep -F " $GJV 1001" "$t/policy-gjs" > /dev/null && ok "GJS $GJV at 1001" || { bad "$GJV not at 1001:"; cat "$t/policy-gjs"; }
+grep -F " 1.90.2-1 500" "$t/policy-gjs" > /dev/null && ok "Debian's 1.90.2-1 at 500" || { bad "Debian's 1.90.2-1 not at 500"; cat "$t/policy-gjs"; }
+gjset() { for p in $LIBS; do echo "$p $1"; done | sort | tr '\n' ';'; }
+root gjs-debian install 1.90.1-1 pin
+want "Debian's 1.90.1-1 installed: all three to $GJV" "$(upgrade gjs-debian)" "$(gjset "$GJV")"
+root gjs-debian-newer install 1.90.2-1 pin
+want "Debian's newer 1.90.2-1 installed: back to $GJV" "$(upgrade gjs-debian-newer)" "$(gjset "$GJV")"
+root gjs-vibeos1 install "$GJV" pin
+want "$GJV installed: nothing" "$(upgrade gjs-vibeos1)" ""
+root gjs-nopin install 1.90.1-1
+want "Debian's 1.90.1-1, without the pin: Debian's newer 1.90.2-1 (why the pin)" "$(upgrade gjs-nopin)" "$(gjset 1.90.2-1)"
 
 echo "test-builds-pin: $fail failed"
 [ $fail = 0 ]
