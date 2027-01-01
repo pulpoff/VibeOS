@@ -26,3 +26,15 @@ Pin-Priority: 500
 Package: modemmanager libmm-glib0 gir1.2-modemmanager-1.0
 Pin: version /\+surya[0-9]+(~t[0-9]+)?$/
 Pin-Priority: 1001
+
+# GJS 1.90.1-1+vibeosN (patches/gjs: the shell's garbage collected in slices, not in one piece) at 500, as WebKitGTK:
+# VibeOS's build while it is on Debian's newest version (1.90.1-1+vibeos1 is higher than 1.90.1-1), Debian's as soon
+# as Debian has a newer one, and never a downgrade, so that Debian's security and ABI updates of GNOME Shell's
+# JavaScript engine are never held back, nor GNOME Shell with them; the patch's shorter pauses come back with the next
+# +vibeosN on that version (patches/gjs/README.md: rebuilt when Debian's GJS moves). Not 1001, ModemManager's: that
+# is a hold. GNOME Shell runs on libgjs0, and gjs and libgjs-dev ask for its exact version, so the three move as one
+# set; named here for vibeos-unhold-builds. Only these three names: the mobile shell's +vibeosN is its own package's
+# version.
+Package: libgjs0 gjs libgjs-dev
+Pin: version /\+vibeos[0-9]+$/
+Pin-Priority: 500

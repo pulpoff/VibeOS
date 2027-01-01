@@ -1,0 +1,154 @@
+From: pulpoff <40654959+pulpoff@users.noreply.github.com>
+Subject: [PATCH] frame-clock: Paint what comes after an empty cycle in the same refresh
+
+After a cycle that showed nothing the frame clock waits a whole refresh before
+the next, also when something to paint comes a moment later. A widget whose
+picture another process draws, as WebKitGTK's page, gets it some 4 ms after the
+cycle that asked for it: it is handed over 5 ms late, or a whole refresh.
+
+One more cycle for the same refresh paints it at once. It has no update phase,
+as no time has passed for animations, and there is one at most, so nothing can
+keep the clock busy. Once a frame has been handed over the clock waits for the
+compositor as before: there is never more than one for each refresh.
+
+For GTK 4.24.1.
+---
+--- a/gdk/gdkframeclock.c
++++ b/gdk/gdkframeclock.c
+@@ -1325,3 +1325,31 @@
+   gdk_profiler_end_mark (before, "Frameclock cycle", NULL);
+ }
+ 
++/*
++ * gdk_frame_clock_repaint:
++ * @self: a frame clock
++ *
++ * A second cycle for the same refresh, for something to paint that came after the
++ * first had nothing. No time has passed for animations since, so there is no
++ * update phase; one that is requested stays requested.
++ */
++void
++gdk_frame_clock_repaint (GdkFrameClock *self)
++{
++  GdkFrameClockPrivate *priv = gdk_frame_clock_get_instance_private (self);
++  uint64_t start_time;
++
++  g_assert (priv->stage == GDK_FRAME_STAGE_NONE);
++  gdk_frame_clock_set_stage (self, GDK_FRAME_STAGE_FLUSH_EVENTS);
++
++  start_time = priv->stage_start_time;
++
++  gdk_frame_clock_run_flush_events (self);
++  gdk_frame_clock_run_before_paint (self, start_time);
++  gdk_frame_clock_set_stage (self, GDK_FRAME_STAGE_LAYOUT);
++  gdk_frame_clock_run_layout (self);
++  gdk_frame_clock_run_paint (self);
++  gdk_frame_clock_run_after_paint (self);
++  gdk_frame_clock_run_resume_events (self);
++}
++
+--- a/gdk/gdkframeclockidle.c
++++ b/gdk/gdkframeclockidle.c
+@@ -58,6 +58,8 @@
+   GSource *source;
+ 
+   guint paint_is_thaw : 1;
++  guint nothing_painted : 1;             /* The last cycle had nothing to paint: something that comes now can still make this refresh */
++  guint repaint : 1;                     /* The next cycle is that one */
+ };
+ 
+ G_DEFINE_TYPE_WITH_PRIVATE (GdkFrameClockIdle, gdk_frame_clock_idle, GDK_TYPE_FRAME_CLOCK)
+@@ -189,6 +191,7 @@
+       uint64_t interval = 0;
+ 
+       if (priv->min_next_frame_time != 0 &&
++          !priv->repaint &&
+           !GDK_DEBUG_CHECK (NO_VSYNC))
+         {
+           uint64_t now = g_get_monotonic_time_ns ();
+@@ -328,8 +331,13 @@
+   gint64 new_smoothed_time;
+ 
+   if (start_of_frame)
+-    return gdk_frame_clock_idle_update_frame_time (self, now);
++    {
++      if (priv->repaint)
++        return priv->smoothed_frame_time_reported;
+ 
++      return gdk_frame_clock_idle_update_frame_time (self, now);
++    }
++
+   /* Outside a paint, pick something smoothed close to now */
+ 
+   /* First time frame, just return something */
+@@ -357,9 +365,25 @@
+   GdkFrameClock *clock = GDK_FRAME_CLOCK (self);
+ 
+   priv->source = NULL;
++
++  if (priv->repaint)
++    {
++      gdk_frame_clock_repaint (clock);
++      priv->repaint = FALSE;
++
++      /* min_next_frame_time is still that of the cycle before */
++      if (!gdk_frame_clock_is_stopped (clock))
++        maybe_start_idle (self, FALSE);
++      else
++        priv->min_next_frame_time = 0;
++
++      return G_SOURCE_REMOVE;
++    }
++
+   priv->min_next_frame_time = 0;
++  priv->nothing_painted = (gdk_frame_clock_get_requested (clock) & GDK_FRAME_CLOCK_PHASE_PAINT) == 0;
+ 
+-  gdk_frame_clock_frame (GDK_FRAME_CLOCK (self));
++  gdk_frame_clock_frame (clock);
+ 
+   /* If there is throttling in the backend layer, then we'll do another
+    * update as soon as the backend unthrottles (if there is work to do),
+@@ -393,6 +417,22 @@
+   GdkFrameClockIdle *self = GDK_FRAME_CLOCK_IDLE (clock);
+   GdkFrameClockIdlePrivate *priv = gdk_frame_clock_idle_get_instance_private (self);
+ 
++  /* An app whose picture is made elsewhere gets it a few ms after the cycle that
++   * asked for it. Waiting for the next one would cost every second refresh. Once
++   * for each refresh, so that nothing can keep the clock busy.
++   */
++  if ((phase & GDK_FRAME_CLOCK_PHASE_PAINT) != 0 &&
++      priv->nothing_painted)
++    {
++      priv->nothing_painted = FALSE;
++
++      if (should_run_source (self))
++        {
++          priv->repaint = TRUE;
++          g_clear_pointer (&priv->source, g_source_destroy);
++        }
++    }
++
+   if (priv->source)
+     {
+       int priority = get_source_priority (self);
+@@ -434,6 +474,10 @@
+ 
+   if (GDK_PROFILER_IS_RUNNING)
+     priv->freeze_time = GDK_PROFILER_CURRENT_TIME;
++
++  priv->nothing_painted = FALSE;
++  if (priv->source)
++    priv->repaint = FALSE;
+ 
+   maybe_stop_idle (self);
+ }
+--- a/gdk/gdkframeclockprivate.h
++++ b/gdk/gdkframeclockprivate.h
+@@ -80,6 +80,7 @@
+ GdkFrameClockPhase      gdk_frame_clock_get_requested           (GdkFrameClock          *self);
+ 
+ void                    gdk_frame_clock_frame                   (GdkFrameClock          *self);
++void                    gdk_frame_clock_repaint                 (GdkFrameClock          *self);
+ 
+ GdkFrameTimings *       gdk_frame_clock_find_timings            (GdkFrameClock          *self,
+                                                                  guint64                 serial);

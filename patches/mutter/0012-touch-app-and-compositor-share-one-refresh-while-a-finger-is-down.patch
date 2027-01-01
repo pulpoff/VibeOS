@@ -24,6 +24,12 @@ Once the finger is lifted frames queue as before: a fling has nothing to follow
 and wants an even rate. Unset, nothing changes.
 
 For mutter-mobile 51.1.mobile.22 with 0001-0011.
+
+MUTTER_TOUCH_ONE_REFRESH_NOT names apps, by app id and separated by commas,
+that draw as they did before while touched. The Browser needs it: its picture
+comes from another process, a little after its window's frame, and GTK then
+waits a whole refresh before the next: every second refresh showed nothing new.
+
 ---
 --- a/clutter/clutter/clutter-frame-clock.c
 +++ b/clutter/clutter/clutter-frame-clock.c
@@ -179,13 +185,14 @@ For mutter-mobile 51.1.mobile.22 with 0001-0011.
  {
 --- a/clutter/clutter/clutter-frame-clock.h
 +++ b/clutter/clutter/clutter-frame-clock.h
-@@ -122,6 +122,12 @@ void clutter_frame_clock_inhibit (ClutterFrameClock *frame_clock);
+@@ -122,6 +122,13 @@ void clutter_frame_clock_inhibit (ClutterFrameClock *frame_clock);
  CLUTTER_EXPORT
  void clutter_frame_clock_uninhibit (ClutterFrameClock *frame_clock);
  
 +CLUTTER_EXPORT
 +gboolean clutter_frame_clock_is_one_refresh (ClutterFrameClock *frame_clock);
 +
++CLUTTER_EXPORT
 +void clutter_frame_clock_set_one_refresh (ClutterFrameClock *frame_clock,
 +                                          gboolean           one_refresh);
 +
@@ -436,6 +443,67 @@ For mutter-mobile 51.1.mobile.22 with 0001-0011.
  int
  meta_wayland_sync_timeline_get_eventfd (MetaWaylandSyncobjTimeline  *timeline,
                                          uint64_t                     sync_point,
+--- a/src/wayland/meta-wayland-touch.c
++++ b/src/wayland/meta-wayland-touch.c
+@@ -25,6 +25,7 @@
+ #include <string.h>
+ 
+ #include "compositor/meta-surface-actor-wayland.h"
++#include "core/window-private.h"
+ #include "mtk/mtk.h"
+ #include "wayland/meta-wayland-private.h"
+ 
+@@ -342,6 +343,41 @@ meta_wayland_touch_update (MetaWaylandTouch   *touch,
+   touch_info->updated = TRUE;
+ }
+ 
++/* Not every app fits: MUTTER_TOUCH_ONE_REFRESH_NOT names those, by app id and
++ * separated by commas, that draw as they did before while touched. One whose
++ * picture comes from another process may miss every second refresh otherwise.
++ */
++static void
++keep_out_of_one_refresh (MetaWaylandSurface *surface)
++{
++  static char **apps = NULL;
++  MetaWindow *window;
++  MetaSurfaceActor *actor;
++  ClutterFrameClock *frame_clock;
++  const char *app_id;
++
++  if (!apps)
++    {
++      const char *names = g_getenv ("MUTTER_TOUCH_ONE_REFRESH_NOT");
++
++      apps = g_strsplit (names ? names : "", ",", -1);
++    }
++
++  if (!apps[0])
++    return;
++
++  window = meta_wayland_surface_get_toplevel_window (surface);
++  app_id = window ? meta_window_get_wm_class (window) : NULL;
++  if (!app_id || !g_strv_contains ((const char * const *) apps, app_id))
++    return;
++
++  actor = meta_wayland_surface_get_actor (surface);
++  frame_clock =
++    actor ? clutter_actor_pick_frame_clock (CLUTTER_ACTOR (actor), NULL) : NULL;
++  if (frame_clock)
++    clutter_frame_clock_set_one_refresh (frame_clock, FALSE);
++}
++
+ static void
+ handle_touch_begin (MetaWaylandTouch   *touch,
+                     const ClutterEvent *event)
+@@ -369,6 +405,8 @@ handle_touch_begin (MetaWaylandTouch   *touch,
+     }
+ 
+   touch_info->begin_delivered = TRUE;
++
++  keep_out_of_one_refresh (touch_info->focus_surface->surface);
+ }
+ 
+ static void
 --- a/src/wayland/meta-wayland-transaction.c
 +++ b/src/wayland/meta-wayland-transaction.c
 @@ -427,6 +427,33 @@ meta_wayland_transaction_add_drm_syncobj_source (MetaWaylandTransaction *transac

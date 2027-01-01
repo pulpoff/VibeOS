@@ -6,7 +6,7 @@ T=$(cd "$(dirname "$0")" && pwd); SRC=$1; OUT=$2
 W=$(mktemp -d); trap 'rm -rf "${W:?}"' EXIT
 mkdir -p "$W/gsk/gpu" "$W/i" "$OUT/vulkan"
 cp -r "$SRC/gsk/gpu/shaders" "$W/gsk/gpu/"
-cat "$T"/0*.patch | patch -s -d "$W" -p1
+cat "$T"/0001-*.patch | patch -s -d "$W" -p1
 S=$W/gsk/gpu/shaders
 for f in "$S"/gskgpu*.glsl; do b=$(basename "$f" .glsl); python3 "$S/generate-glsl-interface.py" --generate-glsl "$f" > "$W/i/${b}instance.glsl"; done
 c() { ${GLSLC:-glslc} -std=450 --target-env=vulkan1.0 "-I$S" "-I$W/i" "$@"; }	# as GTK's meson.build does

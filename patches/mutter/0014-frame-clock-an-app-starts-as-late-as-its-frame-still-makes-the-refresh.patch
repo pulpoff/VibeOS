@@ -1,0 +1,404 @@
+From: pulpoff <40654959+pulpoff@users.noreply.github.com>
+Subject: [PATCH] frame-clock: An app starts as late as its frame still makes the refresh
+
+With 0012 an app is told to draw right at a refresh and its frame is shown at
+the next one. Where app and compositor need less than that, the finished frame
+waits for the panel, and with it the finger's place it was drawn for.
+
+The clock now keeps how long the last 16 frames took from telling the app to
+draw until they were ready for the panel, and tells it that much, and 2.5 ms,
+before the next refresh. On a refresh long enough for both one after the other
+the compositor starts as soon as the app's frame is there. 0013's lead knows
+the delay.
+
+Only with MUTTER_TOUCH_ONE_REFRESH=1 and while a finger is down. Fixed memory,
+16 numbers looked at for each frame.
+
+For mutter-mobile 51.1.mobile.22 with 0001-0013.
+---
+--- a/clutter/clutter/clutter-frame-clock.c
++++ b/clutter/clutter/clutter-frame-clock.c
+@@ -47,8 +47,10 @@ static guint signals[N_SIGNALS];
+ 
+ /* The number of updates looked back at while app and compositor share a refresh */
+ #define N_RECENT_UPDATES 16
+-/* How long before a refresh the compositor starts then: the app has the rest */
+-#define ONE_REFRESH_FRACTION 0.64f
++/* How long before a refresh the compositor starts then: the client has the rest */
++#define ONE_REFRESH_LEAD_US 5300
++/* What is left for a client and compositor that take longer than they did */
++#define CLIENT_MARGIN_US 2500
+ 
+ #define MINIMUM_REFRESH_RATE 30.f
+ 
+@@ -103,8 +105,19 @@ typedef struct _Frame
+   int64_t dispatch_interval_us;
+   ClutterFrameInfoFlag presentation_flags;
+   gboolean got_measurements;
++  int64_t client_start_time_us;
+ } Frame;
+ 
++typedef struct
++{
++  /* The last durations, a ring */
++  int64_t durations_us[N_RECENT_UPDATES];
++  int n_durations;
++  int next;
++  /* All but one of them took at most this long */
++  int64_t max_duration_us;
++} RecentDurations;
++
+ struct _ClutterFrameClock
+ {
+   GObject parent;
+@@ -154,14 +167,15 @@ struct _ClutterFrameClock
+   /* Whether app and compositor share one refresh */
+   gboolean one_refresh;
+ 
+-  struct {
+-    /* Durations of the last updates, a ring */
+-    int64_t durations_us[N_RECENT_UPDATES];
+-    int n_durations;
+-    int next;
+-    /* All but one of them took at most this long */
+-    int64_t max_duration_us;
+-  } recent_updates;
++  RecentDurations recent_updates;
++
++  /* From telling the clients to draw until their frame, with the compositor's
++   * drawing, was ready for the panel */
++  RecentDurations client_cycles;
++  int64_t client_start_time_us;
++  gboolean has_client_frame;
++  /* Its frame is there: nothing else to wait for */
++  gboolean update_at_once;
+ 
+   struct {
+     /* Current margin for maximum update duration estimate */
+@@ -555,36 +569,36 @@ get_max_update_time_margin_us (ClutterFrameClock *frame_clock)
+ }
+ 
+ static void
+-record_recent_update (ClutterFrameClock *frame_clock,
+-                      int64_t            update_duration_us)
++add_duration (RecentDurations *recent,
++              int64_t          duration_us)
+ {
+   int64_t longest_us = 0;
+   int64_t second_longest_us = 0;
+   int i;
+ 
+-  frame_clock->recent_updates.durations_us[frame_clock->recent_updates.next] =
+-    update_duration_us;
+-  frame_clock->recent_updates.next =
+-    (frame_clock->recent_updates.next + 1) % N_RECENT_UPDATES;
+-  frame_clock->recent_updates.n_durations =
+-    MIN (frame_clock->recent_updates.n_durations + 1, N_RECENT_UPDATES);
++  recent->durations_us[recent->next] =
++    duration_us;
++  recent->next =
++    (recent->next + 1) % N_RECENT_UPDATES;
++  recent->n_durations =
++    MIN (recent->n_durations + 1, N_RECENT_UPDATES);
+ 
+-  for (i = 0; i < frame_clock->recent_updates.n_durations; i++)
++  for (i = 0; i < recent->n_durations; i++)
+     {
+-      int64_t duration_us = frame_clock->recent_updates.durations_us[i];
++      int64_t past_us = recent->durations_us[i];
+ 
+-      if (duration_us > longest_us)
++      if (past_us > longest_us)
+         {
+           second_longest_us = longest_us;
+-          longest_us = duration_us;
++          longest_us = past_us;
+         }
+-      else if (duration_us > second_longest_us)
++      else if (past_us > second_longest_us)
+         {
+-          second_longest_us = duration_us;
++          second_longest_us = past_us;
+         }
+     }
+ 
+-  frame_clock->recent_updates.max_duration_us =
++  recent->max_duration_us =
+     second_longest_us > 0 ? second_longest_us : longest_us;
+ }
+ 
+@@ -599,7 +613,7 @@ adjust_update_duration_estimates (ClutterFrameClock *frame_clock,
+   int64_t target_margin_us;
+   int64_t now_us;
+ 
+-  record_recent_update (frame_clock, update_duration_us);
++  add_duration (&frame_clock->recent_updates, update_duration_us);
+ 
+   if (frame_clock->max_update_duration_us == 0)
+     {
+@@ -839,6 +853,11 @@ clutter_frame_clock_notify_presented (ClutterFrameClock *frame_clock,
+                                         update_duration_us,
+                                         presented_frame->dispatch_lateness_us);
+ 
++      if (presented_frame->client_start_time_us)
++        add_duration (&frame_clock->client_cycles,
++                      dispatch_time_us + update_duration_us -
++                      presented_frame->client_start_time_us);
++
+       presented_frame->got_measurements = TRUE;
+       frame_clock->ever_got_measurements = TRUE;
+     }
+@@ -1134,7 +1153,7 @@ clutter_frame_clock_estimate_max_update_time_us (ClutterFrameClock *frame_clock,
+     {
+       *max_update_time_estimate_us =
+         CLAMP (frame_clock->recent_updates.max_duration_us + 1500,
+-               (int64_t) (frame_clock->refresh_interval_us * ONE_REFRESH_FRACTION),
++               MIN (ONE_REFRESH_LEAD_US, frame_clock->refresh_interval_us),
+                maximum_us);
+       return TRUE;
+     }
+@@ -1304,8 +1323,8 @@ calculate_next_update_time_us (ClutterFrameClock *frame_clock,
+       next_update_time_us =
+         next_presentation_time_us - max_update_time_estimate_us;
+ 
+-      if (next_update_time_us < now_us &&
+-          frame_clock->one_refresh)
++      if (frame_clock->one_refresh &&
++          (next_update_time_us < now_us || frame_clock->update_at_once))
+         {
+           /* Too late for certain, not too late to try: a frame that misses is
+            * shown at the next refresh, as it would be if it was put off */
+@@ -1506,6 +1525,57 @@ clutter_frame_clock_set_one_refresh (ClutterFrameClock *frame_clock,
+   frame_clock->one_refresh = one_refresh && enabled;
+ }
+ 
++/* How long after a refresh the clients are told to draw: as late as they and the
++ * compositor can still make the next one, with the newest input. 0 where both
++ * need the whole refresh.
++ */
++int64_t
++clutter_frame_clock_get_client_delay_us (ClutterFrameClock *frame_clock)
++{
++  if (!frame_clock->one_refresh || frame_clock->client_cycles.n_durations < 4)
++    return 0;
++
++  return CLAMP (frame_clock->refresh_interval_us - CLIENT_MARGIN_US -
++                frame_clock->client_cycles.max_duration_us,
++                0, frame_clock->refresh_interval_us / 2);
++}
++
++void
++clutter_frame_clock_notify_clients_started (ClutterFrameClock *frame_clock)
++{
++  frame_clock->client_start_time_us = g_get_monotonic_time ();
++}
++
++void
++clutter_frame_clock_notify_client_frame (ClutterFrameClock *frame_clock)
++{
++  frame_clock->has_client_frame = frame_clock->client_start_time_us > 0;
++
++  /* In a long refresh the client's frame comes well before the last moment to
++   * start: what the compositor saves by starting now, the client starts later
++   * from the next refresh on. In a short one both are busy all of it.
++   */
++  if (!frame_clock->one_refresh ||
++      frame_clock->refresh_interval_us < 2 * ONE_REFRESH_LEAD_US)
++    return;
++
++  switch (frame_clock->state)
++    {
++    case CLUTTER_FRAME_CLOCK_STATE_INIT:
++    case CLUTTER_FRAME_CLOCK_STATE_IDLE:
++      frame_clock->update_at_once = TRUE;
++      break;
++    case CLUTTER_FRAME_CLOCK_STATE_SCHEDULED:
++    case CLUTTER_FRAME_CLOCK_STATE_SCHEDULED_LATER:
++      frame_clock->next_update_time_us = g_get_monotonic_time ();
++      g_source_set_ready_time (frame_clock->source,
++                               frame_clock->next_update_time_us);
++      break;
++    default:
++      break;
++    }
++}
++
+ gboolean
+ clutter_frame_clock_is_one_refresh (ClutterFrameClock *frame_clock)
+ {
+@@ -2038,6 +2108,12 @@ clutter_frame_clock_dispatch (ClutterFrameClock *frame_clock,
+     }
+ 
+   this_dispatch->dispatch_time_us = time_us;
++  this_dispatch->client_start_time_us =
++    frame_clock->has_client_frame ? frame_clock->client_start_time_us : 0;
++  if (frame_clock->has_client_frame)
++    frame_clock->client_start_time_us = 0;
++  frame_clock->has_client_frame = FALSE;
++  frame_clock->update_at_once = FALSE;
+ 
+   if (frame_clock->source)
+     g_source_set_ready_time (frame_clock->source, -1);
+--- a/clutter/clutter/clutter-frame-clock.h
++++ b/clutter/clutter/clutter-frame-clock.h
+@@ -122,6 +122,15 @@ void clutter_frame_clock_inhibit (ClutterFrameClock *frame_clock);
+ CLUTTER_EXPORT
+ void clutter_frame_clock_uninhibit (ClutterFrameClock *frame_clock);
+ 
++CLUTTER_EXPORT
++int64_t clutter_frame_clock_get_client_delay_us (ClutterFrameClock *frame_clock);
++
++CLUTTER_EXPORT
++void clutter_frame_clock_notify_clients_started (ClutterFrameClock *frame_clock);
++
++CLUTTER_EXPORT
++void clutter_frame_clock_notify_client_frame (ClutterFrameClock *frame_clock);
++
+ CLUTTER_EXPORT
+ gboolean clutter_frame_clock_is_one_refresh (ClutterFrameClock *frame_clock);
+ 
+--- a/src/backends/native/meta-touch-predict.c
++++ b/src/backends/native/meta-touch-predict.c
+@@ -28,6 +28,7 @@
+ 
+ static gint64 last_flip_us;
+ static gint64 refresh_us;
++static gint64 delay_us;
+ 
+ /* Only with MUTTER_TOUCH_PREDICT=1: the lead is that of a frame clock whose app
+  * and compositor share one refresh (MUTTER_TOUCH_ONE_REFRESH) */
+@@ -42,31 +43,38 @@ meta_touch_predict_is_enabled (void)
+   return enabled;
+ }
+ 
+-/* From the main thread: when the panel showed the last frame */
++/* From the main thread: when the panel showed the last frame, and how long after a
++ * refresh apps are told to draw */
+ void
+ meta_touch_predict_set_flip (int64_t flip_time_us,
+-                             int64_t refresh_interval_us)
++                             int64_t refresh_interval_us,
++                             int64_t client_delay_us)
+ {
++  __atomic_store_n (&delay_us, client_delay_us, __ATOMIC_RELAXED);
+   __atomic_store_n (&refresh_us, refresh_interval_us, __ATOMIC_RELAXED);
+   __atomic_store_n (&last_flip_us, flip_time_us, __ATOMIC_RELEASE);
+ }
+ 
+-/* From a report until the frame drawn for it is on the panel: apps draw right
+- * after a flip, with the newest report there is, and are shown at the next one */
++/* From a report until the frame drawn for it is on the panel: apps draw at a
++ * fixed time after a refresh, with the newest report there is, and are shown at
++ * the next one */
+ int64_t
+ meta_touch_predict_get_lead_us (int64_t time_us)
+ {
+   int64_t flip_us = __atomic_load_n (&last_flip_us, __ATOMIC_ACQUIRE);
+   int64_t interval_us = __atomic_load_n (&refresh_us, __ATOMIC_RELAXED);
+-  int64_t since_us = time_us + 300 - flip_us;
++  int64_t since_us = time_us + 300 - flip_us -
++                     __atomic_load_n (&delay_us, __ATOMIC_RELAXED);
++  int64_t n_missed;
+ 
+   if (interval_us <= 0)
+     return 0;
+-  if (since_us < 0 || since_us > 100000)
++  if (since_us < -interval_us || since_us > 100000)
+     return interval_us + 1500;
+ 
+-  return flip_us + (since_us + interval_us - 1) / interval_us * interval_us +
+-         interval_us - time_us;
++  /* the refreshes whose apps started before this report */
++  n_missed = since_us > 0 ? (since_us + interval_us - 1) / interval_us : 0;
++  return flip_us + (n_missed + 1) * interval_us - time_us;
+ }
+ 
+ static inline int
+--- a/src/backends/native/meta-touch-predict.h
++++ b/src/backends/native/meta-touch-predict.h
+@@ -21,7 +21,8 @@ typedef struct
+ gboolean meta_touch_predict_is_enabled (void);
+ 
+ void meta_touch_predict_set_flip (int64_t flip_time_us,
+-                                  int64_t refresh_interval_us);
++                                  int64_t refresh_interval_us,
++                                  int64_t client_delay_us);
+ 
+ int64_t meta_touch_predict_get_lead_us (int64_t time_us);
+ 
+--- a/src/wayland/meta-wayland-transaction.c
++++ b/src/wayland/meta-wayland-transaction.c
+@@ -447,6 +447,8 @@ waits_on_gpu (MetaWaylandSurface      *surface,
+   if (!frame_clock || !clutter_frame_clock_is_one_refresh (frame_clock))
+     return FALSE;
+ 
++  clutter_frame_clock_notify_client_frame (frame_clock);
++
+   return meta_wayland_buffer_wait_on_gpu (state->buffer,
+                                           state->drm_syncobj.acquire ?
+                                           state->drm_syncobj.acquire->timeline : NULL,
+--- a/src/wayland/meta-wayland.c
++++ b/src/wayland/meta-wayland.c
+@@ -275,6 +275,8 @@ frame_callback_source_dispatch (GSource     *source,
+   MetaWaylandCompositor *compositor = frame_callback_source->compositor;
+   ClutterStageView *stage_view = frame_callback_source->stage_view;
+ 
++  if (frame_callback_source->held)
++    clutter_frame_clock_notify_clients_started (clutter_stage_view_get_frame_clock (stage_view));
+   frame_callback_source->held = FALSE;
+   emit_frame_callbacks_for_stage_view (compositor, stage_view);
+   g_source_set_ready_time (source, -1);
+@@ -451,11 +453,13 @@ hold_frame_callbacks (GSource *source)
+   FrameCallbackSource *callbacks = (FrameCallbackSource *) source;
+   int64_t now_us = g_get_monotonic_time ();
+   int64_t next_us = now_us + 8000;
++  int64_t delay_us =
++    clutter_frame_clock_get_client_delay_us (clutter_stage_view_get_frame_clock (callbacks->stage_view));
+ 
+   if (callbacks->refresh_interval_us > 0)
+     next_us = callbacks->flip_time_us +
+               ((now_us - callbacks->flip_time_us) / callbacks->refresh_interval_us + 1) *
+-              callbacks->refresh_interval_us + 600;
++              callbacks->refresh_interval_us + MAX (delay_us, 600);
+ 
+   callbacks->held = TRUE;
+   g_source_set_ready_time (source, next_us);
+@@ -588,14 +592,27 @@ release_held_frame_callbacks (MetaWaylandCompositor *compositor,
+ {
+   MetaWaylandCompositorPrivate *priv =
+     meta_wayland_compositor_get_instance_private (compositor);
++  FrameCallbackSource *callbacks;
++  ClutterFrameClock *frame_clock;
++  int64_t delay_us;
+   GSource *source;
+ 
+   source = g_hash_table_lookup (priv->frame_callback_sources, stage_view);
+   if (!source || !((FrameCallbackSource *) source)->held)
+     return;
+ 
+-  ((FrameCallbackSource *) source)->held = FALSE;
++  callbacks = (FrameCallbackSource *) source;
++  frame_clock = clutter_stage_view_get_frame_clock (stage_view);
++  delay_us = clutter_frame_clock_get_client_delay_us (frame_clock);
++  if (delay_us > 600)
++    {
++      g_source_set_ready_time (source, callbacks->flip_time_us + delay_us);
++      return;
++    }
++
++  callbacks->held = FALSE;
+   g_source_set_ready_time (source, -1);
++  clutter_frame_clock_notify_clients_started (frame_clock);
+   emit_frame_callbacks_for_stage_view (compositor, stage_view);
+ }
+ 
+@@ -614,7 +631,8 @@ on_presented (ClutterStage          *stage,
+       callbacks->refresh_interval_us =
+         (int64_t) (G_USEC_PER_SEC / frame_info->refresh_rate);
+       meta_touch_predict_set_flip (callbacks->flip_time_us,
+-                                   callbacks->refresh_interval_us);
++                                   callbacks->refresh_interval_us,
++                                   clutter_frame_clock_get_client_delay_us (clutter_stage_view_get_frame_clock (stage_view)));
+     }
+   release_held_frame_callbacks (compositor, stage_view);
+   meta_wayland_presentation_time_notify_frame_presented (compositor,

@@ -22,13 +22,15 @@ finger under it, each only where the device asks for it.
 | `0011-onscreen-native-an-8-bpc-buffer-for-a-panel-that-shows-no-more.patch` | onscreen (native): with `MUTTER_SCANOUT_8BPC=1` the screen's buffer is XRGB8888 before XRGB2101010, for a panel with 8 bits per color. Unset, nothing changes |
 | `0012-touch-app-and-compositor-share-one-refresh-while-a-finger-is-down.patch` | frame clock, Wayland: with `MUTTER_TOUCH_ONE_REFRESH=1`, while a finger is down, an app's frame is drawn and shown within one refresh instead of three |
 | `0013-seat-impl-show-a-finger-where-it-will-be-when-the-frame-is-on-the-panel.patch` | seat (native): with `MUTTER_TOUCH_PREDICT=1` a finger is shown where it will be when the frame drawn for it is on the panel. Needs 0012 |
+| `0014-frame-clock-an-app-starts-as-late-as-its-frame-still-makes-the-refresh.patch` | frame clock, Wayland: while a finger is down an app starts drawing as late as its frame still makes the next refresh, with the newest report of the finger. Needs 0012 and 0013 |
+| `0015-frame-clock-an-app-that-needs-more-than-a-refresh-starts-before-it.patch` | frame clock, Wayland: while a finger is down an app whose frame, with the desktop's, takes longer than a refresh is told to draw up to 3.5 ms before it. Needs 0012 to 0014 |
 
 `series` lists them in order. The build scripts take `0*.patch` from this folder in name order, but for
-`mobile-only`: 0012 and 0013 are for mutter-mobile alone (they change `src/wayland/meta-wayland.c` where it differs from
-Debian's 51.0-3), so `image/build-mutter.sh` leaves them out of Debian's mutter and `image/test/mutter-close-test.sh`
-applies them to mutter-mobile only.
+`mobile-only`: 0012 to 0015 are for mutter-mobile alone (0012 and 0013 change `src/wayland/meta-wayland.c` where it
+differs from Debian's 51.0-3, and 0014 and 0015 build on 0012), so `image/build-mutter.sh` leaves them out of Debian's
+mutter and `image/test/mutter-close-test.sh` applies them to mutter-mobile only.
 
-0006 to 0013 are in neither build below yet. The next `/opt/gnome-mobile` takes them as they are (0006 and
+0006 to 0015 are in neither build below yet. The next `/opt/gnome-mobile` takes them as they are (0006 and
 0008 apply 159 lines further down; 0007's file is the same in both mutters). A Debian mutter build with them needs a version after
 51.0-3+gp1: [`image/build-mutter.sh`](../../image/build-mutter.sh) still names its build that, though its changelog
 line now lists 0001-0011.
@@ -70,6 +72,43 @@ What it costs: a finger that stops dead is passed for a moment. In the traces th
 from 3800 px/s to nothing within one report, which a script can do and a hand cannot; the page is back under the finger
 80 ms later. At two turns a second it stays within some 14 px, with single frames at 35 as it sets off again. Closing the app drawer and going home lose up to about 5 frames a second of 117.
 One drag of 13 with this design (none of the four with the patches as they are here) stayed at two refreshes, 20 ms.
+
+The Browser is left out (`MUTTER_TOUCH_ONE_REFRESH_NOT`). Its page is drawn by another process, some 4 ms after its
+window's frame began, and a window that had nothing to show is not drawn again for a whole refresh: of about 347
+refreshes of a slow drag 119 to 171 showed nothing new, with it left out 25 to 77. Followed picture by picture, a page is
+on the panel 23 to 27 ms after the finger's report then, as before these patches (25 to 35). Any other app whose picture
+is made by a second process should be looked at the same way before it is trusted here; Android's Settings in Waydroid
+kept 311 to 342 of about 350.
+
+## What 0014 does
+
+A Galaxy S10e (Mali-G76, 60 Hz), 2026-12-31: slow drags in Settings, three rounds of a drag after each start of the
+desktop, the two versions by turns, and seven more with 0014 at the end. The first drag after a start is slower in both
+and left out here:
+
+| | before | with 0012 and 0013 | with 0014 as well |
+| --- | --- | --- | --- |
+| finger to panel | 28 to 34 ms | 19.7 to 21.8 ms | 13.6 to 16.7 ms |
+| of it the finished frame waiting for the panel | | 8.8 to 9.0 ms | 3.5 to 5.1 ms |
+
+A refresh is 16.7 ms there. One drag of 11 with 0014 showed the same frame twice 15 times in 141 refreshes; it did not
+happen again in the seven after it. A POCO X3 NFC has run it as well, but not in turns with the version before.
+
+## What 0015 does
+
+The Browser on a POCO X3 NFC (120 Hz): page, window and desktop take some 9 ms one after the other, and a refresh has
+8.3. The compositor has handed its last frame over 2 ms before the refresh, so the next one may begin there. Slow drags
+on a long page, each picture followed from the finger's report to the panel, 2026-12-31, starts of the Browser and of
+the desktop mixed, 12 and 18 drags:
+
+| | left out of 0012 (`..._NOT=vibeos.Browser`) | with 0015 | with 0015 and patches/gtk4 0002 |
+| --- | --- | --- | --- |
+| finger to panel, median | 26.9 ms | 17.4 ms | 11.0 ms |
+| lowest and highest | 22.8 to 35.1 ms | 16.6 to 19.3 ms | 9.2 to 16.4 ms |
+| refreshes with nothing new, of about 348 | 31 (2 to 82) | 24 (10 to 39) | 25 (3 to 69) |
+
+So with 0015 the Browser is not left out any more. Settings, which fits, stays at 10 to 12 ms. The first drags after a
+start of the desktop lose more refreshes than later ones.
 
 ## What 0010 and 0011 save
 
