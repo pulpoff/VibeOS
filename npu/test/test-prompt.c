@@ -87,6 +87,11 @@ int main(void)
 	strcpy(strrchr(body, ']'), ", {\"role\": \"assistant\", \"content\": \"Нджамена.\"}, {\"role\": \"user\", \"content\": \"А какая там валюта?\"}]}"); prompt_build(&p, body, 0, 0);
 	assert(!strncmp(p.text, once, strlen(once)) && !p.ask && !p.known && !strncmp(p.text + p.turn, "<|im_start|>user\nА какая", 24) && p.turn > p.fixed);
 
+	/* an order that leans on what was said before is not carried out without that */
+	static const char *const back[] = { "Перезвони ему", "Call him back.", "А теперь ещё на пять минут", "Да", "Mach das nochmal", "Turn it off again" }, *const own[] = { "Поставь таймер на десять минут", "Open the camera.", "Schalte das WLAN aus.", "Позвони маме" };
+	for (int i = 0; i < 6; i++) { listen_to(back[i]); assert(leaning()); }
+	for (int i = 0; i < 4; i++) { listen_to(own[i]); assert(!leaning()); }
+
 	/* a long conversation loses its oldest questions, and begins with one */
 	snprintf(body, sizeof body, "{\"messages\": [{\"role\": \"system\", \"content\": \"S\"}, {\"role\": \"user\", \"content\": \"1\"}, {\"role\": \"assistant\", \"content\": \"2\"}, {\"role\": \"user\", \"content\": \"3\"}, {\"role\": \"assistant\", \"content\": \"4\"}, {\"role\": \"user\", \"content\": \"5\"}]}");
 	static const char *const left[] = { "1", "3", "3", "5", "5", "5" };

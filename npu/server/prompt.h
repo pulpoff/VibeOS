@@ -15,6 +15,7 @@ struct prompt {
 	char question[400];	/* that question */
 	int russian;		/* it is told to answer in Russian */
 	char failed[48];	/* the action that has just failed, in this turn; "": none */
+	int leans;		/* the newest question leans on what was said before: "call him" */
 	int turn;		/* where the newest message of the user begins; text[fixed..turn) is what was said before it */
 	int tools_end, fixed;	/* text[0..tools_end) is the same for weeks, text[0..fixed) for one day */
 	int len;

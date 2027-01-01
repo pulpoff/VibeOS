@@ -126,6 +126,7 @@ static int behind(const struct prompt *p, int from)	/* a question's last word: V
 	return hint ? hint - p->text : p->len;
 }
 /* something one knows or does not know, and that stands for itself: nothing about the user, this phone, today, or what was said before */
+static int leaning(void);
 static int worldly(const char *q)
 {
 	static const char ASKS[] = "кто кого кому кем чего чем где когда откуда сколько какой какая какое какие какого каком какую каким каких чей чья чье чьи столица назови",
@@ -211,6 +212,15 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 	nword = 0;
 	if (said && *said == '"') js_text(said, last, sizeof last), listen_to(last);
 	else for (const char *i = js_item(said); i; i = js_next(i)) if (js_text(js_member(i, "text"), last, sizeof last)) listen_to(last);
+	p->leans = leaning();
+}
+static int leaning(void)		/* words that point back, in the languages Vibe's orders were tried in; not those that are articles as well */
+{
+	static const char BACK[] = "he him his she her hers it its they them their that those these there then again too also same another instead one yes ok okay no "
+		"он его ему него нему им ним она ее ей ней нее они их них это этот эту эти этого этому этой то тот ту те того тому там туда тогда еще снова опять тоже также другой другую другое да нет давай лучше "
+		"ihn ihm ihnen dort dorthin davon damit dazu nochmal wieder auch stattdessen ja nein lieber eso ese esa esto allí también otra otro sí mejor";
+	for (int i = 0; i < nword; i++) if (among(W(i), BACK)) return 1;
+	return nword < 2;
 }
 int prompt_sum(char *out)
 {
