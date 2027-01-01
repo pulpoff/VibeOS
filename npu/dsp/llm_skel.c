@@ -108,7 +108,7 @@ __attribute__((visibility("default"))) int llm_skel_invoke(u32 sc, remote_arg *a
 			if (more - seen == 4 && !(p[4] & 2)) {	/* the drafter: its weights, and room for it: taps, then its own */
 				static const float size[5] = { 0.03f, 0.047f, 0.064f, 0.167f, 0.3f }; u8 *g_ = a[6 + np].buf.pv; const struct draft_head *dh = a[4 + np].buf.pv;
 				llm_taps(M, (s32 *)g_, size); G = draft_init(g_ + ROWS * 5 * H * 4, dh, a[5 + np].buf.pv, 1024, 48000, p[13] & 0xffffff); draft_restart(G, M->pos); ends[nends++] = (const u8 *)dh + dh->at[40]; ends[nends++] = (const u8 *)a[5 + np].buf.pv + (dh->end - dh->at[40]);
-			} q[1] = HAP_perf_get_time_us();
+			} q[1] = HAP_perf_get_time_us(); llm_not = p[15] >= M->h->panels * 32 ? (const uint32_t *)t + p[0] + p[11] : 0;
 		}
 		if (k > 1) { meet(u); if (lonely) { r = -4; came[0].n = came[1].n = 0; break; } o = O; }
 		for (i = 0; i < n; i += c) { c = n - i < CHUNK ? n - i : CHUNK; if (!llm_forward(M, t + i, 0, c, i + c == n && !(p[4] & 2), u)) { r = -3; break; } if (G) draft_context(G, M, 0, c, u); if (!u) llm_commit(M, 0, c); breathe(u); }
@@ -123,7 +123,7 @@ __attribute__((visibility("default"))) int llm_skel_invoke(u32 sc, remote_arg *a
 			if (!u) over = 0, tg = tv = 0;
 			for (i = 1;;) {
 				if (!u) {
-					over = halt || i >= (int)p[1] || o[i] == (int)p[2]; rows = 1; row[0] = o[i]; rule = 0; inside |= o[i] == (s32)p[9]; t0 = HAP_perf_get_time_us();
+					over = halt || i >= (int)p[1] || o[i] == (int)p[2] || (p[14] && i == 1 && o[1] != (s32)p[9]); rows = 1; row[0] = o[i]; rule = 0; inside |= o[i] == (s32)p[9]; t0 = HAP_perf_get_time_us();
 					if (inside && !over) { const s32 *z = rules; for (int k_ = 0; k_ < nr && !rule; k_++, z += 4 + z[0] + z[1]) { int h = z[0]; if (h > i) continue; while (h && z[4 + h - 1] == o[i - z[0] + h]) h--; if (!h) rule = z; } }
 					if (rule) { int d = rule[1]; if (d > 15) d = 15; if (i + d + 1 >= (int)p[1]) d = 0; for (int k_ = 0; k_ < d; k_++) row[1 + k_] = rule[4 + rule[0] + k_]; rows = 1 + d; }
 					chain = rule != 0 || !G;

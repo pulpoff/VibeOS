@@ -95,7 +95,7 @@ static const struct file_head *model_map(int m)		/* its head, tables and words *
 }
 static void read_words(int u)	/* a unit's call: unit 1 works with the addresses unit 0 brings */
 {
-	uint32_t *p = side->par[u]; struct fastrpc_invoke_args a[12 + PIECES] = { ARG(p, 64), ARG(s->tokens, 4 * (p[0] + p[11])), DMA(work, work.n) };
+	uint32_t *p = side->par[u]; struct fastrpc_invoke_args a[12 + PIECES] = { ARG(p, 64), ARG(s->tokens, 4 * (p[0] + p[11]) + p[15] / 8), DMA(work, work.n) };
 	int e = 3;
 	if (u) { side->result[u] = rpc_call(module, SC(5, 2, 0), a); return; }
 	for (int i = 0; i < np; i++) a[e++] = (struct fastrpc_invoke_args)DMA(piece[i], piece[i].n);
@@ -184,13 +184,14 @@ static void pass_words(void)	/* from the DSP's memory to the server, and its sto
 }
 static int words(int writes)
 {
-	volatile int32_t *o; const int on = writes && s->on, load = !on && *s->from;
+	volatile int32_t *o; const int on = s->on, load = !on && *s->from;
 	if (!bring(s->model) || (load && !state_read(s->from))) return 0;
 	o = answer.p; memset(answer.p, 0xff, 4 * (s->max + 4)); o[STOP] = 0;
 	for (int u = 0; u < UNITS; u++) {
 		uint32_t *p = side->par[u];
 		p[0] = s->n; p[1] = writes ? s->max : 1; p[2] = s->end; p[3] = E_CTX; p[4] = on << 2 | !writes << 1 | load; p[5] = KEEP; p[6] = u; p[7] = UNITS;
 		p[8] = (int)(100 * s->bar); p[9] = writes ? s->act : 0; p[10] = writes ? s->nrules : 0; p[11] = writes ? s->lrules : 0;
+		p[14] = writes && s->peek; p[15] = writes && s->without ? E_VOCABULARY : 0;
 		p[12] = 4 + (writes && s->rows ? 17 : 0); p[13] = npad | GUESSES << 24;
 	}
 	team_go(&readers);
