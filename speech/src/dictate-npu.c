@@ -231,7 +231,7 @@ dictate_npu_hear (const DictateNpu *self, const char *language, gboolean quick, 
 {
   /* (another service is not asked for what it may not know) */
   g_autofree char *path = language && g_str_equal (self->url, DICTATE_NPU_CHIP_URL)
-                          ? g_strconcat ("audio/transcriptions?language=", language, quick ? "&quick" : NULL, NULL)
+                          ? g_strconcat ("audio/transcriptions?language=", language, quick ? "&quick=1" : NULL, NULL)
                           : g_strdup ("audio/transcriptions");
   gint16 *pcm = g_new (gint16, MAX (n, 1));
   g_autoptr (GBytes) body = NULL;
