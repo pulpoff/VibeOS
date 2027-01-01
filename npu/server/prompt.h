@@ -10,6 +10,7 @@ struct prompt {
 	int thinks;		/* the answer begins with a thought that is not passed on */
 	int looked;		/* the picture shows an app's screen and Vibe asks for the next step; else the user asks about it and gets an answer, no action */
 	int asked;		/* the last message is the user's: a question, not the next step of a task */
+	char failed[48];	/* the action that has just failed, in this turn; "": none */
 	int tools_end, fixed;	/* text[0..tools_end) is the same for weeks, text[0..fixed) for one day */
 	int len;
 	char text[P_MAX];
@@ -20,5 +21,5 @@ int prompt_sum(char *out);	/* two numbers and a sign in the user's last words: t
 int prompt_rules(const struct prompt *p, const void *tok, int32_t *at, int max, int *l);
 /* `<tool_call>...` in the model's words -> one call of `event` for each action: its name and its arguments, both ready to stand in JSON.  How many */
 int prompt_called(const struct prompt *p, char *said, void (*event)(void *, int i, const char *name, const char *args), void *to);
-int prompt_doubtful(const char *said, float lead);	/* a look-up nobody asked for? */
+int prompt_doubtful(const struct prompt *p, const char *said, float lead);	/* a look-up nobody asked for, or one that has just failed? */
 #endif

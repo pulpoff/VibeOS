@@ -25,7 +25,7 @@ struct synth { i32 u,n,T; u32 ph,seed; struct env e[2]; i32 pul[RING],hf[RING],n
 typedef struct { float f; i32 sum,R,e; } unit;                   // how a row became bytes: size of one step, sum, factor, shift
 struct tts {
   const voice*f; const u8*b; i32 maxt,N,T,step,voice; float speed,shift; const i16*sig,*ex;
-  i16*x,*h,*v,*rc,*av,*z,*y,*mk,*two; i8*a,*q8,*k8,*p8,*p9,*a2,*r8; u8*pk,*pv; i32*acc,*sc,*dur; unit*uq,*uk,*u2; float*p; i16 ids[TTS_TOKENS];
+  i16*x,*h,*v,*rc,*av,*z,*y,*mk,*two,*hd; i8*a,*q8,*k8,*p8,*p9,*a2,*r8; u8*pk,*pv; i32*acc,*sc,*dur; unit*uq,*uk,*u2; float*p; i16 ids[TTS_TOKENS];
   i16 zero[C],sq[1026],cv[257],ch[257]; i32 bz[32],cs[1025],e2[257],han[512]; struct synth s;
 };
 // ---------------------------------------------------------------- network
@@ -108,6 +108,10 @@ static void prosody(struct tts*t){
     if(p[1]>0&&v<2) v=2;                                         // a vowel is voiced by definition
     p[0]=o[0]*f->sp[0]; p[1]=v; p[2]=o[2]*f->sp[2]; float g[3]={lim(p[0],-2,1.5f),v>0,lim(p[2],-4.5f,3)}; three(t,&f->proj,g,x); }
 }
+static void heads(struct tts*t){                                 // the filters of all frames, so that the sound itself needs nothing of the network
+  for(i32 i=0;i<t->T;i+=B){ int m=t->T-i<B?t->T-i:B; unit u[B]; for(int j=0;j<m;j++) u[j]=row8(t->x+(i+j)*C,C,t->a+j*C);
+    product(t,&t->f->harm,t->a,u,m,t->hd+i*192,192,0); product(t,&t->f->noise,t->a,u,m,t->hd+i*192+128,192,0); }
+}
 int tts_step(struct tts*t){                                      // 1: more to do, 0: sound is ready
   int s=t->step++;
   if(s<4) layer(t,s,t->N);
@@ -115,10 +119,9 @@ int tts_step(struct tts*t){                                      // 1: more to d
   else if(s<7) layer(t,s-1,t->T);
   else if(s==7) prosody(t);
   else if(s<13) layer(t,s-2,t->T);
-  else { if(s==13){ for(i32 i=0;i<t->T;i++) lnorm(t,&t->f->nac,t->x+i*C,C,t->x+i*C); memset(&t->s,0,sizeof t->s); t->s.T=t->T; t->s.seed=2463534242u; } t->step=14; return 0; }
+  else { if(s==13){ for(i32 i=0;i<t->T;i++) lnorm(t,&t->f->nac,t->x+i*C,C,t->x+i*C); heads(t); memset(&t->s,0,sizeof t->s); t->s.T=t->T; t->s.seed=2463534242u; } t->step=14; return 0; }
   return 1;
 }
-static void heads(struct tts*t,i32 i,i16*h,i16*n){ unit u=row8(t->x+i*C,C,t->a); product(t,&t->f->harm,t->a,&u,1,h,128,0); product(t,&t->f->noise,t->a,&u,1,n,64,0); }
 // ---------------------------------------------------------------- source-filter synthesis
 static inline i32 cosq(const struct tts*t,u32 a){ i32 j=a>>22; return t->cs[j]+(i32)(((i64)(t->cs[j+1]-t->cs[j])*(a&0x3fffff))>>22); }  // Q30; a: one turn = 2^32
 static inline i32 exp2q(const struct tts*t,i32 x,i32*sh){ i32 f=x&0xffff,j=f>>8; *sh=x>>16; return t->e2[j]+(((t->e2[j+1]-t->e2[j])*(f&255))>>8); } // 2^(x/65536) = result(Q29) * 2^sh
@@ -148,7 +151,7 @@ static void sources(struct tts*t,i32 u){                         // 256 samples 
 }
 // Both filter shapes of frame i from one transform: harmonic cepstrum in the real part, noise cepstrum in the imaginary part.
 static void shapes(struct tts*t,i32 i,struct env*e){
-  _Alignas(128) i16 h[128],n[64]; i32 (*c)[2]=t->s.a; memset(c,0,sizeof t->s.a); heads(t,i,h,n);
+  const i16*h=t->hd+i*192,*n=h+128; i32 (*c)[2]=t->s.a; memset(c,0,sizeof t->s.a);
   for(int k=0;k<80;k++) c[k][0]=h[k]*32768;                      // Q11 -> Q26; the transform divides by 512, so logs come out in Q17
   for(int k=0;k<16;k++) c[511-k][0]=h[80+k]*32768;
   for(int k=0;k<32;k++) c[k][1]=n[k]*32768;
@@ -185,7 +188,10 @@ static void filter(struct tts*t,const i32*src,const i32*hf,int b,const struct pa
   for(int j=0;j<2;j++){ if(p[j].at<=-n) continue; i32 s,e=exp2q(t,m31(top[j],1549082005),&s);
     for(int k=0;k<n;k++) z->out[(p[j].at+k)&(RING-1)]+=(i32)((((i64)a[k][j]*t->han[k*hs]>>30)*e)>>(27-s)); }   // Q26, window sum 3/2 taken out by the gain in tts_pull
 }
-int tts_pull(struct tts*t,int16_t*pcm,float gain){
+#ifndef PULL
+#define PULL
+#endif
+PULL int tts_pull(struct tts*t,int16_t*pcm,float gain){
   struct synth*z=&t->s; if(z->n>=z->T) return 0;
   for(;z->u<z->n+3;z->u++){ i32 u=z->u,T=z->T; struct env*b=z->e+(u&1),*a=z->e+(~u&1); sources(t,u);        // a: frame before, b: this frame
     if(u<T) shapes(t,u,b); else memcpy(b,a,sizeof *b); if(!u) memcpy(a,b,sizeof *a);
@@ -202,7 +208,7 @@ static size_t place(struct tts*t,u8*m,i32 T){                    // the same lis
   size_t o=up(sizeof *t,128),L=T>512?T:512;
 #define TAKE(q,n) do{ if(m) t->q=(void*)(m+o); o+=((size_t)(n)*sizeof *t->q+127)/128*128; }while(0)
   TAKE(x,L*C); TAKE(h,TTS_TOKENS*C); TAKE(v,L*C+64>TTS_TOKENS*256?L*C+64:TTS_TOKENS*256); TAKE(rc,L*HW); TAKE(av,L*(C+32)+32); TAKE(z,B*FF); TAKE(y,(B+6)*C); TAKE(mk,L);
-  TAKE(a,B*FF); TAKE(q8,L*C); TAKE(k8,L*C); TAKE(p8,B*L); TAKE(p9,B*L); TAKE(a2,B*FF); TAKE(r8,B*(L>FF?L:FF)+1152); TAKE(two,B*32); TAKE(u2,B); TAKE(pk,L*HW); TAKE(pv,L*64); TAKE(acc,B*32); TAKE(sc,B*L); TAKE(dur,TTS_TOKENS); TAKE(uq,L*H); TAKE(uk,L*H); TAKE(p,3*L);
+  TAKE(a,B*FF); TAKE(q8,L*C); TAKE(k8,L*C); TAKE(p8,B*L); TAKE(p9,B*L); TAKE(a2,B*FF); TAKE(r8,B*(L>FF?L:FF)+1152); TAKE(two,B*32); TAKE(u2,B); TAKE(pk,L*HW); TAKE(pv,L*64); TAKE(acc,B*32); TAKE(sc,B*L); TAKE(dur,TTS_TOKENS); TAKE(uq,L*H); TAKE(uk,L*H); TAKE(p,3*L); TAKE(hd,L*(128+64));
   return o+256;                                                  // vector loads may look a little past an array
 }
 size_t tts_size(int T){ return place(0,0,up(T,32)); }
@@ -232,4 +238,4 @@ int tts_start(struct tts*t,const int16_t*ids,const uint8_t*st,int n,int voice,fl
 }
 int tts_frames(const struct tts*t){ return t->T; }
 const int32_t*tts_durations(const struct tts*t){ return t->dur; }
-void tts_heads(struct tts*t,int i,int16_t*h,int16_t*n,float*p){ heads(t,i,h,n); memcpy(p,t->p+3*i,12); }
+void tts_heads(struct tts*t,int i,int16_t*h,int16_t*n,float*p){ memcpy(h,t->hd+i*192,256); memcpy(n,t->hd+i*192+128,128); memcpy(p,t->p+3*i,12); }

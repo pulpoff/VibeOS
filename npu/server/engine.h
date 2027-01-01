@@ -48,6 +48,7 @@ struct shared {
 	int32_t nrules, lrules;		/* behind the tokens: rules {length of the sign, of the text, first and last forced place, sign, text}.  Once `act` was
 					 * written, whenever the last words are a rule's sign, its text is laid down: the engine checks it in one pass and keeps what
 					 * the model agrees with, and in the forced places whatever stands there.  An engine may leave the rules alone */
+	int32_t quick;			/* JOB_HEAR: a first look at a sentence that goes on, quickly rather than as well as can be */
 	int32_t speaker; float speed, pitch;
 	char from[256], keep[256];	/* files; from "" begins with nothing */
 	char language[8], voice[64];

@@ -68,8 +68,8 @@ typedef struct {
 	u32 vocab;	/* pieces; the blank is number vocab */
 	u32 tmax;	/* longest input in 80 ms frames */
 	u32 P;	/* 2 tmax rounded up to 32 */
-	u32 ntens;	/* entries in the tensor table */
-	u32 tens;	/* tensor table: name[48], offset, bytes, type, 0 (for people and tests only) */
+	float sure;	/* what one step of the head's numbers is worth, in natural logarithms; 0: not known */
+	u32 none;
 	u32 win;	/* s32 [400] Q31 */
 	u32 tw;	/* s32 [256][2] cos, -sin, Q31 */
 	u32 rev;	/* u8 [256] bit reversal */

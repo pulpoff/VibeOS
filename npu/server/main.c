@@ -193,7 +193,7 @@ static void models(struct conn *c, int again)	/* again: what failed is tried onc
 /* ---- a chat: the picture is looked at, the beginning that every request shares is read (or comes from its file), then words are written */
 static struct prompt prompt; static struct { const void *tok; const int32_t *order; } vocabulary[2];
 static struct chat {
-	enum { LOOKING, READING, WRITING, AGAIN, LOADING } doing; const char *body; uint64_t picture; int have, upto, model, max, n, shown, len, sent, calls; char said[SAID]; double began, first; } chat;
+	enum { LOOKING, READING, WRITING, AGAIN, LOADING } doing; int hush;		/* 1: it thinks aloud without being asked to; 2: stopped once */ const char *body; uint64_t picture; int have, upto, model, max, n, shown, len, sent, calls; char said[SAID]; double began, first; } chat;
 static const char *state_name(int upto)		/* the kept text after prompt.text[0..upto), named by what was read */
 {
 	static char p[2][256]; static int i; const uint64_t h = hash(prompt.text, upto);
@@ -272,7 +272,7 @@ static void chat_begin(struct conn *c)
 {
 	const char *m = js_member(c->body, "max_tokens"); char sum[96], d[160]; const int words = has("lfm3"), sees = engine_here->can >> JOB_LOOK & 1 && has("lfm3-vl");
 	if (!words && !sees) { whole(c, "503 Service Unavailable", "{\"error\":{\"message\":\"The model is not on this phone yet.\",\"code\":\"absent\"}}\n"); return; }
-	chat.began = now(); chat.body = c->body; chat.have = -1; chat.max = m ? atoi(m) : 400; if (chat.max < 0) chat.max = 0; if (chat.max > 1000) chat.max = 1000;	/* 0: only get ready for the question that comes next */
+	chat.began = now(); chat.hush = 0; chat.body = c->body; chat.have = -1; chat.max = m ? atoi(m) : 400; if (chat.max < 0) chat.max = 0; if (chat.max > 1000) chat.max = 1000;	/* 0: only get ready for the question that comes next */
 	prompt_build(&prompt, c->body, sees, 0);
 	chat.model = prompt.picture || !words ? MODEL_SEES : MODEL_WORDS;
 	if (!vocabulary[chat.model].tok && !engine_here->vocabulary(dir, chat.model, &vocabulary[chat.model].tok, &vocabulary[chat.model].order)) { whole(c, "500 Internal Server Error", "{\"error\":{\"message\":\"The model's file cannot be read.\"}}\n"); return; }
@@ -303,6 +303,7 @@ static void chat_words(int done)	/* new words since the last look: text goes out
 	s[chat.len] = 0;
 	if (prompt.thinks && !strstr(s, "</think>")) { if (!done) return; *s = chat.len = 0; }
 	if (!chat.sent) for (char *z; (z = strstr(s, "</think>"));) chat.len -= z + 8 - s, memmove(s, z + 8, chat.len + 1);
+	if (!chat.hush && !prompt.thinks && !strncmp(s, "<think>", 7)) chat.hush = 1, chats->sh->stop = 1;
 	if (!chat.sent && chat.len && !strncmp(s, "<think>", chat.len < 7 ? chat.len : 7)) { if (!done) return; *s = chat.len = 0; }
 	char *action = strstr(s, "<tool_call>"), *more = strstr(s, "</think>"), *open;
 	upto = action ? action - s : chat.len;
@@ -323,10 +324,17 @@ static void chat_done(void)		/* the engine has done its part */
 		const char *w = tok_text(vocabulary[chat.model].tok, vocabulary[chat.model].order, sh->words[i], &l);
 		if (live.len + l < P_MAX) memcpy(live.text + live.len, w, l), live.len += l;
 	}
+	if (chats->busy && (chat.doing == WRITING || chat.doing == AGAIN)) {
+		chat_words(0);
+		if (chats->busy && chat.hush == 1 && live.len + 16 < P_MAX) {		/* a thought can take up the whole answer: closed at once, and on from there */
+			chat.hush = 2; memcpy(prompt.text, live.text, live.len); prompt.text[live.len] = 0; prompt.len = live.len; prompt.len += sprintf(prompt.text + prompt.len, "</think>");
+			chat_write(chat.doing); return;
+		}
+	}
 	switch (chat.doing) {
 	case LOOKING: chat_go(); break;
 	case READING: states_clean(); chat.have = chat.upto; chat_go(); break;
-	case WRITING: chat_words(0); if (chats->busy && !chat.sent && !prompt.thinks && prompt_doubtful(chat.said, sh->lead)) { chat_write(AGAIN); break; }	/* fall through */
+	case WRITING: if (chats->busy && !chat.sent && !prompt.thinks && prompt_doubtful(&prompt, chat.said, sh->lead)) { chat_write(AGAIN); break; }	/* fall through */
 	case AGAIN: if (chats->busy) chat_words(1); break;
 	case LOADING: event(chats->busy, "", "\"stop\""); put(chats->busy, "data: [DONE]\n\n"); end(chats->busy); break;
 	}
@@ -341,6 +349,7 @@ static void hear_begin(struct conn *c)		/* the body: 16-bit samples, the low byt
 	memcpy(ear->sound, c->body, 2 * ear->n);
 	const char *l = strstr(c->in, "language="); *ear->language = 0;
 	if (l) sscanf(l + 9, "%7[a-z]", ear->language);
+	ear->quick = strstr(c->in, "&quick") || strstr(c->in, "?quick");
 	engine_do(speech, JOB_HEAR);
 }
 static void hear_done(void)

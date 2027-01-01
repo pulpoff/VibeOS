@@ -58,13 +58,15 @@ static void v_turn(s16 *x, const s16 *cs)
 #define pack_v_u8 v_pack_v
 #define TURN 1
 #define turn v_turn
+#define PULL __attribute__((noinline))
 #include "../speech/say.c"
 
 /* 0: {frames} -> {work bytes}; also asks for the clock
  * 1: {frames}, voice, work -> {1 if the voice file is good}: makes the tables, once
  * 2: {tokens, voice, speed, pitch shift (floats)}, ids s16 [], stress u8 [], voice, work, {samples wanted, gain} -> {us, cycles, frames, longest slice in us, samples made}, pcm: the network,
- *    and the first of the sound: the vector unit may be the language model's again for a while before the next call
- * 3: {samples wanted, gain (float)}, voice, work -> {us, cycles, samples made}, pcm: the sound, any number of frames a call */
+ *    and the first of the sound
+ * 3: {samples wanted, gain (float)}, voice, work -> {us, cycles, samples made}, pcm: the sound, any number of frames a call.  It is made without the vector
+ *    units (test/scalar.sh looks that none of their instructions is in there): the language model keeps both, and nobody waits for it */
 __attribute__((visibility("default"))) int say_skel_invoke(u32 sc, remote_arg *a)
 {
 	u32 *p = a[0].buf.pv, *o, n = 0, worst = 0; int ok; const float *f = a[0].buf.pv; struct tts *t; u64 us, pc, s;
@@ -78,17 +80,15 @@ __attribute__((visibility("default"))) int say_skel_invoke(u32 sc, remote_arg *a
 		if ((ok = tts_start(t, a[1].buf.pv, a[2].buf.pv, p[0], p[1], f[2], f[3])))
 			while (tts_step(t)) { u64 e = HAP_perf_get_time_us(); if (e - s > worst) worst = e - s; s = e; }
 		o[0] = HAP_perf_get_time_us() - us; o[1] = HAP_perf_get_pcycles() - pc; o[2] = ok ? tts_frames(t) : 0; o[3] = worst;
+		qurt_hvx_unlock();
 		for (const u32 *g = a[5].buf.pv; ok && n < g[0] && tts_pull(t, (s16 *)a[7].buf.pv + n, ((const float *)g)[1]); ) n += TTS_FRAME;
 		o[4] = n;
-		qurt_hvx_unlock();
 		return 0;
 	case 3:
 		t = a[2].buf.pv; o = a[3].buf.pv; tts_move(t, a[1].buf.pv);
-		if (qurt_hvx_lock(1)) return -2;
 		us = HAP_perf_get_time_us(); pc = HAP_perf_get_pcycles();
 		while (n + TTS_FRAME <= p[0] && n + TTS_FRAME <= a[4].buf.nLen / 2 && tts_pull(t, (s16 *)a[4].buf.pv + n, f[1])) n += TTS_FRAME;
 		o[0] = HAP_perf_get_time_us() - us; o[1] = HAP_perf_get_pcycles() - pc; o[2] = n;
-		qurt_hvx_unlock();
 		return 0;
 	}
 	return -4;

@@ -330,21 +330,30 @@ void stt_only(stt *s, const char *language)
 	}
 }
 
+/* log2, add and multiply only, so that every machine says the same; good to 0.001 */
+static float log2_(float v) { const u32 b = i_of(v); const float m = f_of((b & 0x7fffff) | 0x3f800000) - 1; return (int)(b >> 23) - 127 + m * (1.4425449f + m * (-0.7181452f + m * (0.4575485f + m * (-0.2779042f + m * (0.1217970f - m * 0.0258440f))))); }
+
 static int ctcgreedy(stt *s, int T)
 {
-	const hdr *h = s->h; int V = h->vocab, last = V, k = 0;
+	const hdr *h = s->h; int V = h->vocab, last = V, k = 0; float doubt = 0; const s16 *ex = AT(s16, h->ex); const int step = h->sure * 16 * 4096;	/* of the table of exp(-x), sixteen to one, in 1/4096 */
 	for (int t = 0; t < T; t += 8) {
 		int m = min(8, T - t);
 		fcq(s, &h->head, s->x + t * h->D, h->D, m, s->z, h->head.n); TAP("head", 0, s->z, m, h->head.n, V + 1);
 		for (int i = 0; i < m; i++) for (int j = 0; j < 2; j++) add_s16(s->z + i * h->head.n, s->only, h->head.n, s->z + i * h->head.n);
+		for (int i = 0; i < m && step; i++) {		/* the best against all others together */
+			const s16 *z = s->z + i * h->head.n; const int top = z[argmax_s16(z, V + 1)], far = 16 * 16 * 4096 / step; int all = 0;
+			for (int c = 0; c <= V; c++) if (top - z[c] < far) { const int x = (top - z[c]) * step, n = x >> 12; all += ex[n] + (ex[256 + n] * (x & 4095) >> 12); }
+			doubt += log2_(all) - 15;
+		}
 		for (int i = 0; i < m; i++) { int y = argmax_s16(s->z + i * h->head.n, V + 1); if (y != V && y != last) s->ids[k++] = y; last = y; }
 	}
+	s->sure = -doubt * rcp((float)(T > 0 ? T : 1));
 	return k;
 }
 
 int stt_run(stt *s, const s16 *pcm, int n, int ctc, char *text, int cap)
 {
-	const hdr *h = s->h; const u32 *o = AT(u32, h->pieces); const char *tx = AT(char, h->text);
+	const hdr *h = s->h; const u32 *o = AT(u32, h->pieces); const char *tx = AT(char, h->text); s->sure = 0;
 	int T = stt_encode(s, pcm, n), k = 0, len = 0;
 	u64 t0 = stt_clock(), m0 = s->mac[OP_MATMUL], old[OP_N];
 	memcpy(old, s->t, sizeof(old));

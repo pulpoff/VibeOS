@@ -101,9 +101,9 @@ static void add_calls(struct prompt *p, const char *calls)	/* what the assistant
 }
 void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 {
-	const char *ms = js_member(body, "messages"), *m = js_item(ms), *said = NULL; static char last[4096]; int system = 0;
+	const char *ms = js_member(body, "messages"), *m = js_item(ms), *said = NULL; static char last[4096]; char called[sizeof p->failed] = ""; int system = 0;
 	p->tools = js_item(js_member(body, "tools")) ? js_member(body, "tools") : NULL;
-	p->picture = NULL; p->len = p->tools_end = p->asked = 0; p->looked = from_vibe(ms);
+	p->picture = NULL; p->len = p->tools_end = p->asked = 0; *p->failed = 0; p->looked = from_vibe(ms);
 	if (sees && p->tools && !p->looked) for (const char *u = m; u; u = js_next(u))		/* a question about a picture is answered, not acted on */
 		for (const char *i = js_item(js_member(u, "content")); i; i = js_next(i)) if (js_member(i, "image_url")) p->tools = NULL;
 	all_actions = 0;
@@ -128,12 +128,20 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 	for (; m; m = js_next(m)) {
 		const char *role = js_member(m, "role"), *c = js_member(m, "content");
 		p->asked = js_is(role, "user");
+		if (p->asked) *p->failed = *called = 0;
+		for (const char *i = js_item(js_member(m, "tool_calls")); i; i = js_next(i)) js_text(js_member(js_member(i, "function"), "name"), called, sizeof called);
+		if (js_is(role, "tool")) { char z[16]; js_text(c, z, sizeof z); strcpy(p->failed, strncmp(z, "{\"error\"", 8) ? "" : called); }
 		if (js_is(role, "user")) add(p, "<|im_start|>user\n"), add_content(p, c, sees), said = c;
 		else if (js_is(role, "system")) add(p, "<|im_start|>system\n"), add_content(p, c, sees);
 		else if (js_is(role, "tool")) add(p, "<|im_start|>tool\n<tool_response>\n"), add_content(p, c, sees), add(p, "\n</tool_response>");
 		else if (js_is(role, "assistant")) add(p, "<|im_start|>assistant\n<think></think>"), add_content(p, c, sees), add_calls(p, js_member(m, "tool_calls"));
 		else continue;
 		add(p, "<|im_end|>\n");
+		if (js_is(role, "tool") && !strcmp(p->failed, "web_search")) {	/* left to itself it thinks aloud about the error, in English, for half a minute */
+			const char *l = said ? strstr(said, "[Answer in ") : NULL; int n = l ? strcspn(l += 11, "].,;:\\\"") : 0;
+			if (!n || n > 60) l = "its own language", n = strlen(l);
+			add(p, "<|im_start|>user\n(The search gave nothing. Answer my question in %.*s now, in one or two short sentences: what you know yourself, or that you could not look it up.)<|im_end|>\n", n, l);
+		}
 	}
 	p->thinks = p->picture && p->tools;	/* with actions on offer the model that sees only acts well when it may think first */
 	add(p, "<|im_start|>assistant\n%s", p->thinks ? "<think>" : "<think></think>");
@@ -276,10 +284,10 @@ int prompt_called(const struct prompt *p, char *said, void (*event)(void *, int,
 }
 /* A look-up nobody asked for ("Thank you!" -> the time) shows in how little the action led before plain words.  Only look-ups: an order is never
  * thrown away */
-int prompt_doubtful(const char *said, float lead)
+int prompt_doubtful(const struct prompt *p, const char *said, float lead)
 {
 	static const char *const N[] = { "get_weather", "get_time", "get_battery", "web_search", "get_messages", "get_events", "get_alarms", "get_storage", "get_recent_calls", "get_mobile_network", "get_wifi_bluetooth", "what_did_i_miss", "get_place_hours", "find_contacts" };
 	const char *f = strstr(said, "<function=");
-	for (size_t i = 0, n; f && i < sizeof N / sizeof *N; i++) if (n = strlen(N[i]), !strncmp(f + 10, N[i], n) && f[10 + n] == '>') return lead < (i < 3 ? 4 : 2);
+	for (size_t i = 0, n; f && i < sizeof N / sizeof *N; i++) if (n = strlen(N[i]), !strncmp(f + 10, N[i], n) && f[10 + n] == '>') return lead < (i < 3 ? 4 : 2) || !strcmp(N[i], p->failed);
 	return 0;
 }

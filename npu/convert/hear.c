@@ -165,7 +165,7 @@ void hear_convert(const char *tables, const char *from, const char *to)
 		printf("%d\n", (i + 1) * 95 / L); fflush(stdout);
 	}
 	{ float *w = floats(named(&o, "ctc_decoder.decoder_layers.0.weight", (long)(V + 1) * D)), *c = floats(named(&o, "ctc_decoder.decoder_layers.0.bias", V + 1)); h.head = make_fc(w, c, V + 1, D, 1, X(L), flat(unit_of(H_HEAD), V + 1)); free(w); free(c); }
-	h.size = hat; memcpy(hb, &h, sizeof h);
+	h.sure = unit_of(H_HEAD); h.size = hat; memcpy(hb, &h, sizeof h);
 	FILE *out = fopen(to, "wb"); if (!out || fwrite(hb, hat, 1, out) != 1 || fclose(out)) die("%s: cannot be written: is the phone full?", to);
 	printf("100\n");
 }

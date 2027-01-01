@@ -6,7 +6,7 @@ said to it stays on the phone. The paths are OpenAI's, so that anything that spe
 | | |
 |---|---|
 | `GET /v1/models` | `{"chip": "DSP", "data": [{"id": "lfm3", "kind": "chat", "state": "ready"}, ...]}`: what this phone's chip can run. `chip` is empty on a phone it does not know |
-| `POST /v1/audio/transcriptions?language=ru` | the body is the sound itself: 16 bits, low byte first, one channel, 16 kHz, a minute at most. `{"text": ...}`. With the language (a two-letter code) only its own letters come; it may be left out |
+| `POST /v1/audio/transcriptions?language=ru` | the body is the sound itself: 16 bits, low byte first, one channel, 16 kHz, a minute at most. `{"text": ...}`. With the language (a two-letter code) only its own letters come; it may be left out. `&quick`: a first look at a sentence that still goes on; without it the sound is heard twice, half a step of the model apart, and the surer text counts |
 | `POST /v1/audio/speech` | `{"voice": "ru", "speaker": 0, "speed": 1, "pitch": 0, "tokens": [...], "stress": [...]}`, at most 512 of the voice's own symbols; the answer is the sound as it is made, 16 bits, one channel, 24 kHz, until the connection ends. 413: too much, or it would last longer than 32 seconds |
 | `POST /v1/chat/completions` | text, tools, pictures (`image_url` with a `data:` address); the answer is always streamed. `"max_tokens": 0`: only get ready for the next question with the same instructions and tools |
 

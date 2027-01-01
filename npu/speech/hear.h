@@ -14,6 +14,7 @@ typedef struct {
 	s32 (*re)[32], (*im)[32], (*pw)[32], *acc, *score, *bzero;
 	s8 *pk, *a, *au, *av8, *ak, *p, *p2; u8 *kp, *vp; rowq *rq, *rv; rowin *ri, *rw, *rw2;
 	s16 *only, *cell, *hs, *in, *gate, *je, *jp, *js, *jo; int *ids;
+	float sure;		/* of the last text: the mean logarithm of its probability, a frame */
 	u64 mac[OP_N], t[OP_N]; u32 clamped;	/* rows whose factor did not fit: has to stay 0 */
 } stt;
 u32 stt_plan(stt *s, const void *file, void *work);	/* work = 0: only returns the size; both 128-byte aligned */

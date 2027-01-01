@@ -40,9 +40,10 @@ The weights are not here. LFM3: LFM Open License v1.0, commercial use only below
 | plain questions | 23 of 35 left without an action; the others mostly open a card to confirm or look something up needlessly |
 | spoken request to spoken answer | an alarm in 2.8 s, 17 x 23 in 1.7 s, with speech recognition and voice on the same DSP |
 | a question about a picture | answered in 5 to 6 s: the eye looks for 1.5 s (784 patches), then its 196 rows are read like words; 2.4 s more for the first one, when the model that sees comes in |
-| hearing | 12 times faster than speech on one vector unit: 5 seconds in 0.3 s, a minute in 6 s; the first request 0.3 s more |
-| what it gets wrong | 10.9 % of the words in 96 recordings of eight languages (FLEURS; none was used to make it), names and numbers written as figures included; the original in floating point 10.7 % |
-| speaking | the first sound after 0.13 s, 0.27 s while the language model writes; 4.5 seconds of speech in 0.41 s |
+| hearing | 10 to 12 times faster than speech: 5 seconds in 0.4 s (0.3 s for a first look while somebody still speaks), a minute in 7 s; the first request 0.3 s more |
+| what it gets wrong | 9.8 % of the words in 96 recordings of eight languages (FLEURS; none was used to make it), names and numbers written as figures included; heard once 10.9 %, the original in floating point 10.7 % |
+| speaking | the first sound after 0.15 s, 0.17 to 0.27 s while the language model writes; 4.5 seconds of speech in 0.47 s, 0.75 s while it writes |
+| a whole conversation by voice, Vibe's own code with recorded questions, without the internet | 2.5 to 2.7 s from the end of the question to the first spoken word (0.65 s more until Vibe is sure that the question is over) |
 | first word | 0.2 to 0.9 s after the request; an alarm is set after 1.0 s |
 | from nothing to the first answer | about 3 s; 1.2 GB of memory while it runs, none after four quiet minutes |
 
@@ -54,6 +55,9 @@ LFM3 chooses the right action well and reads numbers badly ("half past seven" be
 - drops a label the user never said, and maps "mon" to "monday";
 - offers 32 everyday actions of 56, each described in one sentence;
 - lays down the fixed text of a call, which the model checks in one pass (an alarm: 3 passes);
+- closes a hidden thought the model begins without being asked to (it once used up a whole answer, 23 silent seconds);
+- after a web search that failed, asks for one or two sentences from what the model knows, in the language of the question: it thought aloud about the
+  error for half a minute; a look-up that failed is not tried again in the same turn;
 - answers again without actions when a mere look-up led by little ("Thank you!" -> the time);
 - keeps the state behind the list of actions in a file: read once (about 30 s; Vibe has it done when the model is chosen), then 20 ms.
 
@@ -85,12 +89,17 @@ German, Italian, Polish, Russian, Spanish and Ukrainian with capitals and punctu
 known, pieces with letters of other languages are left out (`speech/letters.h`): short Russian sentences came with Ukrainian letters now and then. Weights in 8 bits, everything between them
 in 16, every product in two passes of 8 bits. A recording longer than 30 seconds is cut where it is quietest.
 
+What the model hears depends on how the sound falls into its steps of 80 ms ("se an alarm", and half a step later "Set an alarm"); the original does the same.
+So a finished sentence is heard twice, half a step apart, on both vector units at once, and the text the model is surer of counts: a tenth fewer wrong
+words in 1.2 times the time. Four versions instead of two gain nothing more.
+
 `speech/say.c` is tiny-voca, 4.5 million parameters: a network says how long each sound lasts, how high and how loud, and gives two filters for each 10.7 ms; pulses and
 noise go through them. Text becomes the voice's symbols before, in the speech library.
 
 A person who is spoken to does not wait until the language model has written its last word. The model holds both vector units, but after each pass (some 100 ms)
-one of them is let go for a moment: whoever waits for it has it for as long as one sentence takes. The model's text stays the same, 18 % slower while
-somebody speaks without a pause.
+one of them is let go for a moment: whoever waits for it has it for as long as one sentence takes. The sound itself is made without a vector unit
+(`test/scalar.sh` checks it), on one of the two hardware threads the model leaves free. The model's text stays the same, a sixth slower while somebody
+speaks without a pause.
 
 ## What we learned about this DSP
 

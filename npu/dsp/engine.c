@@ -236,35 +236,51 @@ static int look(void)	/* it looks while the words' weights come in */
 	return 1;
 }
 
-/* ---- hearing: one vector unit is a dozen times faster than anyone speaks */
-enum { FRAME = 1280 };		/* samples */
+/* ---- hearing: one vector unit is a dozen times faster than anyone speaks.  What the model makes of a sound depends on how it falls into steps of 80 ms:
+ * "se an alarm", and half a step later "Set an alarm".  So the other unit hears the same half a step later, and the surer of the two counts */
+enum { FRAME = 1280, LATER = FRAME / 2 };		/* samples */
+static struct dma ear[1 + 3 * UNITS]; static uint32_t hears; static struct team hearers;	/* weights; for each unit work, sound, words */
+static struct heard { uint32_t ask[3], got[3]; } *heard;
+static void hear_piece(int u)
+{
+	struct heard *h = heard + u; const struct dma *m = ear + 1 + 3 * u;
+	struct fastrpc_invoke_args a[] = { ARG(h->ask, 12), DMA(ear[0], ear[0].n), DMA(m[0], m[0].n), DMA(m[1], m[1].n), DMA(m[2], m[2].n), ARG(h->got, 12) };
+	side->result[u] = h->ask[0] ? rpc_call(hears, SC(2, 4, 2), a) : 0;
+}
 static int hear(void)
 {
-	static struct dma weights, room, pcm, words; static uint32_t hears; static int most; const double t = now(); int len = 0;
+	static int most; const double t = now(); int len = 0;
 	if (!most) {
 		char p[512]; uint32_t none = 0, need = 0, h[9];		/* speech/hearfile.h: magic, size, ..., the longest piece in 80 ms */
 		snprintf(p, sizeof p, "%s/fastconformer/hear.bin", dir);
 		int f = open(p, O_RDONLY | O_CLOEXEC | O_DIRECT), g = open(p, O_RDONLY | O_CLOEXEC);
-		if (f < 0 || g < 0 || pread(g, &h, sizeof h, 0) != sizeof h || h[0] != 0x32545453) return 0;
+		if (f < 0 || g < 0 || pread(g, h, sizeof h, 0) != sizeof h || h[0] != 0x32545453) return 0;
 		if (!ring_ready()) return 0;
-		weights = rpc_take(h[1] + 4096); const int ok = ring_read(&ring, f, 0, h[1], weights.p); close(f); close(g);
+		ear[0] = rpc_take(h[1] + 4096); const int ok = ring_read(&ring, f, 0, h[1], ear[0].p); close(f); close(g);
 		if (!ok || (!hears && !(hears = rpc_module("hear")))) return 0;
-		struct fastrpc_invoke_args a[] = { ARG(&none, 4), DMA(weights, weights.n), ARG(&need, 4) };
+		struct fastrpc_invoke_args a[] = { ARG(&none, 4), DMA(ear[0], ear[0].n), ARG(&need, 4) };
 		if (rpc_call(hears, SC(1, 2, 1), a) || !need) return 0;
-		room = rpc_take(need); pcm = rpc_take(2 * h[8] * FRAME); words = rpc_take(E_TEXT); most = h[8] * FRAME;
+		for (int u = 0; u < UNITS; u++) { struct dma *m = ear + 1 + 3 * u; m[0] = rpc_take(need); m[1] = rpc_take(2 * h[8] * FRAME); m[2] = rpc_take(E_TEXT); }
+		heard = mmap(NULL, sizeof *heard * UNITS, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0); if (heard == MAP_FAILED) return 0;
+		team_start(&hearers, hear_piece); most = h[8] * FRAME - LATER;
 	}
 	*s->text = 0;
 	for (int at = 0; at < s->n && !s->stop;) {
-		uint32_t n = s->n - at > most ? quiet_place(s->sound + at, most) : s->n - at, o[2]; struct { uint32_t n; char language[4]; } q = { n };
-		if (strlen(s->language) == 2) memcpy(q.language, s->language, 2);
-		memcpy(pcm.p, s->sound + at, 2 * n);
-		struct fastrpc_invoke_args a[] = { ARG(&q, 8), DMA(weights, weights.n), DMA(room, room.n), DMA(pcm, pcm.n), DMA(words, words.n), ARG(o, 8) };
-		const int r = rpc_call(hears, SC(2, 4, 2), a);
-		if (r) { fprintf(stderr, "the DSP refused to hear: %x\n", r); return 0; }
-		if (o[0] && len + (int)o[0] + 2 < E_TEXT) { if (len) s->text[len++] = ' '; memcpy(s->text + len, words.p, o[0]); s->text[len += o[0]] = 0; }
+		const int n = s->n - at > most ? quiet_place(s->sound + at, most) : s->n - at;
+		for (int u = 0; u < UNITS; u++) {
+			int16_t *x = ear[2 + 3 * u].p; const int later = u ? LATER : 0; struct heard *h = heard + u;
+			memset(h, 0, sizeof *h); if (u && s->quick) continue;
+			memset(x, 0, 2 * later); memcpy(x + later, s->sound + at, 2 * n);
+			h->ask[0] = n + later; if (strlen(s->language) == 2) memcpy(h->ask + 1, s->language, 2); h->ask[2] = u;
+		}
+		team_go(&hearers);
+		if (!team_wait(&hearers, NULL)) return 0;
+		float sure[UNITS]; for (int u = 0; u < UNITS; u++) memcpy(sure + u, heard[u].got + 2, 4);
+		const int u = !s->quick && sure[1] > sure[0]; const int k = heard[u].got[0];
+		if (k && len + k + 2 < E_TEXT) { if (len) s->text[len++] = ' '; memcpy(s->text + len, ear[3 + 3 * u].p, k); s->text[len += k] = 0; }
 		at += n;
 	}
-	fprintf(stderr, "%.1f s heard in %.2f s\n", s->n / 16000., now() - t);
+	fprintf(stderr, "%.1f s heard in %.2f s%s\n", s->n / 16000., now() - t, s->quick ? ", a first look" : "");
 	return 1;
 }
 

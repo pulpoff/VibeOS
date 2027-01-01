@@ -65,7 +65,14 @@ int main(void)
 	prompt_build(&p, body, 1, 0);
 	SAME(p.text, "<|startoftext|><|im_start|>user\nHi<|im_end|>\n<|im_start|>assistant\n<think></think><tool_call>\n<function=f>\n<parameter=a>\nx\ny\n</parameter>\n<parameter=b>\n[1, 2]\n</parameter>\n"
 		"</function>\n</tool_call><|im_end|>\n<|im_start|>tool\n<tool_response>\ndone\n</tool_response><|im_end|>\n<|im_start|>assistant\n<think></think>");
-	assert(!p.asked && prompt_doubtful("<tool_call>\n<function=get_time>\n", 3) && !prompt_doubtful("<tool_call>\n<function=get_time>\n", 5) && !prompt_doubtful("<tool_call>\n<function=set_alarm>\n", 0));
+	assert(!p.asked && prompt_doubtful(&p, "<tool_call>\n<function=get_time>\n", 3) && !prompt_doubtful(&p, "<tool_call>\n<function=get_time>\n", 5) && !prompt_doubtful(&p, "<tool_call>\n<function=set_alarm>\n", 0));
+	/* a look-up that failed a moment ago is not tried again with other words; the next question may */
+	snprintf(body, sizeof body, "{%s, \"messages\": [{\"role\": \"user\", \"content\": \"Who was Newton?\"}, {\"role\": \"assistant\", \"tool_calls\": [{\"id\": \"1\", \"type\": \"function\", \"function\": {\"name\": \"web_search\", \"arguments\": \"{}\"}}]}, "
+		"{\"role\": \"tool\", \"tool_call_id\": \"1\", \"content\": \"{\\\"error\\\":\\\"no\\\"}\"}]}", tools);
+	prompt_build(&p, body, 0, 0);
+	assert(strstr(p.text, "Answer my question in its own language now,"));
+	SAME(p.failed, "web_search"); assert(prompt_doubtful(&p, "<tool_call>\n<function=web_search>\n", 20) && !prompt_doubtful(&p, "<tool_call>\n<function=get_time>\n", 20));
+	strcpy(strrchr(body, ']'), ", {\"role\": \"user\", \"content\": \"And Gauss?\"}]}"); prompt_build(&p, body, 0, 0); SAME(p.failed, "");
 
 	/* a long conversation loses its oldest questions, and begins with one */
 	snprintf(body, sizeof body, "{\"messages\": [{\"role\": \"system\", \"content\": \"S\"}, {\"role\": \"user\", \"content\": \"1\"}, {\"role\": \"assistant\", \"content\": \"2\"}, {\"role\": \"user\", \"content\": \"3\"}, {\"role\": \"assistant\", \"content\": \"4\"}, {\"role\": \"user\", \"content\": \"5\"}]}");
