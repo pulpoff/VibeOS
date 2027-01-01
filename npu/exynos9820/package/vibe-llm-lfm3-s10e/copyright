@@ -1,0 +1,31 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: LFM3-1.7B
+Upstream-Contact: https://huggingface.co/LiquidAI
+Source: https://huggingface.co/LiquidAI/LFM3-1.7B
+ https://huggingface.co/LiquidAI/LFM3-1.7B-GGUF
+Comment: THESE FILES WERE CHANGED. They are made from LFM3-1.7B by Liquid AI,
+ Inc., downloaded in December 2026:
+  * lfm3.bin: LiquidAI's own 4-bit GGUF file, put in another order and in
+    VibeOS's own file format;
+  * lfm3.pack: the large matrices of the original weights, rounded for VibeOS to
+    about 4.75 bits a weight and compressed for the neural processor of the
+    Exynos 9820.
+ Nothing was trained again. The answers differ from the original model's. This
+ is not a release of Liquid AI's, and Liquid AI does not endorse it.
+ .
+ COMMERCIAL USE IS LIMITED: a legal entity with a yearly revenue of 10 million
+ US dollars or more may not use these files commercially (section 5 of the
+ licence). The full text is in the file LFM-Open-License-1.0 beside this one;
+ whoever passes the files on must pass it on too.
+
+Files: usr/share/vibeos-npu-s10e/*
+Copyright: Liquid AI, Inc.
+License: LFM-Open-License-1.0
+ See /usr/share/doc/vibe-llm-lfm3-s10e/LFM-Open-License-1.0.
+
+Files: usr/share/icons/*
+Copyright: Fonticons, Inc. (the glyph, Font Awesome Free's "head-side-cough")
+           2026 pulpoff and the contributors of VibeOS
+License: CC-BY-4.0-icon
+ The glyph is licensed under CC-BY-4.0, whose full text is in
+ /usr/share/common-licenses/CC-BY-4.0. Changed: white, on a coloured tile.

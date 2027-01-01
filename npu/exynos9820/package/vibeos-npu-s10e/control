@@ -1,0 +1,24 @@
+Package: vibeos-npu-s10e
+Version: @VERSION@
+Architecture: arm64
+Maintainer: @MAINTAINER@
+Section: science
+Priority: optional
+Installed-Size: @SIZE@
+Depends: @LIBC@, kmod, mount, libvibeos-speech-1-0 (>= 1:0.3.3~)
+Suggests: vibe-stt-parakeet-s10e, vibe-tts-tiny-voca-s10e, vibe-llm-lfm3-s10e
+Enhances: vibeos-vibe
+Homepage: https://github.com/pulpoff/vibeos
+Description: speech and language models on the Galaxy S10e's neural processor
+ The service behind Vibe's models on the neural processor of the Exynos 9820.
+ It listens on a socket that only programs on the phone can open, starts with
+ the first request and is gone, with its memory, after five quiet minutes. It
+ has no network: what is said to it stays on the phone.
+ .
+ The models are packages of their own, each with its own licence:
+ vibe-stt-parakeet-s10e (speech recognition), vibe-tts-tiny-voca-s10e (a voice)
+ and vibe-llm-lfm3-s10e (a chat model). Any of them works without the others.
+ .
+ It needs a kernel with the driver exynos9820-npu, and Samsung's firmware of
+ the processor, which it copies from the phone's own vendor partition. On any
+ other phone it does nothing.

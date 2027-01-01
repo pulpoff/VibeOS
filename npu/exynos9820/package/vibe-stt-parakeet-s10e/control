@@ -1,0 +1,20 @@
+Package: vibe-stt-parakeet-s10e
+Version: @VERSION@
+Architecture: all
+Maintainer: @MAINTAINER@
+Installed-Size: @SIZE@
+Depends: vibeos-npu-s10e (>= 0.3.0~)
+Enhances: vibeos-vibe, vibeos-dictate
+Section: sound
+Priority: optional
+Multi-Arch: foreign
+Homepage: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+Description: speech recognition on the Galaxy S10e's neural processor (Parakeet)
+ NVIDIA's Parakeet TDT 0.6B v3 in the form the Galaxy S10e's neural processor
+ computes with. Once installed, Vibe, Dictate and the keyboard hear English and
+ Russian with it, on the phone itself, with punctuation and capitals, unless
+ another model is chosen in Vibe's settings.
+ .
+ As measured for VibeOS on one Galaxy S10e: 5 seconds of speech in 0.19 s, and
+ 5.3 words in a hundred wrong in 100 Russian recordings. The model knows 25
+ languages; only these two were measured, and only they are offered.

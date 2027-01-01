@@ -166,25 +166,32 @@ int nl_add(uint64_t key, int which, const int8_t *w, const float *unit)
 	}
 	return 0;
 }
-struct packed { char id[8]; u32 first, end; int nmats; u32 nunits; };
-#define PACK_ID "NLPACK01"
+/* a pack: this head, the matrices (w, unit: places within this pack), their units, and from the next 4096 on the weights as they lie in the pool */
+struct packed { char id[8]; u32 bytes; int nmats; u32 nunits; };
+#define PACK_ID "NLPACK02"
 int nl_pack(const char *path)					/* written beside its place and moved there whole */
 {
-	char tmp[300]; snprintf(tmp, sizeof tmp, "%s.new", path); FILE *g = fopen(tmp, "wb"); struct packed h = { { 0 }, first, np.brk, nmats, nunits }; static uint8_t t[1 << 20]; if (!g) return -1;
-	memcpy(h.id, PACK_ID, 8); int ok = fwrite(&h, sizeof h, 1, g) == 1 && fwrite(mats, sizeof *mats, (size_t)nmats, g) == (size_t)nmats && fwrite(units, 4, nunits, g) == nunits; fseek(g, (ftell(g) + 4095) / 4096 * 4096, SEEK_SET);
+	char tmp[300]; snprintf(tmp, sizeof tmp, "%s.new", path); FILE *g = fopen(tmp, "wb"); struct packed h = { { 0 }, np.brk - first, nmats, nunits }; static uint8_t t[1 << 20]; if (!g) return -1;
+	memcpy(h.id, PACK_ID, 8); int ok = fwrite(&h, sizeof h, 1, g) == 1;
+	for (int i = 0; ok && i < nmats; i++) { struct mat m = mats[i]; m.w -= first; ok = fwrite(&m, sizeof m, 1, g) == 1; }
+	ok = ok && fwrite(units, 4, nunits, g) == nunits; fseek(g, (ftell(g) + 4095) / 4096 * 4096, SEEK_SET);
 	for (u32 o = first; ok && o < np.brk; o += sizeof t) { const size_t k = np.brk - o < sizeof t ? np.brk - o : sizeof t; memcpy(t, np.pool + o, k); ok = fwrite(t, 1, k, g) == k; }
 	if (fclose(g)) ok = 0;
 	if (!ok || rename(tmp, path)) { remove(tmp); return -1; }
 	return 0;
 }
-int nl_load(const char *path)
+int nl_load(const char *path)					/* behind what is there already: each model has a pack of its own */
 {
-	FILE *g = fopen(path, "rb"); struct packed h; int ok = g && fread(&h, sizeof h, 1, g) == 1 && !memcmp(h.id, PACK_ID, 8) && h.first == first && h.nmats <= MATS && h.nunits <= UNITS && !nmats;
-	ok = ok && fread(mats, sizeof *mats, (size_t)h.nmats, g) == (size_t)h.nmats && fread(units, 4, h.nunits, g) == h.nunits; if (!ok) { if (g) fclose(g); return -1; }
-	off_t at = (ftell(g) + 4095) / 4096 * 4096; const long room = npu_alloc(&np, h.end - h.first); if (room != (long)first) { fclose(g); snprintf(np.why, sizeof np.why, "the weights need %u MB of memory; the driver's pool is smaller", h.end >> 20); return -1; }
-	for (u32 o = h.first; ok && o < h.end;) { const u32 want = h.end - o < 1u << 22 ? h.end - o : 1u << 22; const ssize_t k = pread(fileno(g), np.pool + o, want, at); ok = k > 0; if (ok) o += (u32)k, at += k; }
+	FILE *g = fopen(path, "rb"); struct packed h; int ok = g && fread(&h, sizeof h, 1, g) == 1 && !memcmp(h.id, PACK_ID, 8) && h.nmats > 0 && h.nmats <= MATS - nmats && h.nunits <= UNITS - nunits;
+	struct mat *const m = mats + nmats; ok = ok && fread(m, sizeof *m, (size_t)h.nmats, g) == (size_t)h.nmats && fread(units + nunits, 4, h.nunits, g) == h.nunits; if (!ok) { if (g) fclose(g); return -1; }
+	off_t at = (ftell(g) + 4095) / 4096 * 4096; const long room = npu_alloc(&np, h.bytes); if (room < 0) { fclose(g); return -1; }
+	for (int i = 0; i < h.nmats; i++) {			/* a damaged file must not send the memory controller elsewhere */
+		const struct shape *s = shape + m[i].s; if (m[i].s < 0 || m[i].s >= NL_SHAPES || m[i].w > h.bytes || (4 * MASK + (u32)s->N * 4 * (u32)s->S1) * (u32)s->parts > h.bytes - m[i].w || m[i].unit > h.nunits || (u32)s->N > h.nunits - m[i].unit) { fclose(g); return -1; }
+		m[i].w += (u32)room; m[i].unit += nunits;
+	}
+	for (u32 o = 0; ok && o < h.bytes;) { const u32 want = h.bytes - o < 1u << 22 ? h.bytes - o : 1u << 22; const ssize_t k = pread(fileno(g), np.pool + room + o, want, at); ok = k > 0; if (ok) o += (u32)k, at += k; }
 	fclose(g); if (!ok) return -1;
-	nmats = h.nmats; nunits = h.nunits; return nmats;
+	nmats += h.nmats; nunits += h.nunits; return h.nmats;
 }
 
 /* ---- running */

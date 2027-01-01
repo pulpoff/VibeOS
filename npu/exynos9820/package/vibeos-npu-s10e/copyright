@@ -1,0 +1,13 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: VibeOS
+Source: https://github.com/pulpoff/vibeos (npu/exynos9820)
+Comment: No model and no file of Samsung's is in this package. runtime.ncp is
+ VibeOS's own program for the neural processor's Cortex-M7, made from m7.c. The
+ processor's firmware, NPU.bin, is Samsung's: the service copies it from the
+ phone's own vendor partition.
+
+Files: *
+Copyright: 2026-2027 pulpoff and the contributors of VibeOS
+License: GPL-3.0-or-later
+ On Debian systems, the full text of the GNU General Public License, version 3,
+ is in /usr/share/common-licenses/GPL-3.

@@ -1,11 +1,17 @@
 [Unit]
 Description=Hearing, answering and speaking on the neural processor, for Vibe: listens, and starts it with the first request
-Documentation=https://github.com/pulpoff/VibeOS/blob/main/npu/API.md
+Documentation=https://github.com/pulpoff/vibeos/blob/main/npu/API.md
+# nothing of it on another phone, or while none of the models is installed
+ConditionFirmware=device-tree-compatible(samsung,beyond0lte)
+ConditionPathExistsGlob=/usr/share/vibeos-npu-s10e/*.pack
 
 [Socket]
+ExecStartPre=/usr/lib/vibeos-npu-s10e/prepare
+ExecStopPost=/bin/rm -f /run/vibeos-npu/ready
 # for every user of the phone, and for nobody else: no web page and nothing on the network can open it
 ListenStream=/run/vibeos-npu/api
 SocketMode=0666
+RemoveOnStop=yes
 
 [Install]
 WantedBy=sockets.target

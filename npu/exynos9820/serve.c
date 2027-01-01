@@ -74,7 +74,14 @@ static char held[IN * 2]; static int heldlen;			/* the text behind the model's p
 static void pump(int ms);
 static uint32_t hash_of(const char *s, int n) { uint32_t h = 2166136261u; for (int i = 0; i < n; i++) h = (h ^ (uint8_t)s[i]) * 16777619u; return h ? h : 1; }
 static const char *state_dir(void) { const char *d = getenv("STATE_DIRECTORY"); return d ? d : "state"; }	/* systemd names it */
-static const char *state_file(uint32_t h) { static char n[300]; snprintf(n, sizeof n, "%.250s/%08x.n1", state_dir(), h); return n; }
+static uint32_t made_by;					/* this program with this model, by the sizes and dates of their files: no other one's states are read */
+static void who_makes(void)
+{
+	static const char *const F[3] = { "lfm3.bin", "lfm3.pack", "/proc/self/exe" }; int64_t v[6] = { 0 }; struct stat st;
+	for (int i = 0; i < 3; i++) if (!stat(F[i], &st)) v[2 * i] = st.st_size, v[2 * i + 1] = st.st_mtime;
+	made_by = hash_of((const char *)v, sizeof v);
+}
+static const char *state_file(uint32_t h) { static char n[300]; snprintf(n, sizeof n, "%.250s/%08x-%08x.n1", state_dir(), made_by, h); return n; }
 static int row;						/* the last pass's last row */
 static int read_text(const char *s, int n, int head)		/* reads n more bytes of text; the best next word, -1: no room */
 {
@@ -110,10 +117,10 @@ static int beginning(const char *s, const int *at, int n)
 	const int from = n > 1 ? at[n - 2] : 0, was = llm_pos(lfm); const double t = now(); if (read_text(s + from, at[n - 1] - from, 0)) return -1;
 	const char *own = strstr(s, " These are your notes about the user"); keep(h, n < 3 && (!own || own - s >= at[n - 1])); fprintf(stderr, "a new beginning: %d words in %.1f s\n", llm_pos(lfm) - was, now() - t); return 0;
 }
-static void tidy(void)							/* what no conversation began with for a month goes */
+static void tidy(void)							/* what no conversation began with for a month goes, and what another version made */
 {
-	DIR *d = opendir(state_dir()); struct stat st; char n[600]; if (!d) return;
-	for (struct dirent *e; (e = readdir(d));) { snprintf(n, sizeof n, "%.250s/%s", state_dir(), e->d_name); if (strstr(e->d_name, ".n1") && !stat(n, &st) && time(NULL) - st.st_mtime > 30 * 86400) unlink(n); }
+	DIR *d = opendir(state_dir()); struct stat st; char n[600], own[16]; if (!d) return; snprintf(own, sizeof own, "%08x-", made_by);
+	for (struct dirent *e; (e = readdir(d));) { snprintf(n, sizeof n, "%.250s/%s", state_dir(), e->d_name); if (strstr(e->d_name, ".n1") && !stat(n, &st) && (strncmp(e->d_name, own, 9) || time(NULL) - st.st_mtime > 30 * 86400)) unlink(n); }
 	closedir(d);
 }
 
@@ -436,12 +443,24 @@ static void copy_in(int fd, uint8_t *o, uint64_t at, uint64_t len) { for (ssize_
 static const void *file(const char *name, size_t *n, int *fd) { struct stat st; const int f = open(name, O_RDONLY | O_CLOEXEC); void *p; if (f < 0 || fstat(f, &st) || (p = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_SHARED, f, 0)) == MAP_FAILED) { if (f >= 0) close(f); return NULL; } *n = (size_t)st.st_size; if (fd) *fd = f; else close(f); return p; }
 static int by_place(const void *a, const void *b) { const uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b; return x < y ? -1 : x > y; }
 /* Parakeet's file without the matrices the neural processor keeps, in memory of its own, which is read two to three times as fast as a mapped file */
-static const uint8_t *without(const uint8_t *b, size_t size, int (*each)(const void *file, uint32_t *at))
+struct rest { char id[8]; uint64_t size; uint32_t n, none; struct { uint64_t at, len; } part[400]; };	/* a file without them: what is left, one piece after the other behind this head */
+#define REST_ID "RESTOF01"
+static int without(const char *name, const char *to, int (*each)(const void *file, uint32_t *at))
 {
-	static uint32_t at[400], cut[400][2]; const int n = each(b, at); uint8_t *o = anon(size, 0); size_t from = 0;
-	for (int i = 0; i < n; i++) { const struct matrix *m = (const struct matrix *)(b + at[i]); cut[i][0] = m->w; cut[i][1] = m->k * m->n; } qsort(cut, (size_t)n, 8, by_place);
-	for (int i = 0; i <= n; i++) { const size_t to = i < n ? cut[i][0] : size; if (to > from) memcpy(o + from, b + from, to - from); if (i < n) from = (size_t)cut[i][0] + cut[i][1]; }
-	return o;
+	static uint32_t at[400], cut[400][2]; static struct rest r = { REST_ID }; size_t size, from = 0; const uint8_t *b = file(name, &size, NULL); if (!b || memcmp(b, "STT2", 4)) { fprintf(stderr, "no whole %s here\n", name); return 1; }
+	const int n = each(b, at); for (int i = 0; i < n; i++) { const struct matrix *m = (const struct matrix *)(b + at[i]); cut[i][0] = m->w; cut[i][1] = m->k * m->n; } qsort(cut, (size_t)n, 8, by_place);
+	r.size = size; for (int i = 0; i <= n; i++) { const size_t end = i < n ? cut[i][0] : size; if (end > from && r.n < 400) { r.part[r.n].at = from; r.part[r.n++].len = end - from; } if (i < n) from = (size_t)cut[i][0] + cut[i][1]; }
+	FILE *g = fopen(to, "wb"); int ok = g && fwrite(&r, sizeof r, 1, g) == 1; for (uint32_t i = 0; ok && i < r.n; i++) ok = fwrite(b + r.part[i].at, 1, r.part[i].len, g) == r.part[i].len;
+	if ((g && fclose(g)) || !ok) { perror(to); return 1; }
+	return 0;
+}
+static const uint8_t *rest_of(const char *name, size_t *size)	/* each piece at its old place, nothing where the matrices were; NULL: no such file, or not whole */
+{
+	static struct rest r; const int f = open(name, O_RDONLY | O_CLOEXEC); if (f < 0) return NULL;
+	int ok = read(f, &r, sizeof r) == sizeof r && !memcmp(r.id, REST_ID, 8) && r.n <= 400 && r.size < 1u << 30; uint8_t *o = ok ? anon(r.size, 0) : NULL; off_t at = sizeof r;
+	for (uint32_t i = 0; ok && i < r.n; i++) { ok = r.part[i].at <= r.size && r.part[i].len <= r.size - r.part[i].at; for (uint64_t k = 0; ok && k < r.part[i].len;) { const ssize_t g = pread(f, o + r.part[i].at + k, r.part[i].len - k, at); ok = g > 0; if (ok) k += (uint64_t)g, at += g; } }
+	close(f); if (!ok || memcmp(o, "STT2", 4)) { fprintf(stderr, "%s: damaged, or not a recogniser's file\n", name); return NULL; }
+	*size = r.size; return o;
 }
 static int ears(const void *f, uint32_t *at)
 {
@@ -450,35 +469,30 @@ static int ears(const void *f, uint32_t *at)
 	return n;
 }
 extern int tts_matrices(const void *file, uint32_t *at);
-static int make_pack(const char *pack)				/* once, from whole numbers made on a computer: levels.lv for LFM3, hear.bin and the voices for the rest */
+static const char *const PACKS[3] = { "lfm3.pack", "hear.pack", "voice.pack" };
+static int make_pack(int which)					/* once, from whole numbers made on a computer: levels.lv for LFM3, hear.bin, the voices */
 {
-	size_t n; const uint8_t *b = file("levels.lv", &n, NULL); struct stat st; const int f = open("lfm3.bin", O_RDONLY); struct file_head h; const double t = now();
+	size_t n; const uint8_t *b = which ? NULL : file("levels.lv", &n, NULL); struct stat st; const int f = open("lfm3.bin", O_RDONLY); struct file_head h; const double t = now();
 	if (b && !fstat(f, &st) && pread(f, &h, sizeof h, 0) == sizeof h && !memcmp(b, "LEVELS01", 8)) {
 		const struct { uint64_t key; uint32_t K, N; uint64_t w, u; } *e = (const void *)(b + 16); const uint32_t c = *(const uint32_t *)(b + 8);
 		for (int l = 0; l < L; l++) { const struct layer_file *y = h.layer + l; const struct { uint64_t at; int s; } want[4] = { { y->m1, y->type == 'c' ? NL_CONV : NL_QKVG }, { y->m2, NL_OUT }, { y->w13, NL_GATE }, { y->w2, NL_DOWN } };
 			for (int i = 0; i < 4; i++) { uint32_t k = 0; while (k < c && e[k].key != want[i].at) k++; if (k == c || nl_add(want[i].at, want[i].s, (const int8_t *)b + e[k].w, (const float *)(b + e[k].u))) { fprintf(stderr, "levels.lv does not fit lfm3.bin\n"); return -1; } } }
 	}
+	else if (!which) { fprintf(stderr, "levels.lv and lfm3.bin are needed for this\n"); return -1; }
 	if (f >= 0) close(f);
 	static uint32_t at[400]; const char *const names[3] = { "hear.bin", "voice-ru.tvq", "voice-en.tvq" };
-	for (int i = 0; i < 3; i++) { const void *v = file(names[i], &n, NULL); if (!v) continue; const int k = i ? tts_matrices(v, at) : ears(v, at); for (int j = 0; j < k; j++) if (fc_keep(v, at[j], (uint64_t)(2 + i), 1)) return -1; munmap((void *)v, n); }
-	if (nl_pack(pack)) { perror(pack); return -1; }
-	fprintf(stderr, "packed for the neural processor in %.0f s\n", now() - t); return 0;
-}
-/* a copy of hear.bin with nothing where the matrices of npu.pack were: 601 MB of 630 are not read any more, and take no room in the copy */
-static int hollow(const char *to)
-{
-	size_t n; const uint8_t *b = file("hear.bin", &n, NULL); if (!b || memcmp(b, "STT2", 4)) { fprintf(stderr, "no hear.bin\n"); return 1; }
-	const uint8_t *o = without(b, n, ears); const int f = open(to, O_CREAT | O_TRUNC | O_WRONLY, 0644); if (f < 0 || ftruncate(f, (off_t)n)) { perror(to); return 1; }
-	static const uint8_t none[4096]; for (size_t at = 0; at < n; at += 4096) { const size_t l = n - at < 4096 ? n - at : 4096; if (memcmp(o + at, none, l) && pwrite(f, o + at, l, (off_t)at) != (ssize_t)l) { perror(to); return 1; } }
-	return close(f);
+	for (int i = which == 2 ? 1 : 0; i < (which ? 2 * which - 1 : 0); i++) { const void *v = file(names[i], &n, NULL); if (!v) continue; if (!i && memcmp(v, "STT2", 4)) { fprintf(stderr, "hear.bin: not whole\n"); return -1; } const int k = i ? tts_matrices(v, at) : ears(v, at); for (int j = 0; j < k; j++) if (fc_keep(v, at[j], (uint64_t)(2 + i), 1)) return -1; munmap((void *)v, n); }
+	if (nl_pack(PACKS[which])) { perror(PACKS[which]); return -1; }
+	fprintf(stderr, "%s: packed for the neural processor in %.0f s\n", PACKS[which], now() - t); return 0;
 }
 int main(int argc, char **argv)
 {
 	const char *dir = getenv("MODELS") ? getenv("MODELS") : "/usr/share/vibeos-npu-s10e"; char runtime[300]; static uint32_t at[400]; size_t n; const double t0 = now(); const pid_t me = getpid();
 	{ char self[256]; const ssize_t l = readlink("/proc/self/exe", self, sizeof self - 1); self[l > 0 ? l : 0] = 0; char *z = strrchr(self, '/'); if (z) *z = 0; snprintf(runtime, sizeof runtime, "%s/runtime.ncp", self); }
 	if (chdir(dir)) { perror(dir); return 1; }
-	if (argc > 1 && !strcmp(argv[1], "--pack")) return nl_start(runtime, 0) || make_pack("npu.pack") ? 1 : (nl_stop(), 0);
-	if (argc > 2 && !strcmp(argv[1], "--hollow")) return hollow(argv[2]);
+	if (argc > 2 && !strcmp(argv[1], "--pack")) for (int i = 0; i < 3; i++) if (!strncmp(PACKS[i], argv[2], strlen(argv[2]))) return nl_start(runtime, 0) || make_pack(i) ? 1 : (nl_stop(), 0);
+	if (argc > 2 && !strcmp(argv[1], "--rest")) return without("hear.bin", argv[2], ears);
+	if (argc > 1) { fprintf(stderr, "serve, serve --pack lfm3|hear|voice, serve --rest FILE\n"); return 2; }
 	{ sigset_t held_; sigemptyset(&held_); sigaddset(&held_, SIGTERM); sigaddset(&held_, SIGINT); sigprocmask(SIG_BLOCK, &held_, &open_); }
 	signal(SIGTERM, stop); signal(SIGINT, stop); signal(SIGPIPE, SIG_IGN); own_core(6); for (int i = 0; i < CONNS; i++) conns[i].fd = -1;
 
@@ -486,25 +500,25 @@ int main(int argc, char **argv)
 	int fd = -1; const uint8_t *f = file("lfm3.bin", &n, &fd); const size_t fsize = f ? n : 0; void *work = NULL, *team = NULL; static uint64_t cut[100][2], all[100][2]; const int share[3] = { 0, 500, 1000 };
 	if (f && memcmp(f, "LFM3Q4\0\1", 8)) { fprintf(stderr, "lfm3.bin: not LFM3's file\n"); return 1; }
 	if (f) {
-		work = anon(llm_size(CTX), 1); team = anon(llm_team_size(), 1); llm_team(team, 2, share);
+		who_makes(); work = anon(llm_size(CTX), 1); team = anon(llm_team_size(), 1); llm_team(team, 2, share);
 		if (!fork()) {
 			prctl(PR_SET_PDEATHSIG, SIGKILL); if (getppid() != me) _exit(0); own_core(7); signal(SIGTERM, SIG_IGN); const struct file_head *h = (const void *)f; uint8_t *o = anon(fsize, 0);
 			copy_in(fd, o, 0, h->layer[0].norm1); const int k = llm_parts(h, team, 1, cut); for (int i = 0; i < k; i++) copy_in(fd, o, cut[i][0], cut[i][1]);
 			const uint64_t panel = (h->lo - h->head) / h->panels, a = panel * ((500 * h->panels + 500) / 1000); copy_in(fd, o, h->head + a, h->lo - h->head - a); llm_member(work, o, team, 1); _exit(0);
 		}
 	}
-	size_t hn = 0; const uint8_t *hf = file("hear.bin", &hn, NULL); stt plan_; void *room = NULL, *jobs = NULL;
-	if (hf && memcmp(hf, "STT2", 4)) { fprintf(stderr, "hear.bin: not a recogniser's file\n"); return 1; }
+	size_t hn = 0; const uint8_t *hf = rest_of("hear.bin", &hn); stt plan_; void *room = NULL, *jobs = NULL;
 	if (hf) {
 		const u32 need = stt_plan(&plan_, hf, 0); room = anon(need, 1); jobs = anon(4096, 1); stt_plan(&ear, hf, room);
-		if (!fork()) { prctl(PR_SET_PDEATHSIG, SIGKILL); if (getppid() != me) _exit(0); own_core(7); signal(SIGTERM, SIG_IGN); static stt mine; const uint8_t *o = without(hf, hn, ears); stt_plan(&mine, o, anon(need, 0)); stt_helper(&mine, &ear, jobs); _exit(0); }
+		if (!fork()) { prctl(PR_SET_PDEATHSIG, SIGKILL); if (getppid() != me) _exit(0); own_core(7); signal(SIGTERM, SIG_IGN); static stt mine; const uint8_t *o = rest_of("hear.bin", &hn); if (!o) _exit(1); stt_plan(&mine, o, anon(need, 0)); stt_helper(&mine, &ear, jobs); _exit(0); }
 	}
-	if (!f && !hf) { fprintf(stderr, "no models in %s\n", dir); return 1; }
 
-	struct stat pk; if (stat("npu.pack", &pk)) { fprintf(stderr, "npu.pack is missing: serve --pack makes it\n"); return 1; }
-	if (nl_start(runtime, (unsigned long)pk.st_size)) return 1;
-	if (nl_load("npu.pack") < 0) { if (*nl_why()) fprintf(stderr, "NPU: %s\n", nl_why()); fprintf(stderr, "npu.pack is missing or another version's: serve --pack makes it\n"); nl_stop(); return 1; }
-	if (hf) { const uint8_t *o = without(hf, hn, ears); stt_plan(&ear, o, room); stt_share(jobs); const int k = ears(o, at); for (int i = 0; i < k; i++) if (fc_keep(o, at[i], HEAR, 0)) return 1; }
+	unsigned long weights = 0; int packs = 0; struct stat pk; for (int i = 0; i < 3; i++) if (!stat(PACKS[i], &pk)) weights += (unsigned long)pk.st_size, packs |= 1 << i;
+	if (!packs) { fprintf(stderr, "no models in %s\n", dir); return 1; }
+	if (!f != !(packs & 1) || !hf != !(packs & 2)) { fprintf(stderr, "a model's file and its .pack belong together: one is missing or damaged\n"); return 1; }
+	if (nl_start(runtime, weights)) return 1;
+	for (int i = 0; i < 3; i++) if (packs >> i & 1 && nl_load(PACKS[i]) < 0) { fprintf(stderr, "%s: damaged, or another version's%s%s\n", PACKS[i], *nl_why() ? ": " : "", nl_why()); nl_stop(); return 1; }
+	if (hf) { munmap((void *)hf, hn); const uint8_t *o = rest_of("hear.bin", &hn); if (!o) { nl_stop(); return 1; } stt_plan(&ear, o, room); stt_share(jobs); const int k = ears(o, at); for (int i = 0; i < k; i++) if (fc_keep(o, at[i], HEAR, 0)) return 1; }
 	for (int i = 0; i < 2; i++) { char v[32]; snprintf(v, sizeof v, "voice-%s.tvq", VOICES[i]); const void *b = file(v, &n, NULL); if (!b) continue; void *o = anon(n, 0); memcpy(o, b, n); munmap((void *)b, n); const int k = tts_matrices(o, at); for (int j = 0; j < k; j++) if (fc_keep(o, at[j], (uint64_t)(3 + i), 0)) return 1; mouth[i] = tts_open(o, n, anon(tts_size(FRAMES), 0), FRAMES); }
 	if (f) {
 		const struct file_head *h = (const void *)f; uint8_t *o = anon(fsize, 0); void *one = aligned_alloc(128, (llm_team_size() + 127) & ~(size_t)127); llm_whole(one); llm_parts(h, one, 0, all); const int k = llm_parts(h, team, 0, cut); uint64_t from = 0;

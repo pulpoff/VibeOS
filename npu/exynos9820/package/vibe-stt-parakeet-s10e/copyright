@@ -1,0 +1,27 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: parakeet-tdt-0.6b-v3
+Upstream-Contact: https://huggingface.co/nvidia
+Source: https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+Comment: Attribution, as CC-BY-4.0 asks: "parakeet-tdt-0.6b-v3" by NVIDIA,
+ https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3, licensed under CC-BY-4.0
+ (https://creativecommons.org/licenses/by/4.0/), downloaded in December 2026.
+ .
+ Changed: the weights are rounded to 8 bits and put into VibeOS's own file
+ format (hear.bin); the large matrices are compressed for the neural processor
+ of the Exynos 9820 (hear.pack). Nothing was trained again. NVIDIA does not
+ endorse this version.
+ .
+ No audio or text the model was trained on is in this package.
+
+Files: usr/share/vibeos-npu-s10e/*
+Copyright: NVIDIA Corporation
+License: CC-BY-4.0
+ On Debian systems, the full text of the Creative Commons Attribution 4.0
+ International Public License is in /usr/share/common-licenses/CC-BY-4.0.
+
+Files: usr/share/icons/*
+Copyright: Fonticons, Inc. (the glyph, Font Awesome Free's "head-side-cough")
+           2026 pulpoff and the contributors of VibeOS
+License: CC-BY-4.0-icon
+ The glyph is licensed under CC-BY-4.0, whose full text is in
+ /usr/share/common-licenses/CC-BY-4.0. Changed: white, on a coloured tile.
