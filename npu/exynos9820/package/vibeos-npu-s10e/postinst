@@ -1,0 +1,13 @@
+#!/bin/sh
+# configure: installed, or a new version. triggered: one of the models has come, changed or gone
+set -e
+case "$1" in configure | triggered) ;; *) exit 0 ;; esac
+if [ "$1" = configure ]; then
+	! command -v depmod > /dev/null || depmod || :
+	[ -n "$2" ] || systemctl enable --quiet vibeos-npu-s10e.socket
+fi
+[ -d /run/systemd/system ] || exit 0
+systemctl daemon-reload
+systemctl is-enabled --quiet vibeos-npu-s10e.socket || exit 0
+systemctl stop vibeos-npu-s10e.socket vibeos-npu-s10e.service
+systemctl start vibeos-npu-s10e.socket || echo "vibeos-npu-s10e cannot run on this phone yet. Why: systemctl status vibeos-npu-s10e.socket" >&2

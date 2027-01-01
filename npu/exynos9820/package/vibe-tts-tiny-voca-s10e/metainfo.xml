@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- vibe-tts-tiny-voca-s10e's AppStream entry: what the store (vibeos.top) and Software show for it. A console application in AppStream's
+     terms only because it has no window: it is a model that Vibe uses. -->
+<component type="console-application">
+  <id>top.vibeos.SpeechS10eVoices</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>Apache-2.0 AND MIT</project_license>
+  <name>Voices for the Galaxy S10e (tiny-voca)</name>
+  <summary>Vibe speaks English and Russian with the phone's neural processor</summary>
+  <description>
+    <p>For the Galaxy S10e only. Vibe's answers are spoken by the phone's neural processor, without the internet: in
+    English and in Russian, by a woman or a man.</p>
+    <p>Four seconds of speech are ready in about a tenth of a second.</p>
+    <p>Once it is installed, Vibe speaks both languages with it by itself, unless you choose another voice in its
+    settings, under Language. The voices are tiny-voca and tiny-voca-ru, about @DOWNLOAD@ to download.</p>
+  </description>
+  <developer id="top.vibeos">
+    <name>VibeOS Project</name>
+  </developer>
+  <supports>
+    <control>touch</control>
+  </supports>
+  <recommends>
+    <display_length compare="ge">360</display_length>
+  </recommends>
+  <categories>
+    <category>Accessibility</category>
+    <category>Utility</category>
+  </categories>
+  <icon type="stock">top.vibeos.SpeechS10eVoices</icon>
+  <url type="homepage">https://github.com/n4ze3m/tiny-voca</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@">
+      <description>
+        <p>The first release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

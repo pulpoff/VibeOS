@@ -1,0 +1,5 @@
+#!/bin/sh
+set -e
+[ "$1" = remove ] || exit 0
+[ ! -d /run/systemd/system ] || systemctl stop vibeos-npu-s10e.socket vibeos-npu-s10e.service vibeos-npu-s10e-prepare.service || :
+systemctl disable --quiet vibeos-npu-s10e.socket || :

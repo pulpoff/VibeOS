@@ -2,7 +2,7 @@
 Description=Hearing, answering and speaking on the phone's neural processor
 Requires=vibeos-npu-s10e.socket vibeos-npu-s10e-prepare.service
 After=vibeos-npu-s10e-prepare.service
-ConditionPathExists=/usr/share/vibeos-npu-s10e/npu.pack
+ConditionPathExistsGlob=/usr/share/vibeos-npu-s10e/*.pack
 
 [Service]
 Environment=MODELS=/usr/share/vibeos-npu-s10e IDLE=300

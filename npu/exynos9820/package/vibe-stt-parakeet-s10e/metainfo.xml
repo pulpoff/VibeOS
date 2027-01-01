@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- vibe-stt-parakeet-s10e's AppStream entry: what the store (vibeos.top) and Software show for it. A console application in AppStream's
+     terms only because it has no window: it is a model that Vibe uses. -->
+<component type="console-application">
+  <id>top.vibeos.SpeechS10eParakeet</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>CC-BY-4.0</project_license>
+  <name>Speech recognition for the Galaxy S10e (Parakeet)</name>
+  <summary>Vibe hears English and Russian on the phone's neural processor</summary>
+  <description>
+    <p>For the Galaxy S10e only. What you say is turned into text by the phone's neural processor, without the
+    internet, and the recordings never leave the phone. It writes punctuation and capitals.</p>
+    <p>It is fast: five seconds of speech take about a fifth of a second. In 100 Russian recordings it got about 5
+    words in a hundred wrong.</p>
+    <p>Once it is installed, Vibe, Dictate and the keyboard use it for English and Russian by themselves, unless you
+    choose another model in Vibe's settings, under Language. The model is NVIDIA's Parakeet TDT 0.6B v3, about
+    @DOWNLOAD@ to download.</p>
+  </description>
+  <developer id="top.vibeos">
+    <name>VibeOS Project</name>
+  </developer>
+  <supports>
+    <control>touch</control>
+  </supports>
+  <recommends>
+    <display_length compare="ge">360</display_length>
+  </recommends>
+  <categories>
+    <category>Accessibility</category>
+    <category>Utility</category>
+  </categories>
+  <icon type="stock">top.vibeos.SpeechS10eParakeet</icon>
+  <url type="homepage">https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@">
+      <description>
+        <p>The first release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

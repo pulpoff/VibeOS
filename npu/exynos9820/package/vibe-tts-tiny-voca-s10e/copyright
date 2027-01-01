@@ -1,0 +1,38 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: tiny-voca, tiny-voca-ru
+Source: https://huggingface.co/n4ze3m/tiny-voca (English)
+ https://huggingface.co/egnch/tiny-voca-ru (Russian)
+Comment: Changed, from the models as downloaded in December 2026: the weights are
+ rounded to 8 bits and put into VibeOS's own file format (voice-en.tvq,
+ voice-ru.tvq); the large matrices are also compressed for the neural processor
+ of the Exynos 9820 (voice.pack). Nothing was trained again. Neither is an
+ official release of its makers'.
+ .
+ Both are trained on synthetic speech made with Qwen3-TTS, as their makers say
+ (the datasets n4ze3m/tiny-voca and egnch/tiny-voca-ru-dataset, CC-BY-4.0): no
+ recording of a real person is in them, and nothing of either is in this package.
+ .
+ tiny-voca-ru's NOTICE and ruaccent's licence are beside this file.
+
+Files: usr/share/vibeos-npu-s10e/*
+Copyright: 2026 Muhammed Nazeem (tiny-voca)
+           2026 Evgeniy Chetvertkov (tiny-voca-ru)
+License: Apache-2.0
+ On Debian systems, the full text of the Apache License 2.0 is in
+ /usr/share/common-licenses/Apache-2.0.
+
+Files: usr/share/vibeos-dictate/voices/ru/tiny-voca-npu/stress.txt.gz
+ usr/share/vibeos-dictate/voices/ru/tiny-voca-npu/accent.onnx
+ usr/share/vibeos-dictate/voices/ru/tiny-voca-npu/omograph.onnx
+ usr/share/vibeos-dictate/voices/ru/tiny-voca-npu/omograph_vocab.txt.gz
+Copyright: 2026 Denis Petrov (ruaccent)
+License: MIT
+ See /usr/share/doc/vibe-tts-tiny-voca-s10e/ruaccent.
+Comment: as tiny-voca-ru has them, unchanged.
+
+Files: usr/share/icons/*
+Copyright: Fonticons, Inc. (the glyph, Font Awesome Free's "head-side-cough")
+           2026 pulpoff and the contributors of VibeOS
+License: CC-BY-4.0-icon
+ The glyph is licensed under CC-BY-4.0, whose full text is in
+ /usr/share/common-licenses/CC-BY-4.0. Changed: white, on a coloured tile.

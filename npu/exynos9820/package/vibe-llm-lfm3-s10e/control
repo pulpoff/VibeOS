@@ -1,0 +1,24 @@
+Package: vibe-llm-lfm3-s10e
+Version: @VERSION@
+Architecture: all
+Maintainer: @MAINTAINER@
+Installed-Size: @SIZE@
+Depends: vibeos-npu-s10e (>= 0.3.0~)
+Enhances: vibeos-vibe
+Section: science
+Priority: optional
+Multi-Arch: foreign
+Homepage: https://huggingface.co/LiquidAI/LFM3-1.7B
+Description: chat model for Vibe on the Galaxy S10e's neural processor (LFM3)
+ LiquidAI's LFM3-1.7B in the form the Galaxy S10e's neural processor and its
+ two big cores compute with. Chosen in Vibe's settings (Chat model, This
+ phone), it answers short questions, sets alarms and timers and uses the
+ phone's other actions without the internet, in English and Russian best.
+ .
+ As measured for VibeOS on one Galaxy S10e: the first word after 0.3 s, 20 word
+ pieces a second on a cool phone and 8 to 13 on a hot one; 15 of 21 of Vibe's
+ own test requests right in English and German, 14 of 21 in Russian. It takes
+ up to 2.4 GB of memory while it runs, together with the speech models.
+ .
+ LFM Open License v1.0: no commercial use by companies with a yearly revenue of
+ 10 million US dollars or more. See the copyright file.

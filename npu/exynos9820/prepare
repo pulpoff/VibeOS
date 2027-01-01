@@ -1,18 +1,30 @@
 #!/bin/sh
-# prepare: before the service starts, what no package can carry: Samsung's firmware of the neural processor, copied from
-# this phone's own vendor partition (mounted read-only), and then the driver (exynos9820-npu, linux-beyond0lte)
+# prepare: what no package can carry, and whether this phone can use the models at all
+#   prepare          before the socket opens: Samsung's firmware of the neural processor, copied from this phone's own vendor partition (mounted
+#                    read-only). Then /run/vibeos-npu/ready appears, through which Vibe finds the models' descriptions: on another phone, with
+#                    other firmware or a kernel without the driver they are not there, and Vibe goes on hearing and speaking as before
+#   prepare driver   before the service: the driver (exynos9820-npu, linux-beyond0lte)
 set -eu
+R=/run/vibeos-npu
+if [ "${1:-}" = driver ]; then [ -e /dev/npu0 ] || modprobe exynos9820-npu; exit; fi
 F=/usr/lib/firmware/NPU.bin
+# the file of LineageOS 20 to 24 and of the phone this was made on
 SUM=d822075147f1b5cde0d86a5c89c850c5fce6f11927b5e0a3069b05a2757dc287
-known() { [ -s "$1" ] && [ "$(sha256sum < "$1" | cut -d' ' -f1)" = $SUM ]; }
+sum() { sha256sum < "$1" | cut -d' ' -f1; }
+known() { [ -s "$1" ] && [ "$(sum "$1")" = $SUM ]; }
+rm -f $R/ready
+[ -e /dev/npu0 ] || modprobe -n -q exynos9820-npu || { echo "this kernel ($(uname -r)) has no driver for the neural processor (exynos9820-npu): a newer one is needed" >&2; exit 1; }
 if ! known $F; then
 	V=$(mktemp -d /run/npu-vendor.XXXXXX)
 	trap 'umount "$V" 2>/dev/null || :; rmdir "$V"' EXIT
 	D=/dev/disk/by-partlabel/vendor
 	mount -t ext4 -o ro,noload,nosuid,nodev $D "$V" 2>/dev/null || mount -t erofs -o ro,nosuid,nodev $D "$V"
+	S=$V/firmware/NPU.bin
+	[ -s "$S" ] || { echo "the vendor partition has no firmware/NPU.bin" >&2; exit 1; }
 	# another version's memory map may differ, and our own program (m7.c) runs inside it: not tried, so not started
-	known "$V/firmware/NPU.bin" || { echo "the vendor partition's NPU.bin is missing, or a version this was not made for" >&2; exit 1; }
-	cp "$V/firmware/NPU.bin" $F.part
+	known "$S" || { echo "the vendor partition's NPU.bin is a version this was not made for (sha256 $(sum "$S")): please report it at github.com/pulpoff/vibeos/issues" >&2; exit 1; }
+	cp "$S" $F.part
 	mv $F.part $F
 fi
-[ -e /dev/npu0 ] || modprobe exynos9820-npu
+mkdir -p $R
+ln -s /usr/share/vibeos-npu-s10e/vibe $R/ready

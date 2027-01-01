@@ -33,7 +33,8 @@ the socket `/run/vibeos-npu/api` (`../API.md`), starts with the first request, h
 - `hear/`, `speak/`: the recogniser and the voice, whose large matrices the NPU keeps too.
 - `nl.c`: products of up to 256 rows with a constant matrix. `m7.c`: our own program on the NPU's Cortex-M7, 670 bytes, that runs the lists `nl.c` writes. `mkruntime.py`
   builds it (needs clang); the result, `runtime.ncp`, is here.
-- `vibeos-npu-s10e.socket`, `.service`: started by the first request, without rights or a network of its own; `vibeos-npu-s10e-prepare.service` runs `prepare` before it.
+- `vibeos-npu-s10e.socket`, `.service`: started by the first request, without rights or a network of its own. `prepare` runs before the socket opens (the firmware, and
+  whether this phone can do it at all) and, as `vibeos-npu-s10e-prepare.service`, before the service (the driver).
 - `npu.c`, `sys.c`: the NPU's mailbox and the driver `/dev/npu0` ([linux-beyond0lte pull request 9](https://github.com/pulpoff/linux-beyond0lte/pull/9)).
 - `chat.h`, `calls.h`: from a request to LFM3's text and back. `../engine/tok.c`: its words, shared with the other phones' engine.
 - It is a service of the system's and not of the user's, as `../data/vibeos-npu.service` is, because only root may open `/dev/npu0`. It does not go through `../server/engine.h`:
@@ -53,20 +54,42 @@ Besides times, sums and labels, which it takes from the user's own words as `../
 
 Whole example conversations in Russian made it worse: it said "done" and did nothing. Translating commands did too: "bluetooth" became a blender.
 
+## Packages
+
+| Package | Download | On the phone | Licence |
+|---|---|---|---|
+| `vibeos-npu-s10e` | 0.2 MB | 0.4 MB | GPL-3.0-or-later |
+| `vibe-stt-parakeet-s10e`: hearing | 324 MB | 379 MB | CC BY 4.0 |
+| `vibe-tts-tiny-voca-s10e`: speaking | 27 MB | 37 MB | Apache-2.0; the Russian text's files MIT |
+| `vibe-llm-lfm3-s10e`: answering | 1.8 GB | 1.9 GB | LFM Open License 1.0 |
+
+Each model works without the others, and has only its own maker's licence. The engine notices by itself (a dpkg trigger) when one comes, changes or goes.
+
+**On a phone that cannot run them nothing changes.** Vibe takes a model on the chip before any other as soon as its `npu.json` is there, so these files are links to
+`/run/vibeos-npu/ready`, which `prepare` makes only on a Galaxy S10e, with the firmware this was made for and a kernel that has the driver. Otherwise Vibe hears and
+speaks as before, and `systemctl status vibeos-npu-s10e.socket` says why.
+
+The engine has no `Breaks` and no `Depends` on `vibeos-device-s10e` on purpose. In a simulated installation, with no newer one in the archive, apt met a
+`Breaks` by removing the phone's kernel package; a `Depends` would bring the S10e's kernel to any other phone.
+
 ## Building, on the phone
 
 ```sh
-bash build.sh                                   # gcc; out/serve
-MODELS=DIR out/serve --pack                    # once: DIR/npu.pack from levels.lv, lfm3.bin, hear.bin and the voices
-bash package.sh DIR FRONT exynos9820-npu.ko     # one package with everything
+bash build.sh                                          # gcc; out/serve
+for m in voice hear lfm3; do MODELS=DIR out/serve --pack $m; done   # as root, once: DIR/voice.pack, hear.pack, lfm3.pack, the matrices as the processor reads them
+MODELS=DIR out/serve --rest DIR/hear.rest              # hear.bin without them: 47 MB of 630
+bash package.sh models DIR FRONT                       # the three model packages
+bash package.sh engine                                 # vibeos-npu-s10e
 ```
 
+`bash package.sh engine exynos9820-npu.ko` makes one for the phone it is made on, with the driver for its running kernel and without waiting for VibeOS 0.3.3.
+
 The service needs `NPU.bin`, Samsung's firmware. It is not here and may not be passed on: `prepare` copies it from the phone's own vendor partition and checks that it is
-the version this was made for.
+the version this was made for: the one LineageOS 20 to 24 have.
 
 ## The model files
 
-They are not here either (see `LICENCES.md`). `DIR` holds
+They are not here either (see `package/LICENCES.md`). `DIR` holds
 - `lfm3.bin`: from LiquidAI's 4-bit GGUF, in the form this directory's `llm.c` reads. It was made by `lfm/export/export.py` of pull request 115; whether `../convert` gives
   the same file was not checked.
 - `levels.lv`: `make/lfm_round.py`, from LiquidAI's original weights. 4.75 bits a weight, and each rounding error is made up for by the inputs still to come. Simply
@@ -98,4 +121,4 @@ form. **The program that made those recordings is not in this directory yet**, a
 - A name said in Russian is not found when the contact is written in Latin letters.
 - Pictures: the model that sees runs on the POCO only.
 - Languages: Parakeet knows 25; only Russian and English were measured, and only they are offered.
-- The Galaxy S10 and S10+ have the same chip. Nothing was tried there.
+- The Galaxy S10 and S10+ have the same chip. Nothing was tried there, so the service does not start on them.

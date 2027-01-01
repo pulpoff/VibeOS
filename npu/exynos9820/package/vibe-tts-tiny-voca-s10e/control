@@ -1,0 +1,18 @@
+Package: vibe-tts-tiny-voca-s10e
+Version: @VERSION@
+Architecture: all
+Maintainer: @MAINTAINER@
+Installed-Size: @SIZE@
+Depends: vibeos-npu-s10e (>= 0.3.0~)
+Enhances: vibeos-vibe
+Section: sound
+Priority: optional
+Multi-Arch: foreign
+Homepage: https://github.com/n4ze3m/tiny-voca
+Description: voices on the Galaxy S10e's neural processor (tiny-voca)
+ tiny-voca's English voices and tiny-voca-ru's Russian ones, a woman's and a
+ man's each, in the form the Galaxy S10e's neural processor computes with. Once
+ installed, Vibe speaks both languages with them, on the phone itself, unless
+ another voice is chosen in its settings.
+ .
+ As measured for VibeOS on one Galaxy S10e: 4.4 seconds of speech in 0.1 s.

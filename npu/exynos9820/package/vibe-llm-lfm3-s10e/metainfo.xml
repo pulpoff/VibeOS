@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- vibe-llm-lfm3-s10e's AppStream entry: what the store (vibeos.top) and Software show for it. A console application in AppStream's
+     terms only because it has no window: it is a model that Vibe uses. -->
+<component type="console-application">
+  <id>top.vibeos.ChatS10eLfm3</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary=https://huggingface.co/LiquidAI/LFM3-1.7B/blob/main/LICENSE</project_license>
+  <name>Chat model for the Galaxy S10e (LFM3)</name>
+  <summary>Vibe answers on the phone itself, without the internet</summary>
+  <description>
+    <p>For the Galaxy S10e only. Vibe's answers are written on the phone, by its neural processor and its two fastest
+    cores. What you ask stays on the phone.</p>
+    <p>It sets alarms and timers, finds contacts, writes messages for you to confirm and answers short questions, in
+    English and Russian best. It is a small model: it knows far less than a large one and is sometimes wrong. After
+    some minutes of constant use the phone gets warm and the answers slower.</p>
+    <p>Once it is installed, choose it in Vibe's settings: Chat model, This phone. It takes up to 2.4 GB of memory
+    while it is in use. The model is LiquidAI's LFM3-1.7B, about @DOWNLOAD@ to download.</p>
+    <p>Its licence, the LFM Open License 1.0, allows no commercial use by companies with a yearly revenue of 10 million
+    US dollars or more.</p>
+  </description>
+  <developer id="top.vibeos">
+    <name>VibeOS Project</name>
+  </developer>
+  <supports>
+    <control>touch</control>
+  </supports>
+  <recommends>
+    <display_length compare="ge">360</display_length>
+  </recommends>
+  <categories>
+    <category>Accessibility</category>
+    <category>Utility</category>
+  </categories>
+  <icon type="stock">top.vibeos.ChatS10eLfm3</icon>
+  <url type="homepage">https://huggingface.co/LiquidAI/LFM3-1.7B</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@">
+      <description>
+        <p>The first release.</p>
+      </description>
+    </release>
+  </releases>
+</component>
