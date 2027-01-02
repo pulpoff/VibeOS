@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* facts.c: the file is a head, a table of 2^bits places and the texts.  A place holds 32 bits of the name's hash and where its text is: nothing is read into
+/* facts.c: the file is a head, a table of places and the texts.  A place holds 24 bits of the name's hash and where its text is: nothing is read into
  * memory, a question touches two or three pages of it */
 #include "facts.h"
 #include "facts-file.h"
@@ -18,13 +18,13 @@ int facts_open(const char *file)
 	const void *m = fstat(f, &st) || st.st_size < (off_t)sizeof *table ? MAP_FAILED : mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, f, 0); close(f);
 	if (m == MAP_FAILED) return 0;
 	const struct facts_head *h = m; size_ = st.st_size;
-	if (memcmp(h->magic, FACTS_MAGIC, 8) || h->bits > 24 || facts_texts(h) + h->bytes != size_ || ((const char *)m)[size_ - 1]) { munmap((void *)m, size_); return 0; }
+	if (memcmp(h->magic, FACTS_MAGIC, 8) || !h->places || facts_texts(h) + h->bytes != size_ || ((const char *)m)[size_ - 1]) { munmap((void *)m, size_); return 0; }
 	table = h; madvise((void *)m, size_, MADV_RANDOM); return 1;
 }
 static const char *look(int relation, const char *name)
 {
-	const uint64_t h = facts_hash(relation, name); const uint32_t mask = (1u << table->bits) - 1; const struct facts_place *p = (const void *)(table + 1);
-	for (uint32_t i = h & mask, k = 0; p[i].text && k <= mask; i = (i + 1) & mask, k++) if (p[i].check == (uint32_t)(h >> 32)) return (const char *)table + facts_texts(table) + p[i].text;
+	const uint64_t h = facts_hash(relation, name); const struct facts_place *p = (const void *)(table + 1); uint32_t i = facts_at(table, h), t;
+	for (uint32_t k = 0; (t = facts_3(p[i].text)) && k < table->places; i = i + 1 < table->places ? i + 1 : 0, k++) if (facts_3(p[i].check) == h >> 40 && 4ull * t < table->bytes) return (const char *)table + facts_texts(table) + 4ull * t;
 	return NULL;
 }
 struct words { char text[NAME]; const char *w[WORDS]; int n; };
@@ -90,20 +90,38 @@ static int words_match(const struct words *q, int at, const char *list)	/* how m
 	return n;
 }
 static int count(const char *list) { int n = *list != 0; for (; *list; list++) n += *list == ' '; return n; }
+/* "the author of Hamlet" in the place of a name: one relation behind the other, as matrices are multiplied */
+static const struct { uint8_t is; const char *before, *behind; } INNER[] = { { AUTHOR, "author/writer of", "" }, { DIRECTOR, "director of", "" }, { COMPOSER, "composer of", "" }, { CREATOR, "painter/creator/sculptor of", "" }, { INVENTOR, "inventor/discoverer of", "" },
+	{ ARCHITECT, "architect of", "" }, { FOUNDER, "founder of", "" }, { CAPITAL, "capital of", "" }, { CAPITAL, "capital city of", "" }, { AUTHOR, "man/woman/person/writer who wrote", "" }, { DIRECTOR, "man/woman/person who directed", "" }, { CREATOR, "man/woman/person/artist/painter who painted", "" }, { INVENTOR, "man/woman/person who invented/discovered", "" },
+	{ BORNCOUNTRY, "country where", "was born" }, { BORNCITY, "city/town where", "was born" }, { COUNTRY, "country where", "is/stands/lies" }, { BORNCITY, "birthplace of", "" },
+	{ AUTHOR, "автор", "" }, { DIRECTOR, "режиссер", "" }, { COMPOSER, "композитор", "" }, { CREATOR, "создатель/художник/скульптор", "" }, { INVENTOR, "изобретатель/создатель/первооткрыватель", "" }, { ARCHITECT, "архитектор", "" }, { FOUNDER, "основатель", "" }, { CAPITAL, "столица", "" },
+	{ AUTHOR, "человек/писатель/поэт которыи написал", "" }, { DIRECTOR, "человек/режиссер которыи снял", "" }, { CREATOR, "человек/художник которыи написал/нарисовал", "" }, { INVENTOR, "человек/ученыи которыи изобрел/открыл", "" }, { BORNCOUNTRY, "страна где/которои родился/родилась", "" }, { BORNCOUNTRY, "страна в которои родился/родилась", "" }, { BORNCITY, "город где родился/родилась", "" }, { BORNCITY, "город в котором родился/родилась", "" } };
+static const char *reach(const struct words *q, int from, int to, int is, int open, const struct words *own, int *relation, int deep)
+{
+	for (int i = from; i < to; i++) {
+		char name[NAME] = ""; for (int k = i, n = 0; k < to; k++) n += snprintf(name + n, sizeof name - n, k > i ? " %s" : "%s", q->w[k]);
+		const char *t = look(is, name);
+		if (t) { const char *ru = t + strlen(t) + 1, *subject = ru + strlen(ru) + 1; if (!own || said(name, own) || said(subject, own)) { *relation = is; return t; } }
+		for (size_t a = 0; deep < 3 && a < sizeof INNER / sizeof *INNER; a++) {
+			const int n = words_match(q, i, INNER[a].before), tail = count(INNER[a].behind); int r;
+			if (n < 0 || i + n >= to - tail || (tail && words_match(q, to - tail, INNER[a].behind) < 0) || !(t = reach(q, i + n, to - tail, INNER[a].is, 0, own, &r, deep + 1))) continue;
+			facts_plain(t, strlen(t), name, sizeof name, 1); const char *u = look(is, name);		/* its answer is the name that is asked for */
+			if (!u && strchr(t, ',')) facts_plain(t, strcspn(t, ","), name, sizeof name, 1), u = look(is, name);
+			if (u) { *relation = is; return u; }
+		}
+		int kind = -1; for (size_t k = 0; k < sizeof KIND / sizeof *KIND; k++) if (among(q->w[i], KIND[k].words)) { kind = KIND[k].is; break; }
+		if (kind < 0) break;
+		if (kind && open) is = kind;
+	}
+	return NULL;
+}
 static const char *find(const struct words *q, const struct words *own, int *relation)	/* own: the user's words, where q is not them */
 {
 	for (size_t a = 0; a < sizeof ASK / sizeof *ASK; a++) {
 		const int from = words_match(q, 0, ASK[a].before), tail = count(ASK[a].behind), to = q->n - tail;
 		if (from < 0 || to <= from || (tail && words_match(q, to, ASK[a].behind) < 0)) continue;
-		int is = ASK[a].is & (OPEN - 1);
-		for (int i = from; i < to; i++) {
-			char name[NAME] = ""; for (int k = i, n = 0; k < to; k++) n += snprintf(name + n, sizeof name - n, k > i ? " %s" : "%s", q->w[k]);
-			const char *t = look(is, name);
-			if (t) { const char *ru = t + strlen(t) + 1, *subject = ru + strlen(ru) + 1; if (!own || said(name, own) || said(subject, own)) { *relation = is; return t; } }
-			int kind = -1; for (size_t k = 0; k < sizeof KIND / sizeof *KIND; k++) if (among(q->w[i], KIND[k].words)) { kind = KIND[k].is; break; }
-			if (kind < 0) break;
-			if (kind && ASK[a].is & OPEN) is = kind;
-		}
+		const char *t = reach(q, from, to, ASK[a].is & (OPEN - 1), ASK[a].is & OPEN, own, relation, 0);
+		if (t) return t;
 	}
 	return NULL;
 }

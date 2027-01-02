@@ -8,7 +8,7 @@ enum { SUBJECTS = 1 << 21, PLACES = 1 << 22, TEXT = 96 << 20, ANSWERS = 3 };
 static const char *const FILE_[RELATIONS] = { 0, "capital", "currency", "author", "director", "composer", "creator", "inventor", "borncountry", "borncity", "number", "symbol", "language", "water", "country", "city", "architect", "founder", "<author", "<director", "<composer", "<creator", "<inventor", "born", "died", "event", "founded", "began", "ended" };
 static struct subject { uint64_t key; uint32_t n, text; char *en, *ru, *is[ANSWERS], *isr[ANSWERS]; int count; } *sub; static uint32_t *order, subs;
 static struct place { uint64_t h; uint32_t text, n, second; uint8_t last; } *pl; static uint32_t names;
-static struct seen { uint64_t h; uint32_t at; } *seen; static char *text; static uint32_t bytes = 1;
+static struct seen { uint64_t h; uint32_t at; } *seen; static char *text; static uint32_t bytes = 4;
 static char pool[200 << 20]; static size_t used;
 static uint64_t mix(const char *s, uint64_t h) { for (; *s; s++) h = (h ^ (unsigned char)*s) * 1099511628211u; h = (h ^ 1) * 1099511628211u; return h ^ h >> 31; }
 static char *field(char **l)	/* "..."@en, "..."^^<...>, 12 */
@@ -24,7 +24,7 @@ static uint32_t put(const char *en, const char *ru, const char *subject)
 {
 	const uint64_t h = mix(subject, mix(ru, mix(en, 7))); uint32_t i = h % PLACES;
 	for (; seen[i].at; i = (i + 1) % PLACES) if (seen[i].h == h) return seen[i].at;
-	const uint32_t at = bytes; bytes += sprintf(text + bytes, "%s", en) + 1; bytes += sprintf(text + bytes, "%s", ru) + 1; bytes += sprintf(text + bytes, "%s", subject) + 1; if (bytes > TEXT - 4096) exit(4);
+	const uint32_t at = bytes; bytes += sprintf(text + bytes, "%s", en) + 1; bytes += sprintf(text + bytes, "%s", ru) + 1; bytes += sprintf(text + bytes, "%s", subject) + 1; bytes = (bytes + 3) & ~3u; if (bytes > TEXT - 4096 || bytes >> 26) exit(4);
 	seen[i].h = h; seen[i].at = at; return at;
 }
 static struct place *at(int relation, const char *name) { const uint64_t h = facts_hash(relation, name); uint32_t i = h % PLACES; while (pl[i].text && pl[i].h != h) i = (i + 1) % PLACES; pl[i].h = h; return pl + i; }
@@ -86,15 +86,14 @@ int main(int c, char **v)
 	if (c != 3) return 1;
 	sub = calloc(SUBJECTS, sizeof *sub); order = calloc(SUBJECTS, sizeof *order); pl = calloc(PLACES, sizeof *pl); seen = calloc(PLACES, sizeof *seen); text = calloc(1, TEXT);
 	for (int r = 1; r < RELATIONS; r++) take(v[1], r);
-	struct facts_head h = { .magic = FACTS_MAGIC, .bits = 10, .bytes = bytes }; uint32_t lost = 0;
-	while ((1u << h.bits) * 0.8 < names) h.bits++;
-	struct facts_place *out = calloc(1u << h.bits, sizeof *out); const uint32_t mask = (1u << h.bits) - 1;
+	struct facts_head h = { .magic = FACTS_MAGIC, .places = names * 5ull / 4 + 1, .bytes = bytes }; uint32_t lost = 0; struct facts_place *out = calloc(h.places, sizeof *out);
 	for (uint32_t i = 0; i < PLACES; i++) if (pl[i].text) {
 		if (pl[i].last && pl[i].second * 10 >= pl[i].n * 6) { lost++; continue; }	/* two Strausses: neither */
-		uint32_t k = pl[i].h & mask; while (out[k].text) k = (k + 1) & mask;
-		out[k].check = pl[i].h >> 32; out[k].text = pl[i].text; h.names++;
+		uint32_t k = facts_at(&h, pl[i].h); while (facts_3(out[k].text)) k = k + 1 < h.places ? k + 1 : 0;
+		for (int b = 0; b < 3; b++) out[k].check[b] = pl[i].h >> (40 + 8 * b), out[k].text[b] = (pl[i].text / 4) >> 8 * b;
+		h.names++;
 	}
 	FILE *o = fopen(v[2], "w"); if (!o) return 2;
-	fwrite(&h, sizeof h, 1, o); fwrite(out, sizeof *out, 1u << h.bits, o); fwrite(text, 1, bytes, o); fclose(o);
-	fprintf(stderr, "%u names, %u of them two people's and left out, table %.1f MB, texts %.1f MB\n", h.names, lost, (8 << h.bits) / 1e6, bytes / 1e6); return 0;
+	fwrite(&h, sizeof h, 1, o); fwrite(out, sizeof *out, h.places, o); fwrite(text, 1, bytes, o); fclose(o);
+	fprintf(stderr, "%u names, %u of them two people's and left out, table %.1f MB, texts %.1f MB\n", h.names, lost, sizeof *out * (double)h.places / 1e6, bytes / 1e6); return 0;
 }
