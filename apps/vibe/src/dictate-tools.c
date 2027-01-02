@@ -177,6 +177,8 @@ dictate_tools_definitions (guint32 areas, gboolean locked)
         continue;
       if (!g_strcmp0 (tools[i].area, ANDROID_AREA) && !dictate_android_installed ())
         continue;
+      if (!strcmp (tools[i].name, "draw_picture") && !tool_can_draw ())
+        continue;
       if (!strcmp (tools[i].name, "request_access"))
         {
           /* only while something is off, and only for what is */
@@ -284,6 +286,7 @@ static const struct {
   { "set_phone_switch", DICTATE_RISK_ACTIONS },
   { "request_access", DICTATE_RISK_EVERYDAY },  /* only shows a button */
   { "web_search", DICTATE_RISK_EVERYDAY },
+  { "draw_picture", DICTATE_RISK_EVERYDAY },
   { "get_place_hours", DICTATE_RISK_EVERYDAY },
   { "undo_last_action", DICTATE_RISK_ACTIONS },
 

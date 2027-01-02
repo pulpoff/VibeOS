@@ -183,7 +183,7 @@ G_STATIC_ASSERT (DICTATE_TALK_HISTORY == DICTATE_REMOTE_HISTORY);
 
 enum { SIGNAL_REPLY, SIGNAL_STATE_CHANGED, SIGNAL_ERROR, SIGNAL_STATUS, SIGNAL_PROPOSE, SIGNAL_TOOL, SIGNAL_BUSY,
        SIGNAL_REFUSED, SIGNAL_ACTED, SIGNAL_REPLY_INFO, SIGNAL_WRITTEN, SIGNAL_NO_ACCESS, SIGNAL_SUGGESTIONS,
-       SIGNAL_CHOICES, SIGNAL_FACTS, SIGNAL_PERSON, N_SIGNALS };
+       SIGNAL_CHOICES, SIGNAL_FACTS, SIGNAL_PERSON, SIGNAL_PICTURE, N_SIGNALS };
 static guint signals[N_SIGNALS];
 
 static Job *
@@ -1041,6 +1041,8 @@ on_show (gpointer data)
     }
   else if (!strcmp (p->text, "person"))
     g_signal_emit (self, signals[SIGNAL_PERSON], 0, p->rows[0]);
+  else if (!strcmp (p->text, "picture"))
+    g_signal_emit (self, signals[SIGNAL_PICTURE], 0, p->rows[0]);
   else if (!strcmp (p->text, "suggestions"))
     g_signal_emit (self, signals[SIGNAL_SUGGESTIONS], 0, p->rows);
   else if (!strcmp (p->text, "choices"))
@@ -2775,6 +2777,9 @@ dictate_talk_class_init (DictateTalkClass *klass)
                                         G_TYPE_NONE, 1, G_TYPE_STRV);
   signals[SIGNAL_PERSON] = g_signal_new ("person", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
                                          NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
+  /* a picture Vibe has drawn: its file */
+  signals[SIGNAL_PICTURE] = g_signal_new ("picture", G_TYPE_FROM_CLASS (klass), G_SIGNAL_RUN_LAST, 0, NULL, NULL,
+                                          NULL, G_TYPE_NONE, 1, G_TYPE_STRING);
 }
 
 static void

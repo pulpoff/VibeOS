@@ -2403,6 +2403,38 @@ on_talk_facts (DictateTalk *talk, const char *const *rows, Window *self)
   dictate_stage_set_middle (DICTATE_STAGE (self->stage), facts);
 }
 
+/* a tap on the picture Vibe has drawn: the Gallery, or whatever shows pictures */
+static void
+on_drawn_released (GtkGestureClick *click, int n, double x, double y, char *path)
+{
+  g_autoptr (GFile) file = g_file_new_for_path (path);
+  g_autofree char *uri = g_file_get_uri (file);
+
+  gtk_gesture_set_state (GTK_GESTURE (click), GTK_EVENT_SEQUENCE_CLAIMED);
+  g_app_info_launch_default_for_uri_async (uri, NULL, NULL, NULL, NULL);
+}
+
+/* a picture Vibe has drawn: in the middle, in place of the orb */
+static void
+on_talk_picture (DictateTalk *talk, const char *path, Window *self)
+{
+  g_autoptr (GdkTexture) texture = gdk_texture_new_from_filename (path, NULL);
+  GtkWidget *picture;
+  GtkGesture *click;
+
+  if (!texture || !self->answering || self->card)
+    return;
+  picture = gtk_picture_new_for_paintable (GDK_PAINTABLE (texture));
+  gtk_picture_set_content_fit (GTK_PICTURE (picture), GTK_CONTENT_FIT_CONTAIN);
+  gtk_picture_set_alternative_text (GTK_PICTURE (picture), _("The picture Vibe has drawn"));
+  gtk_widget_set_overflow (picture, GTK_OVERFLOW_HIDDEN);
+  gtk_widget_add_css_class (picture, "dictate-stage-drawn");
+  click = gtk_gesture_click_new ();
+  g_signal_connect_data (click, "released", G_CALLBACK (on_drawn_released), g_strdup (path), (GClosureNotify) g_free, 0);
+  gtk_widget_add_controller (picture, GTK_EVENT_CONTROLLER (click));
+  dictate_stage_set_middle (DICTATE_STAGE (self->stage), picture);
+}
+
 /* the contact the answer is about: their initials in the orb */
 static void
 on_talk_person (DictateTalk *talk, const char *name, Window *self)
@@ -5965,6 +5997,7 @@ vibe_window_new (GtkApplication *app)
   g_signal_connect (self->talk, "suggestions", G_CALLBACK (on_talk_suggestions), self);
   g_signal_connect (self->talk, "choices", G_CALLBACK (on_talk_choices), self);
   g_signal_connect (self->talk, "facts", G_CALLBACK (on_talk_facts), self);
+  g_signal_connect (self->talk, "picture", G_CALLBACK (on_talk_picture), self);
   g_signal_connect (self->talk, "person", G_CALLBACK (on_talk_person), self);
   dictate_talk_set_speed (self->talk, g_settings_get_double (self->settings, "talk-speed"));
   dictate_talk_set_speak (self->talk, dictate_setting_on (self->settings, "talk-speak"));

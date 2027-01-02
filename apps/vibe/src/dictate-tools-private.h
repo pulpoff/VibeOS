@@ -125,6 +125,9 @@ JsonNode *tool_open_file          (JsonObject *args, ToolRun *run, GError **erro
 JsonNode *tool_read_file          (JsonObject *args, ToolRun *run, GError **error);
 JsonNode *tool_propose_write_file (JsonObject *args, ToolRun *run, GError **error);
 JsonNode *tool_web_search         (JsonObject *args, ToolRun *run, GError **error);
+/* a picture drawn by the phone's own chip (dictate-tools-picture.c), and whether it can */
+JsonNode *tool_draw_picture       (JsonObject *args, ToolRun *run, GError **error);
+gboolean  tool_can_draw           (void);
 JsonNode *tool_get_place_hours    (JsonObject *args, ToolRun *run, GError **error);
 /* Navi's place search (our own Photon): the features found for `query`, at most `limit`, owned by `parser`, none in
  * Russia (Navi covers none there); NULL for none, and `reached` FALSE when the search could not be asked */

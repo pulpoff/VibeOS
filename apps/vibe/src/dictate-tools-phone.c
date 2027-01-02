@@ -4657,6 +4657,14 @@ static const DictateTool TOOLS[] = {
     /* its area's choices are the ones turned off (dictate_tools_definitions ()) */
     "{\"type\":\"object\",\"properties\":{\"area\":{\"type\":\"string\"}},\"required\":[\"area\"]}",
     request_access, DICTATE_TIER_READ, N_("offered to turn on an area"), FALSE },
+  { "draw_picture", NULL, N_("Drawing…"),
+    "Draws a new picture of whatever the user describes, on the phone itself. For \"draw\", \"paint\", \"make a "
+    "picture of\". Not for finding photos that exist.",
+    "{\"type\":\"object\",\"properties\":{"
+    "\"picture\":{\"type\":\"string\",\"description\":\"What is to be seen, in English, in one sentence: the "
+    "subject, where it is, and the style if the user named one.\"}"
+    "},\"required\":[\"picture\"]}", tool_draw_picture,
+    DICTATE_TIER_READ, N_("drew a picture"), FALSE },
   { "web_search", "access-web", N_("Searching the web…"),
     "Searches the web, through VibeOS's own search on its server: the pages' titles, a few lines from each and their "
     "sites, and sometimes a short answer. For news, opening hours, prices, events and whatever else changes.",

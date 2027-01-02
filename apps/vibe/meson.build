@@ -39,6 +39,7 @@ brain_sources = ['src/dictate-brain.c', 'src/dictate-remote.c', 'src/dictate-dev
 # vibeos-devd (Vibe Dev mode); and the fixed grammar that runs them when the model cannot be reached
 tools_sources = ['src/dictate-tools.c', 'src/dictate-tools-phone.c', 'src/dictate-tools-device.c',
                  'src/dictate-tools-dev.c', 'src/dictate-tools-android.c', 'src/dictate-android-screen.c',
+                 'src/dictate-tools-picture.c',
                  'src/dictate-actions.c', 'src/dictate-offline.c', 'src/dictate-calls.c',
                  'src/dictate-output.c', 'src/dictate-vision.c', 'src/dictate-phantom.c',
                  'src/dictate-lock.c', 'src/dictate-codes.c', 'src/dictate-phone-info.c']
@@ -58,7 +59,7 @@ manifest_dep = declare_dependency(
 # vibeos-battery.h)
 tools_deps = [dependency('libebook-1.2'), dependency('libecal-2.0'), dependency('sqlite3'), dependency('libpulse'),
               dependency('gdk-pixbuf-2.0'), dependency('vibeos-1'),
-              dependency('libsoup-3.0'), dependency('json-glib-1.0'), cc.find_library('m'), manifest_dep]
+              dependency('libsoup-3.0'), dependency('json-glib-1.0'), speech, cc.find_library('m'), manifest_dep]
 resources = gnome.compile_resources('vibe-resources', 'src/vibe.gresource.xml',
                                     source_dir: ['src', 'data', dictate / 'src', dictate / 'data'])
 

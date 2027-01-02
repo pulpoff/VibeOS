@@ -646,3 +646,10 @@ vibe-band .vibe-band-line2 {
   color: @vibeos_on_surface;
   background-color: @vibeos_surface_container_highest;
 }
+
+/* a picture Vibe has drawn, in place of the orb */
+.dictate-stage-drawn {
+  border-radius: 28px;
+  margin: 8px 16px;
+  min-height: 300px;
+}
