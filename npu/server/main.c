@@ -213,7 +213,7 @@ static float truth_of(const int32_t *m)		/* 0 to 1 */
 	}
 	return 1 / (1 + exp(-all));
 }
-enum { SURE = 70 };		/* of a hundred: of its right answers it keeps nine in ten, of its false ones one in four */
+enum { SURE = 70, SURE_MISSING = 80 };		/* of a hundred: of its right answers it keeps nine in ten, of its false ones one in four.  MISSING: the table would know it, if there were such a thing; an answer that does not come to an end is none then */
 
 static int asks(const struct conn *c, const char *path) { const char *p = strstr(c->in, path); return p && (path[strlen(path) - 1] == '/' || strchr(" ?", p[strlen(path)])); }
 
@@ -489,7 +489,7 @@ static void chat_tell(int any)	/* on from the answer in English: the sentence fo
 static void aside_done(void)	/* the short answer in English is there: is it true? */
 {
 	char *z = strstr(chat.said, "</think>"); if (z) *z = 0, chat.len = z - chat.said;
-	const int whole_ = sh->written > 1 && sh->written < sh->max; const float p = truth_there && whole_ ? truth_of(sh->mind[1]) : 1;
+	const int whole_ = sh->written > 1 && sh->written < sh->max, missing = fact_missing(prompt.question); const float p = truth_there && whole_ ? truth_of(sh->mind[1]) : !missing;
 	fprintf(stderr, "it is %.0f %% sure\n", 100 * p);
 	if (inside && js_member(chat.body, "aside")) {
 		char esc[4096], d[4200]; js_quoted(chat.said, chat.len, esc, sizeof esc); snprintf(d, sizeof d, "\"content\":\"%.0f %s\"", 100 * p, esc);
@@ -498,7 +498,7 @@ static void aside_done(void)	/* the short answer in English is there: is it true
 	chat.told = 1;
 	const char *fact = fact_of(prompt.question, chat.said, prompt_russian(&prompt));		/* "столицы Кении" it has put into "the capital of Kenya" */
 	if (fact) { fprintf(stderr, "from the table after %.2f s\n", now() - chat.began); chat_say(fact); return; }
-	if (100 * p >= SURE) {
+	if (100 * p >= (missing ? SURE_MISSING : SURE)) {
 		const char *known = strchr(chat.said, '?'), *name = known && prompt_russian(&prompt) && prompt_named(&prompt) ? name_translated(known + 1, "ru") : NULL; char full[200];
 		if (name) { snprintf(full, sizeof full, "%.190s.", name); fprintf(stderr, "by its name after %.2f s\n", now() - chat.began); chat_say(full); return; }		/* "Cairo": the phone knows what that is in Russian */
 		chat_tell(prompt_russian(&prompt) && prompt_sign(chat.said)); return;

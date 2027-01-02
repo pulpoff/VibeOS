@@ -96,11 +96,19 @@ static const struct { uint8_t is; const char *before, *behind; } INNER[] = { { A
 	{ BORNCOUNTRY, "country where", "was born" }, { BORNCITY, "city/town where", "was born" }, { COUNTRY, "country where", "is/stands/lies" }, { BORNCITY, "birthplace of", "" },
 	{ AUTHOR, "автор", "" }, { DIRECTOR, "режиссер", "" }, { COMPOSER, "композитор", "" }, { CREATOR, "создатель/художник/скульптор", "" }, { INVENTOR, "изобретатель/создатель/первооткрыватель", "" }, { ARCHITECT, "архитектор", "" }, { FOUNDER, "основатель", "" }, { CAPITAL, "столица", "" },
 	{ AUTHOR, "человек/писатель/поэт которыи написал", "" }, { DIRECTOR, "человек/режиссер которыи снял", "" }, { CREATOR, "человек/художник которыи написал/нарисовал", "" }, { INVENTOR, "человек/ученыи которыи изобрел/открыл", "" }, { BORNCOUNTRY, "страна где/которои родился/родилась", "" }, { BORNCOUNTRY, "страна в которои родился/родилась", "" }, { BORNCITY, "город где родился/родилась", "" }, { BORNCITY, "город в котором родился/родилась", "" } };
+/* "Вьетнама" has lost its ending, "Вьетнам" another one that is none; "Египта", but "Египет" */
+static const char *look_again(int relation, const char *name)
+{
+	char t[NAME]; int l = strlen(name); if (l < 8 || l > NAME - 8 || strchr(name, ' ') || (unsigned char)*name < 0xd0) return NULL;
+	memcpy(t, name, l + 1);
+	if (!memcmp(t + l - 2, "м", 2)) { t[facts_stems(t, l)] = 0; return strcmp(t, name) ? look(relation, t) : NULL; }
+	memmove(t + l, t + l - 2, 3); memcpy(t + l - 2, "е", 2); return look(relation, t);
+}
 static const char *reach(const struct words *q, int from, int to, int is, int open, const struct words *own, int *relation, int deep)
 {
 	for (int i = from; i < to; i++) {
 		char name[NAME] = ""; for (int k = i, n = 0; k < to; k++) n += snprintf(name + n, sizeof name - n, k > i ? " %s" : "%s", q->w[k]);
-		const char *t = look(is, name);
+		const char *t = look(is, name); if (!t) t = look_again(is, name);
 		if (t) { const char *ru = t + strlen(t) + 1, *subject = ru + strlen(ru) + 1; if (!own || said(name, own) || said(subject, own)) { *relation = is; return t; } }
 		for (size_t a = 0; deep < 3 && a < sizeof INNER / sizeof *INNER; a++) {
 			const int n = words_match(q, i, INNER[a].before), tail = count(INNER[a].behind); int r;
@@ -138,6 +146,18 @@ const char *fact_of(const char *question, const char *english, int russian)
 	}
 	else snprintf(out, sizeof out, s[strlen(s) - 1] == '.' ? "%.480s" : "%.480s.", s);
 	return out;
+}
+
+/* "Who directed the film Quiet Lanterns of Oslo?": the table has the director of every film that is known at all, and not this one.  fact_of() has looked */
+int fact_missing(const char *question)
+{
+	struct words q; if (!table) return 0;
+	cut(&q, question, strcspn(question, "?\n"));
+	for (size_t a = 0; a < sizeof ASK / sizeof *ASK; a++) {
+		const int is = ASK[a].is & (OPEN - 1); if (is != AUTHOR && is != DIRECTOR && is != COMPOSER && is != CREATOR && is != CAPITAL) continue;
+		const int n = words_match(&q, 0, ASK[a].before); if (n > 0 && n < q.n) return 1;
+	}
+	return 0;
 }
 
 const char *facts_about(const char *question, int russian)

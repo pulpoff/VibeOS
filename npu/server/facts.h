@@ -9,4 +9,6 @@ int facts_open(const char *file);	/* 1: it is there */
 const char *fact_of(const char *question, const char *english, int russian);
 /* what the table knows about the one name in a question: a line for the model to read, NULL: no name, or nothing known */
 const char *facts_about(const char *question, int russian);
+/* fact_of() has found nothing: 1, if the question is one that the table would know the answer of (who wrote, who directed, the capital of).  Then the name is rare or made up */
+int fact_missing(const char *question);
 #endif

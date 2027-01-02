@@ -16,7 +16,7 @@ Another phone is one more file: `server/engine.h` is all the server asks of a ch
   reads times and numbers out of the user's words, `picture.c` makes patches of a picture.
   `facts.c` answers questions about the world out of a table instead of out of the model (`facts-file.h`: one look per name, whatever its Russian ending), also one fact behind
   another ("When was the author of Hamlet born?"), and puts what is known about a name beside "Tell me about ...".
-- `tools/`: `facts.sh` fetches the lists for that table from Wikidata (CC0), `facts.c` packs them: 1.4 million names, 33 MB, 14 MB compressed. The service reads `facts.tab`
+- `tools/`: `facts.sh` fetches the lists for that table from Wikidata (CC0), `facts.c` packs them: 1.4 million names, 33 MB, 13 MB compressed. The service reads `facts.tab`
   beside the models or in `/usr/share/vibeos-npu`; the package does not bring it, and without it the model answers alone.
 - `engine/`: the models in portable C, integers only. The DSP and a computer give the same bits; `optest.c` holds the check sums of every
   operation. `main.c` runs a model on a computer.
