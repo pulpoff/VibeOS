@@ -33,9 +33,9 @@ what, out, to = sys.argv[1:4]; rows, M = read(out)
 if what == 'orders':
     y = np.array([float(r[0]) for r in rows]); groups = np.array([r[1] for r in rows]); layers = [3]; strength = .1
 else:
-    y = np.array([float(r[3] != '-' and '?' in r[5] and bool(re.search(r[3], r[5].split('?', 1)[1].lower()))) for r in rows]); groups = np.array([r[0] for r in rows]); layers = [1, 2, 3]; strength = .1
+    y = np.array([float(r[3] != '-' and '?' in r[5] and bool(re.search(r[3], r[5].split('?', 1)[1].lower()))) for r in rows]); groups = np.array([r[0] for r in rows]); layers = [2, 3]; strength = .1
 p = unseen(sum((M[:, l] @ M[:, l].T).astype(np.float64) for l in layers), y, groups, strength)
 for cut in (.3, .5, .7): print('above %.1f: %d of %d, and %d of %d that should not be' % (cut, ((p >= cut) & (y > 0)).sum(), y.sum(), ((p >= cut) & (y == 0)).sum(), (1 - y).sum()))
 w = line(np.concatenate([M[:, l] for l in layers], 1), y, strength)
-if what == 'truth': w = np.concatenate([np.zeros(H), w[:-1], np.zeros(H), w[-1:]])
+if what == 'truth': w = np.concatenate([np.zeros(2 * H), w[:-1], np.zeros(H), w[-1:]])
 w.astype('<f4').tofile(to)

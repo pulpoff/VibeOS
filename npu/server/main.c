@@ -448,7 +448,7 @@ static void chat_words(int done)	/* new words since the last look: text goes out
 	upto = action ? action - s : chat.len;
 	if (more && more - s < upto) upto = more - s > chat.sent ? more - s : chat.sent;		/* what comes behind it says the same again */
 	if (!action && !done && !ended && (open = strrchr(s + chat.sent, '<')) && (!strncmp(open, "<tool_call>", strlen(open)) || !strncmp(open, "</think>", strlen(open)))) upto = open - s;
-	while (!done && upto > chat.sent && (s[upto] & 0xc0) == 0x80) upto--;
+	upto = js_whole(s, upto);		/* a word may end in the middle of a letter */
 	if (upto > chat.sent) { js_quoted(s + chat.sent, upto - chat.sent, esc, sizeof esc); snprintf(d, sizeof d, "\"content\":\"%s\"", esc); event(chats->busy, d, "null"); chat.sent = upto; }
 	if (!done) { flush(chats->busy); return; }
 	if (action) chat.calls = prompt_called(&prompt, action, chat_call, chats->busy);

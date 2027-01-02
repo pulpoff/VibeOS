@@ -27,6 +27,9 @@ int main(void)
 	SAME(sum("5 divided by 0"), "-");
 	SAME(sum("Who is it?"), "-");
 
+	/* half a letter waits for its other half */
+	assert(js_whole("a\xc2\xab", 3) == 3 && js_whole("a\xc2", 2) == 1 && js_whole("\xe2\x80", 2) == 0 && js_whole("\xe2\x80\x9d", 3) == 3 && js_whole("\xf0\x9f\x98", 3) == 0 && js_whole("ab", 2) == 2 && js_whole("", 0) == 0);
+
 	static const char tools[] = "\"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"set_alarm\", \"description\": \"Sets an alarm. More words.\", \"parameters\": {\"type\": \"object\","
 		"\"properties\": {\"time\": {\"type\": \"string\"}, \"label\": {\"type\": \"string\"}, \"days\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"enum\": [\"monday\", \"friday\"]}}, \"on\": {\"type\": \"boolean\"}},"
 		"\"required\": [\"time\"]}}}, {\"type\": \"function\", \"function\": {\"name\": \"rarely_used\"}}]";
@@ -76,7 +79,7 @@ int main(void)
 
 	/* questions about the world go by way of English; what it found stands behind its question from then on, before Vibe's own hint */
 	assert(worldly("Столица Сирии?") && worldly("В каком городе стоит Колизей?") && worldly("Из чего делают тофу?") && worldly("Кто такой Юрий Гагарин?") && worldly("Как называется столица Перу"));
-	assert(!worldly("Кто мне звонил?") && !worldly("Когда он умер?") && !worldly("Какой сегодня день?") && !worldly("Кто тебя создал?") && !worldly("Расскажи анекдот") && worldly("Who wrote Hamlet?") && worldly("How many strings does a violin have?") && !worldly("Who wrote to me?") && !worldly("What time is it?") && !worldly("Call Anna at home.") && !worldly("What's on my calendar today?") && !worldly("Как приготовить борщ?")
+	assert(!worldly("Кто мне звонил?") && !worldly("Когда он умер?") && !worldly("Какой сегодня день?") && !worldly("Кто тебя создал?") && !worldly("Расскажи анекдот") && worldly("Who wrote Hamlet?") && worldly("How many strings does a violin have?") && !worldly("Who wrote to me?") && !worldly("What does serendipity mean?") && !worldly("What is a black hole?") && !worldly("Что такое фотосинтез?") && worldly("What is the capital of Chad?") && !worldly("What time is it?") && !worldly("Call Anna at home.") && !worldly("What's on my calendar today?") && !worldly("Как приготовить борщ?")
 	       && !worldly("Яка столиця Індії, де вона?") && !worldly("Кто?") && !worldly("Поставь таймер на десять минут"));
 	snprintf(body, sizeof body, "{%s, \"messages\": [{\"role\": \"system\", \"content\": \"Always answer in Russian.\"}, {\"role\": \"user\", \"content\": \"Столица Чада?\\n\\n[Answer in Russian.]\"}]}", "\"tools\": [{\"function\": {\"name\": \"web_search\"}}]");
 	prompt_build(&p, body, 0, 0);

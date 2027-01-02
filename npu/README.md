@@ -75,7 +75,7 @@ show it. Inside, the order is still there. Learnt in two languages, the line jud
 the model tells best without the conversation, so an order is carried out from behind the instructions, unless it leans on what was said before
 ("call him").
 
-**Has it made that up?** (`truth.f32`, layers 6, 10 and 18, behind the last word of a short answer.) Before it answers, nothing inside tells whether the answer will be right
+**Has it made that up?** (`truth.f32`, layers 10 and 18, behind the last word of a short answer.) Before it answers, nothing inside tells whether the answer will be right
 (as good as a coin within a kind of question). Right behind the answer it does: @TRUTH@
 It tells invention, not error: "Who wrote The Tin Drum? Vilko Vangheij" is caught, "In which country was Orwell born? England" is not, the model believes that.
 
