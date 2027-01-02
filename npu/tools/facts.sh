@@ -2,7 +2,7 @@
 # facts.sh FOLDER: fetches what tools/facts.c makes the table of facts from: Wikidata (CC0), through QLever's public server, one request at a time and at the pace the
 # server asks for (ten minutes of its time an hour; this needs about one and a half).  What is there already stays: start it again after an interruption.
 #   facts.sh F && pack-facts F facts.tab
-set -u; cd "$(dirname "$0")"; here=$PWD; mkdir -p "$1/raw" "$1/alias" && cd "$1" || exit 1
+set -u; here=$(cd "$(dirname "$0")" && pwd); mkdir -p "$1/raw" "$1/alias" && cd "$1" || exit 1
 P='PREFIX wdt: <http://www.wikidata.org/prop/direct/> PREFIX wd: <http://www.wikidata.org/entity/> PREFIX wikibase: <http://wikiba.se/ontology#> PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#> PREFIX skos: <http://www.w3.org/2004/02/skos/core#>'
 name() { echo "{ ?$1 @en@rdfs:label ?$1_en } UNION { ?$1 @mul@rdfs:label ?$1_en } OPTIONAL { ?$1 @ru@rdfs:label ?$1_ru }"; }	# many a person's name is filed under "all languages" only
 fetch() {	# file, query

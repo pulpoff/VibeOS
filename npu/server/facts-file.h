@@ -25,7 +25,10 @@ static inline int facts_stems(char *t, int l)
 	for (int i = 0, k; i < l; i = k + 1) {
 		for (k = i; k < l && t[k] != ' '; k++) ;
 		int w = k - i;
-		if ((unsigned char)t[i] >= 0xd0 && (unsigned char)t[i] <= 0xd1) for (unsigned e = 0; e < sizeof END / sizeof *END; e++) { const int m = strlen(END[e]); if (w - m >= 6 && !memcmp(t + i + w - m, END[e], m)) w -= m, e = -1; }
+		if ((unsigned char)t[i] >= 0xd0 && (unsigned char)t[i] <= 0xd1) {
+			for (unsigned e = 0; e < sizeof END / sizeof *END; e++) { const int m = strlen(END[e]); if (w - m >= 6 && !memcmp(t + i + w - m, END[e], m)) { w -= m; break; } }
+			if (w >= 10 && (!memcmp(t + i + w - 4, "ов", 4) || !memcmp(t + i + w - 4, "ев", 4))) w -= 4;		/* Булгакове, Булгаков; but not радио, радий */
+		}
 		if (n) t[n++] = ' ';
 		memmove(t + n, t + i, w); n += w;
 	}

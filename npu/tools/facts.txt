@@ -14,7 +14,7 @@ symbol|?s wdt:P246 ?o .|25|value
 language|?s wdt:P37 ?o . ?s wdt:P31 wd:Q3624078 .|20|
 continent|?s wdt:P30 ?o . ?s wdt:P31 wd:Q3624078 .|20|
 country|?s wdt:P17 ?o .|45|
-water|?s wdt:P206 ?o . ?s wdt:P17 ?x .|35|
+water|?s wdt:P206 ?o . ?o wdt:P31 wd:Q4022 . ?s wdt:P17 ?x .|20|
 event|?s wdt:P585 ?o .|20|value
 founded|?s wdt:P571 ?o .|45|value
 began|?s wdt:P580 ?o .|20|value
