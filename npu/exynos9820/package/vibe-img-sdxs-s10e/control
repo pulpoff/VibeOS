@@ -1,0 +1,18 @@
+Package: vibe-img-sdxs-s10e
+Version: @VERSION@
+Architecture: all
+Maintainer: @MAINTAINER@
+Installed-Size: @SIZE@
+Depends: vibeos-npu-s10e (>= 0.3.1~)
+Enhances: vibeos-vibe
+Section: graphics
+Priority: optional
+Multi-Arch: foreign
+Homepage: https://huggingface.co/IDKiro/sdxs-512-dreamshaper
+Description: pictures from a sentence on the Galaxy S10e's neural processor (SDXS)
+ SDXS-512-DreamShaper in the form the Galaxy S10e's neural processor computes
+ with. Once installed, Vibe draws what is described to it, 512 x 512 pixels, on
+ the phone itself and without the internet.
+ .
+ CreativeML Open RAIL++-M licence: free to use and to pass on, but not for the
+ harmful uses it lists. See the copyright file.

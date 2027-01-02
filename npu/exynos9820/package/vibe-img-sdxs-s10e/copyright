@@ -1,0 +1,32 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: sdxs-512-dreamshaper
+Upstream-Contact: https://huggingface.co/IDKiro
+Source: https://huggingface.co/IDKiro/sdxs-512-dreamshaper
+ (revision 76f720262bb051da75666b22c902a78c8e16c763)
+Comment: THESE FILES WERE CHANGED. Of the image network and the decoder the
+ weights are rounded to 8 bits, rearranged and compressed for the neural
+ processor of the Exynos 9820 (draw.bin.chip); the text encoder and smaller
+ tables are 16-bit or 32-bit floating point (draw.bin). Nothing was trained
+ again. Pictures differ a little from the original model's.
+ .
+ The model is made from Dreamshaper-8 (Lykon) by score distillation (Yuda Song,
+ Zehao Sun, Xuanwu Yin, arXiv 2403.16627).
+ .
+ WHOEVER USES OR PASSES ON THESE FILES MUST KEEP THE LICENCE'S USE RESTRICTIONS
+ (its Attachment A), and must pass the licence on with them. It is in the file
+ CreativeML-Open-RAIL++-M beside this one.
+
+Files: usr/share/vibeos-npu-s10e/draw.bin usr/share/vibeos-npu-s10e/draw.bin.chip
+Copyright: 2024 Yuda Song, Zehao Sun, Xuanwu Yin (SDXS)
+           2022 Robin Rombach, Patrick Esser and contributors (Stable Diffusion)
+           2021 OpenAI (CLIP's text encoder and word list, MIT License)
+           2023 Ollin Boer Bohan (TAESD, the decoder, MIT License)
+License: CreativeML-Open-RAIL++-M
+ See /usr/share/doc/vibe-img-sdxs-s10e/CreativeML-Open-RAIL++-M.
+
+Files: usr/share/icons/*
+Copyright: Fonticons, Inc. (the glyph, Font Awesome Free's "head-side-cough")
+           2026 pulpoff and the contributors of VibeOS
+License: CC-BY-4.0-icon
+ The glyph is licensed under CC-BY-4.0, whose full text is in
+ /usr/share/common-licenses/CC-BY-4.0. Changed: white, on a coloured tile.

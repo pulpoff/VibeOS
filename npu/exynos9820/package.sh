@@ -6,9 +6,10 @@
 #   package.sh models MODELS FRONT    vibe-llm-lfm3-s10e, vibe-stt-parakeet-s10e, vibe-tts-tiny-voca-s10e
 #       MODELS  lfm3.bin, lfm3.pack; hear.rest, hear.pack; voice-ru.tvq, voice-en.tvq, voice.pack (README.md says how they are made)
 #       FRONT   the Russian text's files from tiny-voca-ru: stress.txt.gz, accent.onnx, omograph.onnx, omograph_vocab.txt.gz
+#   package.sh pictures MODELS        vibe-img-sdxs-s10e: draw.bin (draw/pack.py) and draw.bin.chip (draw makes it at its first start)
 set -euo pipefail
 umask 022
-what=${1:?engine or models} A=${2:+$(realpath "$2")} B=${3:+$(realpath "$3")}
+what=${1:?engine, models or pictures} A=${2:+$(realpath "$2")} B=${3:+$(realpath "$3")}
 cd "$(dirname "$0")"
 VERSION=0.3.1 MODELS_VERSION=1.0 DATE=${DATE:-$(date +%F)} M=vibeos-npu-s10e
 MAINTAINER=$(sed -n 's/^Maintainer: //p' ../../debian/control 2>/dev/null | head -1); MAINTAINER=${MAINTAINER:-pulpoff <40654959+pulpoff@users.noreply.github.com>}
@@ -45,7 +46,7 @@ seen() {
 case $what in
 engine)
 	HERE=$A; start $M "$VERSION${HERE:+~here}"
-	install -Dm 755 -t "$D/usr/lib/$M" $O/serve prepare; install -Dm 644 -t "$D/usr/lib/$M" $O/runtime.ncp $O/order.f32
+	install -Dm 755 -t "$D/usr/lib/$M" $O/serve $O/draw prepare; install -Dm 644 -t "$D/usr/lib/$M" $O/runtime.ncp $O/order.f32
 	install -Dm 644 -t "$D/usr/lib/systemd/system" $M.service $M-prepare.service $M.socket
 	[ -z "$HERE" ] || install -Dm 644 "$HERE" "$D/usr/lib/modules/$(uname -r)/updates/exynos9820-npu.ko"
 	install -m 755 package/$M/{postinst,prerm,postrm} "$D/DEBIAN/"; install -m 644 package/$M/triggers "$D/DEBIAN/"
@@ -65,5 +66,9 @@ models)
 	start vibe-llm-lfm3-s10e $MODELS_VERSION; model lfm3.bin lfm3.pack
 	install -m 644 package/licences/LFM-Open-License-1.0 "$D/usr/share/doc/$P/"
 	shown top.vibeos.ChatS10eLfm3 '#4E342E' "1.8 GB"; finish ;;
-*) echo "engine or models" >&2; exit 2 ;;
+pictures)
+	start vibe-img-sdxs-s10e $MODELS_VERSION; model draw.bin draw.bin.chip; install -d "$D/usr/share/$M/vibe"; echo '{ "url": "http://vibeos-npu/v1", "title": "SDXS", "licence": "Open RAIL++-M" }' > "$D/usr/share/$M/vibe/draw.json"
+	install -m 644 package/licences/CreativeML-Open-RAIL++-M "$D/usr/share/doc/$P/"
+	shown top.vibeos.PicturesS10eSdxs '#AD1457' "${IMG_SIZE:-500 MB}"; finish ;;
+*) echo "engine, models or pictures" >&2; exit 2 ;;
 esac

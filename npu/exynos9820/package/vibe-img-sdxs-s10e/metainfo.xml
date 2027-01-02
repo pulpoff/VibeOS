@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- vibe-img-sdxs-s10e's AppStream entry: what the store (vibeos.top) and Software show for it. A console application in AppStream's
+     terms only because it has no window: it is a model that Vibe uses. -->
+<component type="console-application">
+  <id>top.vibeos.PicturesS10eSdxs</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary=https://huggingface.co/stabilityai/stable-diffusion-xl-base-1.0/blob/main/LICENSE.md</project_license>
+  <name>Pictures for the Galaxy S10e (SDXS)</name>
+  <summary>Vibe draws what you describe, on the phone itself</summary>
+  <description>
+    <p>For the Galaxy S10e only. Tell Vibe to draw something, and a picture appears: a fox in the snow, a lighthouse in
+    a storm as an oil painting. The phone's neural processor draws it, without the internet.</p>
+    <p>The pictures are 512 x 512 pixels and are kept in Pictures, in the folder Vibe. Hands, writing and crowds often
+    come out wrong: the model is small.</p>
+    <p>About @DOWNLOAD@ to download. Its licence allows free use, but not for the harmful purposes it lists.</p>
+  </description>
+  <developer id="top.vibeos">
+    <name>VibeOS Project</name>
+  </developer>
+  <supports>
+    <control>touch</control>
+  </supports>
+  <recommends>
+    <display_length compare="ge">360</display_length>
+  </recommends>
+  <categories>
+    <category>Accessibility</category>
+    <category>Utility</category>
+  </categories>
+  <icon type="stock">top.vibeos.PicturesS10eSdxs</icon>
+  <url type="homepage">https://huggingface.co/IDKiro/sdxs-512-dreamshaper</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="@VERSION@" date="@DATE@">
+      <description>
+        <p>The first release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

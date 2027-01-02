@@ -296,6 +296,22 @@ static int stand(int at, const char *note)
 	notes[o].hash = h; snprintf(notes[o].say, sizeof notes[o].say, "%s", note); return at + sprintf(prompt + at, "%s%s", notes[o].say, tail);
 }
 static float order_line[MIND_SIZE + 1]; static int order_there;		/* learnt for LFM3-1.7B on 230 requests (the branch npu-known-in-english, npu/test/inside) */
+static sigset_t open_;						/* the signals as they were at the start */
+static char home_[300];					/* where this program lies, with a stroke at the end */
+static int can_draw(void) { return !access("draw.bin", R_OK) && !access("draw.bin.chip", R_OK); }
+/* A picture needs the whole processor and much memory: this program becomes the one that draws (draw/draw.c), which answers on the same connection and ends. The next request starts
+ * this one again. The sentence goes through a pipe: a command line can be read by everybody */
+static void paint(struct conn *c)
+{
+	static char what[1024], en[2048], seed[24], path[320]; const char *m = member(c->body, "seed"); text(member(c->body, "prompt"), what, 600); const long long s = m ? atoll(m) : 1; c->waits = 0; busy = c;
+	int foreign = 0; for (const char *p = what; *p; p++) foreign |= *p & 0x80; if (foreign && lfm) { int ok = aside(TRANSLATE, what, en, sizeof en, 1); heldlen = 0; if (ok && *en) snprintf(what, sizeof what, "%.1000s", en); }
+	/* not drawn: nakedness and sex, and real cruelty. The model has no filter of its own */
+	static const char NOT[] = "nude naked nsfw porn porno pornographic erotic erotica sex sexual sexy hentai topless lingerie genitals penis vagina breasts nipples gore beheading rape corpse";
+	char low[1024]; int n = 0; for (const char *p = what;; p++) { const char l = (char)(*p | 32); if (l >= 'a' && l <= 'z' && n < 60) { low[n++] = l; continue; } low[n] = 0; if (n && among(low, NOT)) { refuse(c, "422 Unprocessable Entity", "not drawn"); busy = NULL; return; } n = 0; if (!*p) break; }
+	int p[2]; if (!*what || pipe(p)) { refuse(c, "400 Bad Request", "prompt is missing"); busy = NULL; return; }
+	if (write(p[1], what, strlen(what)) < 0) {} close(p[1]); snprintf(seed, sizeof seed, "%lld", s); fprintf(stderr, "draws\n"); nl_stop(); fcntl(c->fd, F_SETFL, 0); dup2(p[0], 0); dup2(c->fd, 1);
+	sigprocmask(SIG_SETMASK, &open_, NULL); snprintf(path, sizeof path, "%sdraw", home_); execl(path, "draw", "draw.bin", "-", "-http", seed, (char *)NULL); perror(path); exit(1);
+}
 static int others(const struct conn *c) { for (int i = 0; i < CONNS; i++) if (conns + i != c && conns[i].fd >= 0 && conns[i].waits) return 1; return 0; }
 static void answer(struct conn *c)
 {
@@ -418,19 +434,19 @@ static void readable(struct conn *c)
 	if (n < 0 || n >= IN - 4096) { refuse(c, "413 Payload Too Large", "too long"); return; }
 	if (c->len < h + 4 - c->in + n) { if (go_on && !c->want) { c->want = 1; put(c, "HTTP/1.1 100 Continue\r\n\r\n"); flush(c); } return; }
 	c->want = -1; c->body = h + 4; const int post = !strncmp(c->in, "POST ", 5); *h = 0; const int chat = strstr(c->in, "/chat/completions") != NULL, sound = strstr(c->in, "/audio/transcriptions") != NULL, voice = strstr(c->in, "/audio/speech") != NULL, models = strstr(c->in, "/models") != NULL;
-	if (post && chat && lfm) c->waits = 1;			/* its turn comes when the answer before is written */
+	if (post && strstr(c->in, "/images/generations") && can_draw()) c->waits = 2;	/* pictures: draw.c */
+	else if (post && chat && lfm) c->waits = 1;			/* its turn comes when the answer before is written */
 	else if (post && sound && ear.h) hear(c, c->body, n);
 	else if (post && voice && (mouth[0] || mouth[1])) speak(c, c->body);
 	else if (models) {						/* as ../API.md has it: all are there and in the chip's form, or this would not run. Names of their own: none of them is the POCO's model, which Vibe downloads under its name */
 		static const char *const V[2] = { "voice-ru", "voice-en" }; char b[700]; int k = sprintf(b, "{\"chip\": \"NPU\", \"data\": ["), n = 0;
 		#define HAS(id, kind) k += sprintf(b + k, "%s{\"id\": \"%s\", \"kind\": \"%s\", \"state\": \"ready\"}", n++ ? ", " : "", id, kind)
-		if (lfm) HAS("lfm3", "chat"); if (ear.h) HAS("parakeet", "hearing"); for (int i = 0; i < 2; i++) if (mouth[i]) HAS(V[i], "voice");
+		if (lfm) HAS("lfm3", "chat"); if (ear.h) HAS("parakeet", "hearing"); for (int i = 0; i < 2; i++) if (mouth[i]) HAS(V[i], "voice"); if (can_draw()) HAS("sdxs", "drawing");
 		#undef HAS
 		k += sprintf(b + k, "]}"); reply(c, "200 OK", "application/json", b, (size_t)k);
 	}
 	else refuse(c, "404 Not Found", "not here");
 }
-static sigset_t open_;						/* the signals as they were at the start */
 static int served;						/* requests since the last look */
 static void pump(int ms)
 {
@@ -502,6 +518,7 @@ int main(int argc, char **argv)
 	const char *dir = getenv("MODELS") ? getenv("MODELS") : "/usr/share/vibeos-npu-s10e"; char runtime[300]; static uint32_t at[400]; size_t n; const double t0 = now(); const pid_t me = getpid();
 	{ char self[256]; const ssize_t l = readlink("/proc/self/exe", self, sizeof self - 1); self[l > 0 ? l : 0] = 0; char *z = strrchr(self, '/'); if (z) *z = 0; snprintf(runtime, sizeof runtime, "%s/runtime.ncp", self); }
 	{ char p[320]; snprintf(p, sizeof p, "%.*sorder.f32", (int)(strlen(runtime) - strlen("runtime.ncp")), runtime); FILE *g = fopen(p, "rb"); order_there = g && fread(order_line, 4, MIND_SIZE + 1, g) == MIND_SIZE + 1; if (g) fclose(g); if (!order_there) fprintf(stderr, "%s is missing: orders in the middle of a conversation may be missed\n", p); }
+	snprintf(home_, sizeof home_, "%.*s", (int)(strlen(runtime) - strlen("runtime.ncp")), runtime);
 	if (chdir(dir)) { perror(dir); return 1; }
 	if (argc > 2 && !strcmp(argv[1], "--pack")) for (int i = 0; i < 3; i++) if (!strncmp(PACKS[i], argv[2], strlen(argv[2]))) return nl_start(runtime, 0) || make_pack(i) ? 1 : (nl_stop(), 0);
 	if (argc > 2 && !strcmp(argv[1], "--rest")) return without("hear.bin", argv[2], ears);
@@ -551,7 +568,7 @@ int main(int argc, char **argv)
 	const double rest = getenv("IDLE") ? atoi(getenv("IDLE")) : 0;		/* and gone after so many quiet seconds: its memory goes back to the phone */
 	for (double last = now(); !quit;) {
 		struct conn *c = NULL; for (int i = 0; i < CONNS; i++) if (conns[i].fd >= 0 && conns[i].waits && (!c || (c->later && !conns[i].later))) c = conns + i;
-		if (c) { answer(c); last = now(); continue; }
+		if (c) { if (c->waits == 2) paint(c); else answer(c); last = now(); continue; }
 		const double calm = now() - last; if (calm >= 2) nl_rest();
 		if (rest > 0 && calm >= rest) { fprintf(stderr, "quiet: going\n"); break; }
 		served = 0; pump(calm < 2 ? (int)((2 - calm) * 1000) + 1 : rest > 0 ? (int)((rest - calm) * 1000) + 1 : -1); if (served) last = now();
