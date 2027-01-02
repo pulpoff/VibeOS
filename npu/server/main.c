@@ -494,7 +494,7 @@ static void aside_done(void)	/* the short answer in English is there: is it true
 	}
 	chat.told = 1;
 	if (100 * p >= SURE) {
-		const char *known = strchr(chat.said, '?'), *name = known && prompt_russian(&prompt) ? name_translated(known + 1, "ru") : NULL; char full[200];
+		const char *known = strchr(chat.said, '?'), *name = known && prompt_russian(&prompt) && prompt_named(&prompt) ? name_translated(known + 1, "ru") : NULL; char full[200];
 		if (name) { snprintf(full, sizeof full, "%.190s.", name); fprintf(stderr, "by its name after %.2f s\n", now() - chat.began); chat_say(full); return; }		/* "Cairo": the phone knows what that is in Russian */
 		chat_tell(prompt_russian(&prompt) && prompt_sign(chat.said)); return;
 	}

@@ -84,6 +84,9 @@ int main(void)
 	snprintf(body, sizeof body, "{%s, \"messages\": [{\"role\": \"system\", \"content\": \"Always answer in Russian.\"}, {\"role\": \"user\", \"content\": \"Столица Чада?\\n\\n[Answer in Russian.]\"}]}", "\"tools\": [{\"function\": {\"name\": \"web_search\"}}]");
 	prompt_build(&p, body, 0, 0);
 	SAME(p.question, "Столица Чада?"); SAME(p.text + p.turn, "<|im_start|>user\nСтолица Чада?\n\n[Answer in Russian.]<|im_end|>\n<|im_start|>assistant\n<think></think>"); assert(p.russian && p.ask && prompt_russian(&p) && !p.doubted && prompt_looks(&p));
+	static const char *const named[] = { "Столица Чада?", "В какой стране изобрели бумагу?", "Какая валюта в Японии?" }, *const unnamed[] = { "Какая планета ближе всего к Солнцу?", "Кто написал «Гамлета»?", "Какая река течёт через Лондон?" };
+	for (int i = 0; i < 3; i++) { strcpy(p.question, named[i]); assert(prompt_named(&p)); strcpy(p.question, unnamed[i]); assert(!prompt_named(&p)); }
+	strcpy(p.question, "Столица Чада?");
 	assert(prompt_sign("What is the symbol of gold? Au.") && prompt_sign("Which vitamin? D.") && !prompt_sign("What is the currency of Japan? Yen.") && !prompt_sign("Who? Alexander Fleming.") && !prompt_sign("Chad"));
 	/* what it does not know is looked up; when that fails it knows that it does not know */
 	prompt_doubt(&p); strcpy(strrchr(body, ']'), ", {\"role\": \"assistant\", \"tool_calls\": [{\"id\": \"1\", \"function\": {\"name\": \"web_search\", \"arguments\": \"{}\"}}]}, {\"role\": \"tool\", \"content\": \"{\\\"error\\\":\\\"no\\\"}\"}]}");

@@ -59,6 +59,7 @@ const char *name_translated(const char *s, const char *language)
 		for (int i = 0; i < FILES; i++) { snprintf(p, sizeof p, "%s/%s/LC_MESSAGES/%s.mo", root, language, DOMAIN_[i]); take(p, i); }
 		fprintf(stderr, "%d names in %s\n", filled, language);
 	}
+	static const char *const OWN[][2] = { { "Quito", "Кито" } };		/* where the translations are wrong */
 	static char out[256]; int n, k = -1;
 	while (*s == ' ') s++;
 	if (!strncasecmp(s, "the ", 4)) s += 4;
@@ -73,7 +74,9 @@ const char *name_translated(const char *s, const char *language)
 		int from = n; while (from && s[from - 1] != ' ') from--;
 		if (!from || n - from > LONG || !place[k = find(s + from, n - from)].name || place[k].from != MONEY) return NULL;
 	}
-	snprintf(out, sizeof out, "%s", place[k].to);		/* an answer of its own begins with a capital letter */
+	snprintf(out, sizeof out, "%s", place[k].to);
+	if (!strcmp(language, "ru")) for (size_t i = 0; i < sizeof OWN / sizeof *OWN; i++) if (same(place[k].name, OWN[i][0], strlen(OWN[i][0]))) snprintf(out, sizeof out, "%s", OWN[i][1]);
+			/* an answer of its own begins with a capital letter */
 	unsigned char *o = (unsigned char *)out;
 	if (*o >= 'a' && *o <= 'z') *o -= 32;
 	else if (*o == 0xd0 && o[1] >= 0xb0) o[1] -= 0x20;

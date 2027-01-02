@@ -153,6 +153,13 @@ int prompt_looks(const struct prompt *p)
 	for (const char *i = js_item(p->tools); i; i = js_next(i)) if (js_is(js_member(function(i), "name"), "web_search")) return strcmp(p->failed, "web_search") != 0;
 	return 0;
 }
+int prompt_named(const struct prompt *p)
+{
+	static const char OF[] = "столица столицу столицей столицы город города городе страна страны стране страну государство государства государстве валюта валюту валюты деньги язык языке штат штате";
+	listen_to(p->question);
+	for (int i = 0; i < nword; i++) if (among(W(i), OF)) return 1;
+	return 0;
+}
 int prompt_sign(const char *known)		/* a sign stays as it is, in any language: Au, CO2, D */
 {
 	const char *q = strchr(known, '?'); if (!q) return 0;

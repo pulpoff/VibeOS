@@ -28,6 +28,7 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip);	/* sk
 extern const char prompt_aside[];
 int prompt_aside_ask(const struct prompt *p, char *out, int max);
 int prompt_russian(const struct prompt *p);
+int prompt_named(const struct prompt *p);	/* it asks for a country, a city, a currency or a language: names.h knows those.  Not for the planet Mercury, a town in Nevada */
 int prompt_sign(const char *known);	/* "...? Au." */
 int prompt_looks(const struct prompt *p);	/* may it be looked up in the web, and has that not just failed? */
 void prompt_doubt(const struct prompt *p);	/* it is being looked up */
