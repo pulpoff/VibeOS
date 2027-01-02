@@ -22,3 +22,13 @@ ended|?s wdt:P582 ?o .|20|value
 city|?s wdt:P131 ?o . ?s wdt:P31 ?k . ?o wdt:P31/wdt:P279* wd:Q515 .|25|
 architect|?s wdt:P84 ?o .|12|
 founder|?s wdt:P112 ?o .|20|
+author|?s wdt:P50 ?o .|12|also
+director|?s wdt:P57 ?o .|25|also
+event|?s wdt:P585 ?o .|20|also
+began|?s wdt:P580 ?o .|30|also
+creator|?s wdt:P170 ?o .|15|also
+composer|?s wdt:P86 ?o .|25|also
+inventor|?s wdt:P61 ?o .|20|also
+capital|?s wdt:P31 wd:Q3624078 .|20|also
+number|?s wdt:P1086 ?o .|25|also
+person|?s wdt:P31 wd:Q5 .|60|also
