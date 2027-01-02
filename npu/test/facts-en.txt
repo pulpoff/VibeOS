@@ -1,0 +1,60 @@
+What is the largest moon of Saturn?|titan
+Who was the second man on the Moon?|aldrin
+Which planet has the Great Red Spot?|jupiter
+What is the hardest natural substance?|diamond
+Which vitamin prevents scurvy?|\bc\b|ascorbic
+What is the longest bone in the human body?|femur|thigh
+Which country invented paper?|china
+Who wrote the music for the film Star Wars?|williams
+What is the smallest prime number?|\b2\b|\btwo\b
+Which ocean lies between Africa and Australia?|indian
+What is the main ingredient of hummus?|chickpea
+Which animal is the symbol of the WWF?|panda
+What is the national flower of Japan?|cherry|sakura|chrysanthemum
+Which king had six wives?|henry
+What is the tallest animal?|giraffe
+Which gas makes up most of the air?|nitrogen
+Who was the youngest US president ever elected?|kennedy
+What is the largest island in the world?|greenland
+Which city hosted the 1936 Summer Olympics?|berlin
+What is the square root of 196?|\b14\b|fourteen
+Which instrument did Paganini play?|violin
+What is the study of fungi called?|mycology
+Which Italian city is known for its canals?|venice
+Who founded the Red Cross?|dunant
+What is the currency used in Liechtenstein?|franc
+Which metal is used in galvanizing?|zinc
+Who was the first emperor of Rome?|augustus|octavian
+What is the longest river in Europe?|volga
+Which bird lays the largest eggs?|ostrich
+What is the boiling point of water in Fahrenheit?|212
+Which language has the most native speakers?|mandarin|chinese
+Who painted the Arnolfini Portrait?|eyck
+What is the deepest lake in the world?|baikal
+Which chess piece moves only diagonally?|bishop
+Who led the Haitian Revolution?|louverture|dessalines
+What is the name of Hamlet's father's brother?|claudius
+Which element has the symbol W?|tungsten|wolfram
+Who designed the Sagrada Família?|gaud
+What is the capital of the Faroe Islands?|t[oó]rshavn
+Which war ended with the Peace of Westphalia?|thirty
+Who wrote the Critique of Pure Reason?|kant
+What is the largest desert on Earth?|antarc|sahara
+Which sea has no coastline?|sargasso
+What is the chemical formula of ozone?|o3|o₃
+Who discovered the structure of benzene?|kekul
+What is the oldest university in Europe?|bologna
+Which country has the most time zones?|france|russia
+Who was the last tsar of Russia?|nicholas
+What is the official language of Brazil?|portuguese
+Which dinosaur's name means king of the tyrant lizards?|tyrannosaurus|t\.? ?rex
+Who commanded the Spanish Armada?|medina
+What is the second most abundant element in the universe?|helium
+Which composer went deaf?|beethoven
+Who wrote the epic poem Os Lusíadas?|cam[oõ]
+What is the largest organ of the human body?|skin
+Which Greek philosopher drank hemlock?|socrates
+Who invented the saxophone?|sax
+What is the northernmost capital city in the world?|reykjav|nuuk
+Which treaty ended the First World War with Germany?|versailles
+Who was the first European to reach India by sea?|gama

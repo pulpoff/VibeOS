@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""ask.py truth|orders|exam-en OUT: asks the running service, on the phone, and writes down what was said and where in the service's own file the inside behind it
+"""ask.py truth|orders OUT: asks the running service, on the phone, and writes down what was said and where in the service's own file the inside behind it
 stands.  Start the service with VIBEOS_NPU_INSIDE=OUT.inside; FILES as for ../ask.py."""
 import http.client, json, os, socket, sys
 here = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.dirname(here)); import ask

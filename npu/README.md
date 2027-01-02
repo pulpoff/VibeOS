@@ -37,9 +37,9 @@ The weights are not here. LFM3: LFM Open License v1.0, commercial use only below
 | energy | without the drafter +700 mW, 63 mJ a token (one Cortex-A76 with a hand-written NEON kernel: 9.1 a second, 147 mJ); with it not measured yet |
 | reading | about 40 to 60 tokens a second, slower behind a long text |
 | actions | 87 of 91 of Vibe's own test requests get the right one of 32 (English, German, Spanish) |
-| plain questions | 23 of 35 left without an action; the others mostly open a card to confirm or look something up needlessly |
-| the same behind two or three other questions | @MID@ |
-| questions about the world in Russian | @FACTS@ |
+| plain questions | 28 of 35 left without an action; most of the others are orders with something missing ("Set an alarm for me.") |
+| the same behind two or three other questions | 85 of 91 orders right, 28 of 35 plain questions left alone (without the line for orders: 44 and 35) |
+| 80 general questions in Russian, 60 in English | 60 right and 8 false, 49 right and 3 false; the others are looked up, or it says that it does not know. Without the two lines and the way through English: 34 right and 36 false, 49 right and 7 false |
 | spoken request to spoken answer | an alarm in 2.8 s, 17 x 23 in 1.7 s, with speech recognition and voice on the same DSP |
 | a question about a picture | answered in 5 to 6 s: the eye looks for 1.5 s (784 patches), then its 196 rows are read like words; 2.4 s more for the first one, when the model that sees comes in |
 | hearing | 10 to 12 times faster than speech: 5 seconds in 0.4 s (0.3 s for a first look while somebody still speaks), a minute in 7 s; the first request 0.3 s more |
@@ -62,7 +62,7 @@ LFM3 chooses the right action well and reads numbers badly ("half past seven" be
 - after a web search that failed, asks for one or two sentences from what the model knows, in the language of the question: it thought aloud about the
   error for half a minute; a look-up that failed is not tried again in the same turn;
 - answers again without actions when a mere look-up led by little ("Thank you!" -> the time);
-- judges each new question on its own, see below; puts a question about the world in Russian into English first;
+- reads inside the model whether a request is an order and whether a short answer was made up, see below;
 - keeps the state behind the list of actions in a file: read once (about 30 s; Vibe has it done when the model is chosen), then 20 ms.
 
 ## What the model knows and does not say
@@ -77,7 +77,8 @@ the model tells best without the conversation, so an order is carried out from b
 ("call him").
 
 **Has it made that up?** (`truth.f32`, layers 10 and 18, behind the last word of a short answer.) Before it answers, nothing inside tells whether the answer will be right
-(as good as a coin within a kind of question). Right behind the answer it does: @TRUTH@
+(as good as a coin within a kind of question). Right behind the answer it does: in kinds of questions it had not seen while learning, the line lets 430 of 496 right
+answers pass and 32 of 153 false or invented ones.
 It tells invention, not error: "Who wrote The Tin Drum? Vilko Vangheij" is caught, "In which country was Orwell born? England" is not, the model believes that.
 
 Picking the truest of eight answers, written side by side in the rows of one pass, gained nothing (21 better, 22 worse of 292) and is not in here.
