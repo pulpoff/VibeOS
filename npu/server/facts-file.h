@@ -7,7 +7,7 @@
 #define FACTS_MAGIC "FACTS\0\2"
 enum { CAPITAL = 1, CURRENCY, AUTHOR, DIRECTOR, COMPOSER, CREATOR, INVENTOR, BORNCOUNTRY, BORNCITY, NUMBER, SYMBOL, LANGUAGE, WATER, COUNTRY, CITY, ARCHITECT, FOUNDER, WROTE, FILMED, COMPOSED, CREATED, FOUND, BORN, DIED, EVENT, FOUNDED, BEGAN, ENDED, RELATIONS };	/* from BORN on: years */
 struct facts_head { char magic[8]; uint32_t places, bytes, names, reserved; };	/* then the places, then the texts */
-struct facts_place { uint8_t check[3], text[3]; };		/* text: where, in steps of four bytes; 0: empty.  A text: English \0 Russian \0 the name in Russian \0 */
+struct facts_place { uint8_t check[3], text[3]; };		/* text: where, in steps of four bytes; 0: empty.  A text: English \0 Russian \0 the name in Russian \0.  Four zeros behind the last, so that none is read past the end */
 static inline uint64_t facts_texts(const struct facts_head *h) { return sizeof *h + (uint64_t)sizeof(struct facts_place) * h->places; }
 static inline uint32_t facts_3(const uint8_t *b) { return b[0] | b[1] << 8 | (uint32_t)b[2] << 16; }
 static inline uint32_t facts_at(const struct facts_head *h, uint64_t hash) { return (hash & 0xffffffff) * h->places >> 32; }

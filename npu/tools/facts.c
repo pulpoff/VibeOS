@@ -89,7 +89,7 @@ int main(int c, char **v)
 	if (c != 3) return 1;
 	sub = calloc(SUBJECTS, sizeof *sub); order = calloc(SUBJECTS, sizeof *order); pl = calloc(PLACES, sizeof *pl); seen = calloc(PLACES, sizeof *seen); text = calloc(1, TEXT);
 	for (int r = 1; r < RELATIONS; r++) take(v[1], r);
-	struct facts_head h = { .magic = FACTS_MAGIC, .places = names * 5ull / 4 + 1, .bytes = bytes }; uint32_t lost = 0; struct facts_place *out = calloc(h.places, sizeof *out);
+	struct facts_head h = { .magic = FACTS_MAGIC, .places = names * 5ull / 4 + 1, .bytes = bytes + 4 }; uint32_t lost = 0; struct facts_place *out = calloc(h.places, sizeof *out);
 	for (uint32_t i = 0; i < PLACES; i++) if (pl[i].text) {
 		if (pl[i].last && pl[i].second * 10 >= pl[i].n * 6) { lost++; continue; }	/* two Strausses: neither */
 		uint32_t k = facts_at(&h, pl[i].h); while (facts_3(out[k].text)) k = k + 1 < h.places ? k + 1 : 0;
@@ -97,6 +97,6 @@ int main(int c, char **v)
 		h.names++;
 	}
 	FILE *o = fopen(v[2], "w"); if (!o) return 2;
-	fwrite(&h, sizeof h, 1, o); fwrite(out, sizeof *out, h.places, o); fwrite(text, 1, bytes, o); fclose(o);
+	fwrite(&h, sizeof h, 1, o); fwrite(out, sizeof *out, h.places, o); fwrite(text, 1, h.bytes, o); fclose(o);
 	fprintf(stderr, "%u names, %u of them two people's and left out, table %.1f MB, texts %.1f MB\n", h.names, lost, sizeof *out * (double)h.places / 1e6, bytes / 1e6); return 0;
 }

@@ -18,7 +18,7 @@ int facts_open(const char *file)
 	const void *m = fstat(f, &st) || st.st_size < (off_t)sizeof *table ? MAP_FAILED : mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, f, 0); close(f);
 	if (m == MAP_FAILED) return 0;
 	const struct facts_head *h = m; size_ = st.st_size;
-	if (memcmp(h->magic, FACTS_MAGIC, 8) || !h->places || facts_texts(h) + h->bytes != size_ || ((const char *)m)[size_ - 1]) { munmap((void *)m, size_); return 0; }
+	if (memcmp(h->magic, FACTS_MAGIC, 8) || !h->places || h->bytes < 4 || facts_texts(h) + h->bytes != size_ || memcmp((const char *)m + size_ - 4, "\0\0\0", 4)) { munmap((void *)m, size_); return 0; }
 	table = h; madvise((void *)m, size_, MADV_RANDOM); return 1;
 }
 static const char *look(int relation, const char *name)

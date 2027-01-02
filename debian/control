@@ -936,6 +936,8 @@ Architecture: arm64
 Section: science
 Depends: ${shlibs:Depends},
          ${misc:Depends},
+Recommends: iso-codes,
+            libgweather-4-common,
 Description: language and speech models on a phone's own chip, for VibeOS
  vibeos-npu runs models on the chip a phone has for them, on the phone alone:
  nothing that is said to it leaves the phone. It knows the compute DSP of the

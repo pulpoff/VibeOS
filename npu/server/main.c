@@ -680,7 +680,8 @@ int main(void)
 	mkdir(cache, 0700);
 	if (getenv("XDG_RUNTIME_DIR")) snprintf(place, sizeof place, "%s/vibeos-npu/place", getenv("XDG_RUNTIME_DIR")), unlink(place);
 	if (getenv("VIBEOS_NPU_REST")) rest = atoi(getenv("VIBEOS_NPU_REST"));
-	char facts[512]; snprintf(facts, sizeof facts, "%s/facts.tab", getenv("VIBEOS_NPU_TABLES") ?: TABLES); if (!facts_open(facts)) fprintf(stderr, "no table of facts\n");
+	char facts[600]; snprintf(facts, sizeof facts, "%s/facts.tab", dir);		/* beside the models, or with the package */
+	if (!facts_open(facts)) { snprintf(facts, sizeof facts, "%s/facts.tab", getenv("VIBEOS_NPU_TABLES") ?: TABLES); if (!facts_open(facts)) fprintf(stderr, "no table of facts\n"); }
 	signal(SIGPIPE, SIG_IGN); inside = getenv("VIBEOS_NPU_INSIDE"); truth_there = line_read("truth.f32", truth, sizeof truth); order_there = line_read("order.f32", order, sizeof order);
 	for (size_t i = 0; i < sizeof engines / sizeof *engines && !engine_here; i++) if (engines[i]->here()) engine_here = engines[i];
 	if (!engine_here) {		/* someone asks nevertheless: an answer, so that nobody waits */
