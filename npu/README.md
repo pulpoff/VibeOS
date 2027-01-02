@@ -57,7 +57,8 @@ LFM3 chooses the right action well and reads numbers badly ("half past seven" be
 - drops a label the user never said, and maps "mon" to "monday";
 - offers 32 everyday actions of 56, each described in one sentence;
 - lays down the fixed text of a call, which the model checks in one pass (an alarm: 3 passes);
-- closes a hidden thought the model begins without being asked to (it once used up a whole answer, 23 silent seconds);
+- does not let it begin a hidden thought nobody asked for (one used up a whole answer, 23 silent seconds), nor end one that never was: that mark was hidden from
+  Vibe, and with the next question the whole conversation was read again;
 - after a web search that failed, asks for one or two sentences from what the model knows, in the language of the question: it thought aloud about the
   error for half a minute; a look-up that failed is not tried again in the same turn;
 - answers again without actions when a mere look-up led by little ("Thank you!" -> the time);

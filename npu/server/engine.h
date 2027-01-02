@@ -60,7 +60,7 @@ struct shared {
 	int32_t speaker; float speed, pitch;
 	char from[256], keep[256];	/* files; from "" begins with nothing */
 	char language[8], voice[64];
-	int32_t tokens[E_CTX + E_RULES + E_VOCABULARY / 32];
+	int32_t tokens[E_CTX + E_RULES + 2 * E_VOCABULARY / 32 + E_MIND / 5 + 1];
 	uint8_t stress[E_CTX];
 	int8_t patches[E_ROWS * 4 * 768] __attribute__((aligned(4096)));
 	/* the engine's */

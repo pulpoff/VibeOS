@@ -127,9 +127,9 @@ static int worldly(const char *q)
 	static const char ASKS[] = "кто кого кому кем чего чем где когда откуда сколько какой какая какое какие какого каком какую каким каких чей чья чье чьи столица назови",
 		OURS[] = "я меня мне мной мой моя мое мои моего моей моему моих моим мою мы нас нам нами наш наша наше наши ты тебя тебе тобой твой твоя твое твои твоего вы вас вам вами ваш ваша "
 			"он она оно они его ее их ему ей им ним нем ней них это этот эта эти этого этой этом этих тот та те того той там тогда туда тут здесь сюда "
-			"сегодня сейчас завтра вчера теперь телефон телефоне телефона";
+			"сегодня сейчас завтра вчера теперь";
 	static const char ASKS_EN[] = "who whom whose what which where when",
-		OURS_EN[] = "i me my mine we us our you your yours he him his she her it its they them their this that these those here there today tonight tomorrow yesterday now currently latest phone near nearest next last weather time "
+		OURS_EN[] = "i me my mine we us our you your yours he him his she her it its they them their this that these those here there today tonight tomorrow yesterday now currently latest near nearest next last weather time "
 			"am think should could would can will "
 			"mean means meaning word difference between explain describe";		/* no few words answer these */
 	int asks = 0, latin = 0;
