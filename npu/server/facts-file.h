@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <string.h>
 #define FACTS_MAGIC "FACTS\0\1"
-enum { CAPITAL = 1, CURRENCY, AUTHOR, DIRECTOR, COMPOSER, CREATOR, INVENTOR, BORNCOUNTRY, BORNCITY, NUMBER, SYMBOL, LANGUAGE, WATER, COUNTRY, CITY, ARCHITECT, FOUNDER, BORN, DIED, EVENT, FOUNDED, BEGAN, ENDED, RELATIONS };	/* from BORN on: years */
+enum { CAPITAL = 1, CURRENCY, AUTHOR, DIRECTOR, COMPOSER, CREATOR, INVENTOR, BORNCOUNTRY, BORNCITY, NUMBER, SYMBOL, LANGUAGE, WATER, COUNTRY, CITY, ARCHITECT, FOUNDER, WROTE, FILMED, COMPOSED, CREATED, FOUND, BORN, DIED, EVENT, FOUNDED, BEGAN, ENDED, RELATIONS };	/* from BORN on: years */
 struct facts_head { char magic[8]; uint32_t bits, bytes, names, reserved; };	/* then the places, then the texts */
 struct facts_place { uint32_t check, text; };		/* text 0: empty.  A text: English \0 Russian \0 the name in Russian \0 */
 static inline uint64_t facts_texts(const struct facts_head *h) { return sizeof *h + (sizeof(struct facts_place) << h->bits); }
@@ -23,7 +23,7 @@ static inline int facts_stems(char *t, int l)
 	for (int i = 0, k; i < l; i = k + 1) {
 		for (k = i; k < l && t[k] != ' '; k++) ;
 		int w = k - i;
-		if ((unsigned char)t[i] >= 0xd0 && (unsigned char)t[i] <= 0xd1) for (unsigned e = 0; e < sizeof END / sizeof *END; e++) { const int m = strlen(END[e]); if (w - m >= 6 && !memcmp(t + i + w - m, END[e], m)) { w -= m; break; } }
+		if ((unsigned char)t[i] >= 0xd0 && (unsigned char)t[i] <= 0xd1) for (unsigned e = 0; e < sizeof END / sizeof *END; e++) { const int m = strlen(END[e]); if (w - m >= 6 && !memcmp(t + i + w - m, END[e], m)) w -= m, e = -1; }
 		if (n) t[n++] = ' ';
 		memmove(t + n, t + i, w); n += w;
 	}

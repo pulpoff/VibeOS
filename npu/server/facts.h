@@ -7,4 +7,6 @@ int facts_open(const char *file);	/* 1: it is there */
 /* the answer as a sentence of its own in Russian or English, NULL: not in the table.  english: the same question in English (the model's), or NULL.  A name that
  * stands only in there and not in the user's own words does not count: the model has put a better known one in its place */
 const char *fact_of(const char *question, const char *english, int russian);
+/* what the table knows about the one name in a question: a line for the model to read, NULL: no name, or nothing known */
+const char *facts_about(const char *question, int russian);
 #endif

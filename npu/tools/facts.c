@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 enum { SUBJECTS = 1 << 21, PLACES = 1 << 22, TEXT = 96 << 20, ANSWERS = 3 };
-static const char *const FILE_[RELATIONS] = { 0, "capital", "currency", "author", "director", "composer", "creator", "inventor", "borncountry", "borncity", "number", "symbol", "language", "water", "country", "city", "architect", "founder", "born", "died", "event", "founded", "began", "ended" };
+static const char *const FILE_[RELATIONS] = { 0, "capital", "currency", "author", "director", "composer", "creator", "inventor", "borncountry", "borncity", "number", "symbol", "language", "water", "country", "city", "architect", "founder", "<author", "<director", "<composer", "<creator", "<inventor", "born", "died", "event", "founded", "began", "ended" };
 static struct subject { uint64_t key; uint32_t n, text; char *en, *ru, *is[ANSWERS], *isr[ANSWERS]; int count; } *sub; static uint32_t *order, subs;
 static struct place { uint64_t h; uint32_t text, n, second; uint8_t last; } *pl; static uint32_t names;
 static struct seen { uint64_t h; uint32_t at; } *seen; static char *text; static uint32_t bytes = 1;
@@ -36,6 +36,12 @@ static void name_(int relation, const char *raw, uint32_t t, uint32_t n, int las
 	if (!z->text || n > z->n) z->second = z->text ? z->n : 0, z->text = t, z->n = n, z->last = last; else if (n > z->second) z->second = n;
 }
 static const char *surname(const char *s) { const char *c = strrchr(s, ' '); return c && !strchr(s, ',') && strlen(c) > 4 ? c + 1 : NULL; }
+static const char *without_middle(const char *s)	/* Юрий Алексеевич Гагарин, Wolfgang Amadeus Mozart: nobody asks for it */
+{
+	static char t[200]; const char *a = strchr(s, ' '), *b = a ? strchr(a + 1, ' ') : NULL;
+	if (!b || strchr(b + 1, ' ') || strlen(s) > 150 || strchr(s, ',')) return NULL;
+	sprintf(t, "%.*s%s", (int)(a - s), s, b); return t;
+}
 static int year(char *o)	/* -0043-03-15T00:00:00Z */
 {
 	char t[32]; const int bc = *o == '-', y = abs(atoi(o)); if (!y || strlen(o) < 8) return 0;
@@ -43,13 +49,14 @@ static int year(char *o)	/* -0043-03-15T00:00:00Z */
 }
 static void take(const char *dir, int r)
 {
-	char f[600], *line = NULL; size_t room = 0; snprintf(f, sizeof f, "%s/raw/%s.tsv", dir, FILE_[r]); FILE *in = fopen(f, "r"); if (!in) { fprintf(stderr, "no %s\n", f); return; }
+	const int back = *FILE_[r] == '<'; char f[600], *line = NULL; size_t room = 0; snprintf(f, sizeof f, "%s/raw/%s.tsv", dir, FILE_[r] + back); FILE *in = fopen(f, "r"); if (!in) { fprintf(stderr, "no %s\n", f); return; }
 	memset(sub, 0, SUBJECTS * sizeof *sub); subs = 0; used = 0; const int person = r == BORN || r == DIED || r == BORNCITY || r == BORNCOUNTRY, small = person || r == CAPITAL || r == CURRENCY || r == NUMBER || r == SYMBOL || r == WATER || r == INVENTOR || r == EVENT || r >= FOUNDED || r == COUNTRY || r == CITY;
 	while (getline(&line, &room, in) > 0) {
 		char *l = line; const int n = atoi(field(&l)); char *en = field(&l), *ru = field(&l), *o = field(&l), *or = field(&l); if (!n || !*en || !*o || strstr(o, "_:") || strlen(o) > 120 || strlen(or) > 200) continue;
+		if (back) { char *x = en; en = o; o = x; x = ru; ru = or; or = x; }		/* the other way round: what has this person written?  The best known first */
 		if (r >= BORN && !year(o)) continue;
 		if (r == NUMBER && strchr(o, '.')) *strchr(o, '.') = 0;
-		const uint64_t k = mix(en, mix(ru, n)) | 1; uint32_t i = k % SUBJECTS; while (sub[i].key && sub[i].key != k) i = (i + 1) % SUBJECTS;
+		const uint64_t k = mix(en, mix(ru, back ? 0 : n)) | 1; uint32_t i = k % SUBJECTS; while (sub[i].key && sub[i].key != k) i = (i + 1) % SUBJECTS;
 		struct subject *s = sub + i; if (!s->key) { if (subs > SUBJECTS / 2) exit(6); s->key = k; s->n = n; s->en = keep(en); s->ru = keep(ru); order[subs++] = i; }
 		int is = s->count >= ((r >= BORN || r == CAPITAL || r == NUMBER || r == SYMBOL || r == WATER || r == COUNTRY || r == CITY) ? 1 : ANSWERS);
 		for (int a = 0; a < s->count; a++) { char x[400], y[400]; facts_plain(o, strlen(o), x, sizeof x, 0); facts_plain(s->is[a], strlen(s->is[a]), y, sizeof y, 0); is |= !strcmp(x, y) || (*or && !strcmp(or, s->isr[a])); }
@@ -61,13 +68,14 @@ static void take(const char *dir, int r)
 		for (int a = 0; a < s->count; a++) { if (a) strcat(en, ", "), strcat(ru, ", "); strcat(en, s->is[a]); strcat(ru, *s->isr[a] ? s->isr[a] : s->is[a]); }
 		if (!strcmp(en, ru)) *ru = 0;
 		s->text = put(en, ru, small ? s->ru : ""); name_(r, s->en, s->text, 2 * s->n, 0); if (*s->ru) name_(r, s->ru, s->text, 2 * s->n, 0);
-		if (person && s->n >= 50) { const char *z = surname(s->en); if (z) name_(r, z, s->text, s->n, 1); z = surname(s->ru); if (z) name_(r, z, s->text, s->n, 1); }
+		if ((person || back) && s->n >= 50) { const char *z = surname(s->en); if (z) name_(r, z, s->text, s->n, 1); z = surname(s->ru); if (z) name_(r, z, s->text, s->n, 1); }
+		if (person || back) { const char *z = without_middle(s->en); if (z) name_(r, z, s->text, s->n, 0); z = without_middle(s->ru); if (z) name_(r, z, s->text, s->n, 0); }
 	}
-	snprintf(f, sizeof f, "%s/alias/%s.tsv", dir, person ? "person" : r == CURRENCY ? "capital" : r == SYMBOL ? "number" : FILE_[r]);
+	snprintf(f, sizeof f, "%s/alias/%s.tsv", dir, person || back ? "person" : r == CURRENCY ? "capital" : r == SYMBOL ? "number" : FILE_[r]);
 	if ((in = fopen(f, "r"))) {
 		while (getline(&line, &room, in) > 0) {
 			char *l = line, p[400]; const int n = atoi(field(&l)); char *s = field(&l), *a = field(&l); if (!n || !*a || strlen(s) > 150 || !facts_plain(s, strlen(s), p, sizeof p, 1)) continue;
-			const struct place *z = at(r, p); if (z->text && z->n == 2 * (uint32_t)n) name_(r, a, z->text, n, 0);
+			const struct place *z = at(r, p); if (z->text && (back || z->n == 2 * (uint32_t)n)) name_(r, a, z->text, n, 0);
 		}
 		fclose(in);
 	}

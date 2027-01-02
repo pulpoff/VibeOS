@@ -121,3 +121,33 @@ const char *fact_of(const char *question, const char *english, int russian)
 	else snprintf(out, sizeof out, s[strlen(s) - 1] == '.' ? "%.480s" : "%.480s.", s);
 	return out;
 }
+
+const char *facts_about(const char *question, int russian)
+{
+	static const struct { uint8_t is; const char *en, *ru; } SAY[] = { { CAPITAL, "capital", "столица" }, { LANGUAGE, "official language", "государственный язык" }, { CURRENCY, "currency", "валюта" },
+		{ BORN, "born", "год рождения" }, { BORNCITY, "place of birth", "место рождения" }, { DIED, "died", "год смерти" }, { WROTE, "wrote", "написал" }, { FILMED, "directed", "снял фильмы" }, { COMPOSED, "composed", "сочинил" }, { CREATED, "created", "создал" }, { FOUND, "discovered or invented", "открыл или изобрёл" },
+		{ AUTHOR, "author", "автор" }, { DIRECTOR, "director", "режиссёр" }, { COMPOSER, "composer", "композитор" }, { CREATOR, "created by", "создатель" }, { INVENTOR, "discovered or invented by", "открыл или изобрёл" }, { ARCHITECT, "architect", "архитектор" }, { FOUNDER, "founded by", "основатель" },
+		{ NUMBER, "atomic number", "атомный номер" }, { SYMBOL, "symbol", "символ" }, { EVENT, "year", "год" }, { BEGAN, "began", "начало" }, { ENDED, "ended", "конец" }, { FOUNDED, "founded", "год основания" }, { CITY, "city", "город" }, { COUNTRY, "country", "страна" } };
+	static const uint8_t KEY[] = { CAPITAL, BORN, NUMBER, EVENT, BEGAN, AUTHOR, CREATOR, DIRECTOR, COMPOSER, ARCHITECT, INVENTOR, FOUNDED, COUNTRY };		/* what kind of thing it is: the first that is known */
+	static char out[1200]; struct words q; if (!table) return NULL;
+	cut(&q, question, strlen(question));
+	static const char *const ABOUT[] = { "tell me about", "tell me more about", "tell me something about", "tell me briefly about", "what do you know about", "who is/was/s", "what is/was/s/are/were", "расскажи/рассказать о/об/про", "расскажи мне о/об/про", "расскажи кратко/коротко/подробнее о/об/про", "что ты знаешь о/об/про", "кто такои/такая/такие", "кто это/был", "что такое", "что за" };
+	int from = -1, kind = 0; for (size_t a = 0; a < sizeof ABOUT / sizeof *ABOUT; a++) { const int n = words_match(&q, 0, ABOUT[a]); if (n > from) from = n; }
+	for (int i = from; from > 0 && i < q.n; i++) {		/* the name is all that is left, but for words like "the film" */
+		char name[NAME]; int n = 0; for (int k = i; k < q.n; k++) n += snprintf(name + n, sizeof name - n, k > i ? " %s" : "%s", q.w[k]);
+		if (i > from) { int is = -1; for (size_t k = 0; k < sizeof KIND / sizeof *KIND; k++) if (among(q.w[i - 1], KIND[k].words)) { is = KIND[k].is; break; } if (is < 0) break; if (is) kind = is; }
+		for (size_t k = 0; k < sizeof KEY; k++) {
+			if ((kind && KEY[k] != kind) || !look(KEY[k], name)) continue;
+			if (!kind && KEY[k] != CAPITAL && KEY[k] != NUMBER && KEY[k] != BORN && !strchr(name, ' ')) continue;		/* "What is love?" does not ask for the series of that name */
+			const int is = KEY[k], person = is == BORN, work = is == AUTHOR || is == CREATOR || is == DIRECTOR || is == COMPOSER; int o = 0;
+			for (size_t f = 0; f < sizeof SAY / sizeof *SAY; f++) {
+				const int r = SAY[f].is, human = (r >= WROTE && r <= FOUND) || r == BORN || r == DIED || r == BORNCITY;
+				if (human != person || (work && r != is && r != COUNTRY) || (!work && !person && (r == AUTHOR || r == CREATOR || r == DIRECTOR || r == COMPOSER)) || (is == CAPITAL && r != CAPITAL && r != CURRENCY && r != LANGUAGE && r != FOUNDED) || ((is == EVENT || is == BEGAN) && r == COUNTRY)) continue;
+				const char *t = look(r, name); if (!t) continue;
+				const char *ru = t + strlen(t) + 1; o += snprintf(out + o, sizeof out - o, "%s%s: %.200s", o ? "; " : "", russian ? SAY[f].ru : SAY[f].en, russian && *ru ? ru : t); if (o > 900) break;
+			}
+			return o ? out : NULL;
+		}
+	}
+	return NULL;
+}

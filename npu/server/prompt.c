@@ -3,6 +3,7 @@
  * asking Vibe's own test requests (test/vibe.py). */
 #define _GNU_SOURCE
 #include "prompt.h"
+#include "facts.h"
 #include "json.h"
 #include "spoken.h"
 #include "../engine/tok.h"
@@ -206,6 +207,9 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 			p->ask = p->doubted = 0;
 			if (n > 0 && n < (int)sizeof p->question) {
 				memcpy(p->question, p->text + from, n); p->question[n] = 0; p->ask = worldly(p->question) != 0;
+				/* "Tell me about Bulgakov": what is known stands beside the question, or the model makes up years and books.  Beside older questions too: the text stays the same */
+				const int ru = strstr(p->question, "\xd0") || strstr(p->question, "\xd1"); const char *known = facts_about(p->question, ru);
+				if (known) add(p, ru ? "\n\n(Точно известно: %s.)" : "\n\n(Known for certain: %s.)", known);
 				for (int i = 0; i < 16; i++) p->doubted |= doubts[i] == name_of(p->question, n);
 			}
 		}

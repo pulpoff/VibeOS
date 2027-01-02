@@ -47,7 +47,7 @@ install_data('data/72-vibeos-npu.rules', install_dir: prefix / 'lib' / 'udev' / 
 # facts out of a table instead of out of the model: a small one from invented things, so the test needs no download
 test('facts', find_program('test/facts.sh'), args: [executable('pack-facts', 'tools/facts.c'), executable('test-facts', 'test/test-facts.c', c_args: '-D_GNU_SOURCE'), files('test/facts')])
 test('names', executable('test-names', 'test/test-names.c'))
-test('prompt', executable('test-prompt', 'test/test-prompt.c', 'engine/tok.c'))
+test('prompt', executable('test-prompt', 'test/test-prompt.c', 'server/facts.c', 'engine/tok.c'))
 # every operation of the engine against its check sum: the DSP's vector code gives the same bits
 test('operations', find_program('test/same.sh'),
      args: [executable('optest', 'engine/optest.c', 'engine/ops.c', dependencies: libm, c_args: '-ffp-contract=off'), files('engine/optest.txt')])
