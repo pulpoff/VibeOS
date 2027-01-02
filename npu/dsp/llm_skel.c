@@ -111,7 +111,7 @@ __attribute__((visibility("default"))) int llm_skel_invoke(u32 sc, remote_arg *a
 			} q[1] = HAP_perf_get_time_us(); llm_not = p[15] >= M->h->panels * 32 ? (const uint32_t *)t + p[0] + p[11] : 0;
 		}
 		if (k > 1) { meet(u); if (lonely) { r = -4; came[0].n = came[1].n = 0; break; } o = O; }
-		for (i = 0; i < n; i += c) { c = n - i < CHUNK ? n - i : CHUNK; if (!llm_forward(M, t + i, 0, c, i + c == n && !(p[4] & 2), u)) { r = -3; break; } if (G && !(p[14] >> 16)) draft_context(G, M, 0, c, u); if (!u) llm_commit(M, 0, c); breathe(u); }
+		for (i = 0; i < n; i += c) { c = n - i < CHUNK ? n - i : CHUNK; if (!llm_forward(M, t + i, 0, c, i + c == n && !(p[4] & 2), u)) { r = -3; break; } if (G) draft_context(G, M, 0, c, u); if (!u) llm_commit(M, 0, c); breathe(u); }
 		if (!u) { q[2] = HAP_perf_get_time_us(); for (i = 0; i < 8; i++) q[12 + i] = stage_t[i], stage_t[i] = 0; const int row_ = (n - 1) % CHUNK;
 			if ((p[14] & 8) && p[9] && M->tap) {		/* what the output has forgotten in a conversation still stands inside */
 				const s32 *in = M->tap + ((size_t)row_ * 5 + 3) * H; const float *line = (const float *)((const s32 *)t + p[0] + p[11] + p[15] / 32); float d = 0, z = 0;
@@ -121,37 +121,6 @@ __attribute__((visibility("default"))) int llm_skel_invoke(u32 sc, remote_arg *a
 			else o[1] = p[9] ? llm_best_unless(M, row_, p[9], (float)(s32)p[8] * 0.01f) : llm_best(M, row_);
 			SHOW(o + 1); }
 		if (p[4] & 2) { if (!u) { llm_save(M, keep); o[0] = llm_state(M); qurt_mem_cache_clean((u32)keep, o[0], 0, 1); q[3] = q[2]; } }
-		else if (!r && p[14] >> 16) {		/* several answers side by side: every pass holds each of them from its first word on; nothing is added to the text */
-			enum { MOST = 14 }; static s32 word[8][MOST], lead[8], row[ROWS]; static s8 from[ROWS]; static int len[8], last[8]; static volatile int rows; const int K = p[14] >> 16;
-			const u32 *first = (const u32 *)t + p[0] + p[11] + p[15] / 32, *ends = first + 4096, *single = ends + 4096;
-			#define IN(table, w) ((table)[(w) >> 5] >> ((w) & 31) & 1)
-			if (!u) passes = 0;
-			if (!u) for (int j = 0; j < K; j++) { word[j][0] = llm_nth(M, (n - 1) % CHUNK, j, first); lead[j] = (s32)(llm_lead * 1000); len[j] = word[j][0] >= 0; last[j] = len[j] ? 0 : -1; o[1 + j * 20 + 2] = -1; }
-			for (;;) {
-				if (!u) for (;;) {		/* when they do not fit any more, the least likely one stays as it is */
-					rows = 0; int worst = -1; for (int j = 0; j < K; j++) if (last[j] >= 0) { rows += len[j]; worst = j; }
-					if (rows <= ROWS) break;
-					last[worst] = -1;
-				}
-				if (!u) { rows = 0; for (int j = 0; j < K; j++) if (last[j] >= 0) for (int x = 0; x < len[j]; x++) { row[rows] = word[j][x]; from[rows] = x ? rows - 1 : -1; last[j] = rows++; } }
-				if (k > 1) meet(u);
-				if (!rows) break;
-				breathe(u);
-				if (!llm_forward(M, row, (const int8_t *)from, rows, 2, u)) { r = -3; if (k > 1) meet(u); break; }
-				if (k > 1) meet(u);
-				if (!u) {
-					for (int j = 0; j < K; j++) if (last[j] >= 0) {
-						const int w = llm_best(M, last[j]), stop = w == (int)p[2] || (IN(ends, w) && !IN(single, word[j][len[j] - 1]));
-						if (stop || len[j] == MOST) {
-							s32 *to = o + 16384 + j * 5 * H; COPY((u8 *)to, (const u8 *)(M->tap + (size_t)last[j] * 5 * H), 4 * 5 * H); qurt_mem_cache_clean((u32)to, 4 * 5 * H, 0, 1);
-							o[1 + j * 20 + 2] = w; last[j] = -1;
-						} else word[j][len[j]++] = w;
-					}
-					passes++;
-				}
-			}
-			if (!u) { for (int j = 0; j < K; j++) { s32 *g = o + 1 + j * 20; g[0] = lead[j]; g[1] = len[j]; for (int x = 0; x < len[j]; x++) g[3 + x] = word[j][x]; } qurt_mem_cache_clean((u32)o, 4 * (1 + 8 * 20), 0, 1); q[3] = HAP_perf_get_time_us(); q[19] = passes; }
-		}
 		else if (!r) {
 			if (k > 1) meet(u);
 			/* What the program knows of an action's text (brackets, names of fields, a time read out of the user's words) is laid down
@@ -160,8 +129,8 @@ __attribute__((visibility("default"))) int llm_skel_invoke(u32 sc, remote_arg *a
 			static s32 row[16]; static s8 from[16]; static u8 path[16]; static volatile int rows, over, kept, chain; static const s32 *rule; const s32 *rules = t + p[0]; int nr = p[10], inside = 0; u64 t0 = 0;
 			if (!u) over = 0, tg = tv = 0;
 #define MIND(which, row) if ((p[14] & 2) && !u && G) { s32 *to_ = o + 16384 + (which) * 5 * H; COPY((u8 *)to_, (const u8 *)(M->tap + (size_t)(row) * 5 * H), 4 * 5 * H); qurt_mem_cache_clean((u32)to_, 4 * 5 * H, 0, 1); }
-			static int proper; if (!u) proper = 0;
 			const u32 *stops = p[14] & 4 ? (const u32 *)t + p[0] + p[11] + p[15] / 32 : 0;
+			MIND(0, (n - 1) % CHUNK)
 			#define ENDS(w) ((w) == (int)p[2] || (stops && (stops[(w) >> 5] >> ((w) & 31) & 1)))
 			for (i = 1;;) {
 				if (!u) {
@@ -185,12 +154,6 @@ __attribute__((visibility("default"))) int llm_skel_invoke(u32 sc, remote_arg *a
 				if (k > 1) meet(u);
 				if (G) draft_context(G, M, path, kept, u);
 				MIND(1, path[kept - 1])
-				if (stops && !u) for (int x = 0; x < kept && proper < 2; x++) {		/* row path[x] read the word o[i - kept + x]; the next one followed from it */
-					const s32 w = o[i - kept + x], next = o[i - kept + x + 1];
-					#define TABLE(j, w) (stops[4096 * (j) + ((w) >> 5)] >> ((w) & 31) & 1)
-					if (TABLE(1, w)) { proper = 1; continue; }
-					if (proper == 1 && (next == (s32)p[2] || (TABLE(2, next) && !TABLE(3, w)))) { MIND(0, path[x]) proper = 2; o[16100] = 1; SHOW(o + 16100); }
-				}
 				if (!u) { llm_commit(M, path, kept); tv += HAP_perf_get_time_us() - t0; }
 				if (k > 1) meet(u);
 			}

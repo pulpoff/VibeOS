@@ -22,24 +22,13 @@ enum {
 	E_TEXT = 16384,
 	E_ALWAYS = -1000,
 	J_LINE = 1, J_ONLY_ACT = 2, J_NEVER_ACT = 4,	/* ONLY: when it is no order nothing is written, NEVER: when it is one */
-	E_GUESSES = 8, E_GUESS = 14,
 	E_MIND = 5 * 2048,		/* what the model holds behind five of its layers, for one word */
-};
-enum engine_table {	/* a bit for each of E_VOCABULARY tokens */
-	T_STOPS,		/* ends the writing as `end` does */
-	T_ASKS,			/* ends a question: behind it comes the answer */
-	T_ENDS,			/* ends the answer proper: a full stop, a bracket, a line */
-	T_SINGLE,		/* a single letter: a full stop behind it ends nothing */
-	TABLES_
 };
 enum engine_job {
 	JOB_NONE,
 	JOB_LOAD,	/* bring in `model`, and the text kept in `from`, nothing else: what is asked next goes faster */
 	JOB_READ,	/* read tokens[0..n) after the text kept in `from`, then keep the text in the file `keep`; nothing is written */
 	JOB_WRITE,	/* read tokens[0..n) after the text kept in `from`, then write at most `max` tokens, until `end` */
-	JOB_GUESS,	/* read tokens[0..n) as JOB_WRITE does, then write the `guesses` best answers side by side, each from another first word up to the end of its
-			 * sentence -> guess[].  The text stands in the chip as before them.  Behind the tokens: three tables of E_VOCABULARY bits: may be a
-			 * first word; ends an answer; a single letter, behind which a full stop ends nothing */
 	JOB_LOOK,	/* `patches`: down * across rows of 768 bytes (colour, line, column, each value - 128; the four patches of a 2 x 2 block follow
 			 * each other).  Its result, down * across / 4 rows, stands where JOB_WRITE's tokens are negative: token -1 - i is row i */
 	JOB_HEAR,	/* sound[0..n): 16 kHz, one channel, 16 bits -> text (UTF-8); `language` is a code ("ru"): only what it is written with; "" when nobody knows */
@@ -64,15 +53,14 @@ struct shared {
 	int32_t nrules, lrules;		/* behind the tokens: rules {length of the sign, of the text, first and last forced place, sign, text}.  Once `act` was
 					 * written, whenever the last words are a rule's sign, its text is laid down: the engine checks it in one pass and keeps what
 					 * the model agrees with, and in the forced places whatever stands there.  An engine may leave the rules alone */
-	int32_t guesses;
-	int32_t stops;			/* JOB_WRITE: a short answer behind a question; four more tables of bits stand behind all that, see enum engine_table */
+	int32_t stops;			/* JOB_WRITE: behind all that a bit for each of E_VOCABULARY tokens: 1: it ends the writing as `end` does */
 	int32_t minds;			/* JOB_WRITE: fill `mind` */
 	int32_t without;		/* JOB_WRITE: behind the tokens and the rules stands a bit for each of E_VOCABULARY tokens: 1: not to be written */
 	int32_t quick;			/* JOB_HEAR: a first look at a sentence that goes on, quickly rather than as well as can be */
 	int32_t speaker; float speed, pitch;
 	char from[256], keep[256];	/* files; from "" begins with nothing */
 	char language[8], voice[64];
-	int32_t tokens[E_CTX + E_RULES + TABLES_ * E_VOCABULARY / 32];
+	int32_t tokens[E_CTX + E_RULES + E_VOCABULARY / 32];
 	uint8_t stress[E_CTX];
 	int8_t patches[E_ROWS * 4 * 768] __attribute__((aligned(4096)));
 	/* the engine's */
@@ -80,10 +68,7 @@ struct shared {
 	int32_t words[E_WORDS];
 	int32_t passes, rate;
 	float lead;			/* by how much `act` led as the first word, -99: it did not */
-	int32_t mind[2][E_MIND];	/* with `stops`: behind the last word of the answer proper ("Jules Verne", before the full stop), if there is one; and behind the last word written but one */
-	int32_t proper;			/* there is one */
-	struct guess { float lead; int32_t n, end, token[E_GUESS]; } guess[E_GUESSES];	/* lead: of its first word before the best of all, at most 0; end: the word that ended it, not among its n */
-	int32_t inside[E_GUESSES][E_MIND];	/* behind the last of its n words */
+	int32_t mind[2][E_MIND];	/* behind the last word read, before anything is written, and behind the last word written but one */
 	float read_ms, write_ms;
 	char text[E_TEXT];
 	int16_t sound[E_SOUND];		/* the server's for JOB_HEAR, the engine's for JOB_SAY */

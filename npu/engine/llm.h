@@ -46,7 +46,6 @@ void llm_signs(llm *m, const void *signs);	/* the one-bit first look (signs.c), 
 int llm_best(const llm *m, int row);
 extern const uint32_t *volatile llm_not;	/* see llm.c */
 extern float llm_lead;
-int llm_nth(const llm *m, int row, int n, const uint32_t *may);
 int llm_best_unless(const llm *m, int row, int tok, float bar);
 void llm_commit(llm *m, const uint8_t *row, int n);	/* keep these rows, in this order; row NULL: the first n */
 void llm_logits(llm *m, int row, float *out);	/* tests only: all output values of a row (natural units) */

@@ -240,7 +240,6 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 	}
 	p->thinks = p->picture && p->tools;	/* with actions on offer the model that sees only acts well when it may think first */
 	add(p, "<|im_start|>assistant\n%s", p->thinks ? "<think>" : "<think></think>");
-	if (js_member(body, "start")) add_text(p, js_member(body, "start"));		/* EXPERIMENT: the answer's first words */
 	nword = 0;
 	if (said && *said == '"') js_text(said, last, sizeof last), listen_to(last);
 	else for (const char *i = js_item(said); i; i = js_next(i)) if (js_text(js_member(i, "text"), last, sizeof last)) listen_to(last);

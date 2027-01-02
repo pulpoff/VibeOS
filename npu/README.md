@@ -23,7 +23,7 @@ Another phone is one more file: `server/engine.h` is all the server asks of a ch
 - `convert/`: LiquidAI's 4-bit GGUF files -> the engine's files, in C, on the phone: about 135 MB of memory. `tables/` holds the order of the words (frequent ones
   first), and the ranges of the eye's inner values on 40 pictures. `hear.c`, `say.c`: ONNX files -> the speech engines' files, each inner value's range
   measured on real speech (`test/measure.c`).
-- `test/`: `test-prompt.c` (no model needed), `ask.py` (asks the running service, scores Vibe's test requests), `later.py` (the same behind other questions), `facts.py` (questions about the world in Russian), `host/check.sh` (the DSP's program on an ARM
+- `test/`: `test-prompt.c` (no model needed), `ask.py` (asks the running service, scores Vibe's test requests), `later.py` (the same behind other questions), `facts.py` (questions about the world), `inside/` (what the two lines were learnt from, and how), `host/check.sh` (the DSP's program on an ARM
   computer under the compiler's memory, alignment and thread checkers).
 
 The weights are not here. LFM3: LFM Open License v1.0, commercial use only below 10 million US dollars of yearly revenue. The FastConformer: CC BY 4.0
@@ -64,21 +64,32 @@ LFM3 chooses the right action well and reads numbers badly ("half past seven" be
 - judges each new question on its own, see below; puts a question about the world in Russian into English first;
 - keeps the state behind the list of actions in a file: read once (about 30 s; Vibe has it done when the model is chosen), then 20 ms.
 
-## An order after other questions
+## What the model knows and does not say
 
-Asked alone, an order leads plain words by 7 to 12 (natural units) and small talk does not. Behind two ordinary questions and answers the same orders fall
-by about 12: LFM3 then says "the timer is set" and calls nothing, or writes the action's name as text. Single requests never show it. So the state before the
-newest question is kept (17 MB in `XDG_RUNTIME_DIR`, which is memory, gone when the service ends), and the question stands alone behind the instructions first. When an action leads by more than 3 it
-is carried out from there, as well as if it had been asked alone. An order with a word that points back ("call him", "one more") is written in the
-conversation instead, its first word given. Everything else is answered in the conversation as before. It costs about 0.6 s for each answer after the first one.
+LiquidAI's drafter reads what LFM3 holds behind its layers 2, 6, 10, 18 and 22 after every word. We read along: a straight line through these numbers costs nothing
+beside a pass of the model. Two such lines lie in `server/lines/`, learnt on a phone from questions written for that (`test/inside/`).
 
-## Russian questions by way of English
+**Is it an order?** (`order.f32`, layer 18, behind the last word of the request.) Asked alone, an order leads plain words by 7 to 12 (natural units). Behind two ordinary
+questions and answers it loses about 12: LFM3 then says "the timer is set" and calls nothing, or writes the action's name as text. Single requests never
+show it. Inside, the order is still there. Learnt in two languages, the line judges 229 of 230 requests in the third one right. It decides the first word; which action it is
+the model tells best without the conversation, so an order is carried out from behind the instructions, unless it leans on what was said before
+("call him").
 
-LFM3 knows in English much of what it gets wrong in Russian ("the Hermitage is in Moscow", "spiders have no legs"). A short question with a question word and nothing about the user,
-this phone, today or what was said before is put into English together with its answer, in one go and a few words ("What is the capital of Kenya? Nairobi."). That stands behind the
-question as a note, and the answer is given in Russian. It keeps its place there: Vibe does not know it, so the server puts it back in later requests. While such an
-answer is written, pieces of words with Latin letters are left out of the choice: "Каир" instead of "Cairo", which the Russian voice cannot read. Signs like Au may
-stay. What remains wrong is mostly the way back: where the model does not know the Russian word, it now takes a wrong one (a cheetah became a bull).
+**Has it made that up?** (`truth.f32`, layers 6, 10 and 18, behind the last word of a short answer.) Before it answers, nothing inside tells whether the answer will be right
+(as good as a coin within a kind of question). Right behind the answer it does: @TRUTH@
+It tells invention, not error: "Who wrote The Tin Drum? Vilko Vangheij" is caught, "In which country was Orwell born? England" is not, the model believes that.
+
+Picking the truest of eight answers, written side by side in the rows of one pass, gained nothing (21 better, 22 worse of 292) and is not in here.
+
+## Questions about the world
+
+LFM3 knows in English much of what it gets wrong in Russian ("the Hermitage is in Moscow", "spiders have no legs"). A short question in Russian or English with a question word and nothing about the user,
+this phone, today or what was said before is first put into English together with its answer, in one go and a few words ("What is the capital of Kenya? Nairobi."), unseen.
+- If it knows that, it stands behind the question as a note, and the answer is given in the user's language. The note keeps its place there: Vibe does not know it, so the
+  server puts it back in later requests. In a Russian answer, pieces of words with Latin letters are left out of the choice: "Каир" instead of "Cairo", which the
+  Russian voice cannot read. Signs like Au may stay.
+- If it has made that up, the question goes to `web_search`, where the request offers it; without it, or when the search fails, the answer is that it does not know.
+What remains wrong is what it believes, and the way back into Russian: where it does not know the word, it takes a wrong one (a cheetah became a bull).
 
 ## The drafter
 
