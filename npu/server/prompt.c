@@ -102,23 +102,18 @@ static void add_calls(struct prompt *p, const char *calls)	/* what the assistant
 
 /* ---- questions about the world */
 #define SHOT(q, a) "<|im_start|>user\n" q "<|im_end|>\n<|im_start|>assistant\n<think></think>" a "<|im_end|>\n"
-const char prompt_aside[] = "<|startoftext|><|im_start|>system\nWrite every question in English, then its answer in English, in a few words.<|im_end|>\n"
-	SHOT("Столица Сирии?", "What is the capital of Syria? Damascus.")
-	SHOT("Кто написал «Остров сокровищ»?", "Who wrote \"Treasure Island\"? Robert Louis Stevenson.")
-	SHOT("Сколько букв в английском алфавите?", "How many letters are in the English alphabet? 26.")
-	SHOT("Почему небо голубое?", "Why is the sky blue? Air scatters blue light more than red light.");
+const char prompt_aside[] = "<|startoftext|><|im_start|>system\nWrite every question in English, then its answer in English, in a few words. Below it answer in the language of the question, in one short sentence.<|im_end|>\n"
+	SHOT("Столица Сирии?", "What is the capital of Syria? Damascus.\nСтолица Сирии — Дамаск.")
+	SHOT("Who composed the Goldberg Variations?", "Who composed the Goldberg Variations? Johann Sebastian Bach.\nJohann Sebastian Bach composed the Goldberg Variations.")
+	SHOT("Кто написал «Остров сокровищ»?", "Who wrote \"Treasure Island\"? Robert Louis Stevenson.\n«Остров сокровищ» написал Роберт Льюис Стивенсон.")
+	SHOT("Why is the sky blue?", "Why is the sky blue? Air scatters blue light more than red light.\nThe sky is blue because air scatters blue light more than red light.")
+	SHOT("Сколько букв в английском алфавите?", "How many letters are in the English alphabet? 26.\nВ английском алфавите 26 букв.");
 int prompt_aside_ask(const struct prompt *p, char *out, int max) { return snprintf(out, max, "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think></think>", p->question); }
 
-enum { NOTES = 16 };		/* Vibe does not know the notes: they go back behind their questions in every later request, so that what was read stays read */
-static struct note { uint64_t of; int kind; char say[400]; } notes[NOTES]; static unsigned nnotes;
+static uint64_t doubts[16]; static unsigned ndoubts;		/* questions that were looked up because it does not know: when that fails it has to say so */
 static uint64_t name_of(const char *q, int n) { uint64_t h = 14695981039346656037u; while (n--) h = (h ^ (uint8_t)*q++) * 1099511628211u; return h ? h : 1; }
-static const struct note *note_of(const char *q, int n) { const uint64_t h = name_of(q, n); for (int i = 0; i < NOTES; i++) if (notes[i].of == h) return notes + i; return NULL; }
-static void put_in(struct prompt *p, int at, const char *t)
-{
-	const int n = strlen(t);
-	if (p->len + n >= P_MAX) return;
-	memmove(p->text + at + n, p->text + at, p->len - at + 1); memcpy(p->text + at, t, n); p->len += n;
-}
+void prompt_doubt(const struct prompt *p) { doubts[ndoubts++ % 16] = name_of(p->question, strlen(p->question)); }
+int prompt_russian(const struct prompt *p) { return strpbrk(p->question, "\xd0\xd1") != NULL; }
 static int behind(const struct prompt *p, int from)	/* a question's last word: Vibe writes "[Answer in Russian.]" behind it */
 {
 	const char *hint = NULL;
@@ -132,35 +127,44 @@ static int worldly(const char *q)
 	static const char ASKS[] = "кто кого кому кем чего чем где когда откуда сколько какой какая какое какие какого каком какую каким каких чей чья чье чьи столица назови",
 		OURS[] = "я меня мне мной мой моя мое мои моего моей моему моих моим мою мы нас нам нами наш наша наше наши ты тебя тебе тобой твой твоя твое твои твоего вы вас вам вами ваш ваша "
 			"он она оно они его ее их ему ей им ним нем ней них это этот эта эти этого этой этом этих тот та те того той там тогда туда тут здесь сюда "
-			"сегодня сейчас завтра вчера теперь телефон телефоне телефона";
-	int asks = 0;
+			"сегодня сейчас завтра вчера теперь";
+	static const char ASKS_EN[] = "who whom whose what which where when",
+		OURS_EN[] = "i me my mine we us our you your yours he him his she her it its they them their this that these those here there today tonight tomorrow yesterday now currently latest near nearest next last weather time "
+			"am think should could would can will "
+			"mean means meaning word difference between explain describe";		/* no few words answer these */
+	int asks = 0, latin = 0;
+	for (const unsigned char *c = (const unsigned char *)q; *c; c++) latin |= (*c | 32) >= 'a' && (*c | 32) <= 'z';
 	for (const unsigned char *c = (const unsigned char *)q; *c; c++) if (*c == 0xd1 && c[1] >= 0x94 && c[1] <= 0x97) return 0;		/* є і ї: Ukrainian */
 	listen_to(q);
 	if (nword < 2 || nword > 16) return 0;
+	if (latin && !strpbrk(q, "\xd0\xd1")) {
+		for (int i = 0; i < nword; i++) if (among(W(i), OURS_EN) || (i < 2 && among(W(i), "is are s") && among(W(i + 1), "a an"))) return 0;		/* nor "What is a black hole?" */
+		for (int i = 0; i < 3; i++) asks |= among(W(i), ASKS_EN) || (!strcmp(W(i), "how") && among(W(i + 1), "many old high long tall far deep"));
+		return asks && strchr(q, '?') ? 2 : 0;
+	}
 	for (int i = 0; i < nword; i++) {
 		if (among(W(i), OURS)) return 0;
-		asks |= (i < 3 && among(W(i), ASKS)) || (!strcmp(W(i), "что") && !strcmp(W(i + 1), "такое")) || (!i && !strcmp(W(0), "как") && among(W(1), "называется называются звали зовут"));
+		asks |= (i < 3 && among(W(i), ASKS)) || (!i && !strcmp(W(0), "как") && among(W(1), "называется называются звали зовут"));
 	}
 	return asks;
 }
-void prompt_note(struct prompt *p, char *back)
+int prompt_looks(const struct prompt *p)
 {
-	char *e = strchr(back, '\n'), *q; if (e) *e = 0;
-	if (!(q = strchr(back, '?')) || strlen(q) < 4 || strlen(back) > 280 || strcasestr(q, "not sure") || strcasestr(q, "unknown") || strcasestr(q, "don't know") || strcasestr(q, "cannot")) return;
-	struct note *o = notes + nnotes++ % NOTES;
-	o->of = name_of(p->question, strlen(p->question));
-	snprintf(o->say, sizeof o->say, "\n(Looked up: %s Now answer in Russian, in one short sentence, every name in Russian letters.)", back);
-	put_in(p, p->ask, o->say);
+	for (const char *i = js_item(p->tools); i; i = js_next(i)) if (js_is(js_member(function(i), "name"), "web_search")) return strcmp(p->failed, "web_search") != 0;
+	return 0;
+}
+int prompt_sign(const char *known)		/* a sign stays as it is, in any language: Au, CO2, D */
+{
+	const char *q = strchr(known, '?'); if (!q) return 0;
 	for (q++; *q == ' '; q++) ;
-	const int n = strcspn(q, ".");
-	p->known = o->kind = n && n < 4 && (n < 3 || !(q[1] >= 'a' && q[2] >= 'a')) ? 2 : 1;
+	const int n = strcspn(q, ".\n"); return n && n < 4 && (n < 3 || !(q[1] >= 'a' && q[2] >= 'a'));
 }
 
 void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 {
 	const char *ms = js_member(body, "messages"), *m = js_item(ms), *said = NULL; static char last[4096]; char called[sizeof p->failed] = ""; int system = 0;
 	p->tools = js_item(js_member(body, "tools")) ? js_member(body, "tools") : NULL;
-	p->picture = NULL; p->len = p->tools_end = p->asked = p->ask = p->known = p->turn = 0; *p->failed = 0; p->looked = from_vibe(ms);
+	p->picture = NULL; p->len = p->tools_end = p->asked = p->ask = p->doubted = p->turn = 0; *p->failed = 0; p->looked = from_vibe(ms);
 	if (sees && p->tools && !p->looked) for (const char *u = m; u; u = js_next(u))		/* a question about a picture is answered, not acted on */
 		for (const char *i = js_item(js_member(u, "content")); i; i = js_next(i)) if (js_member(i, "image_url")) p->tools = NULL;
 	all_actions = 0;
@@ -191,10 +195,12 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 		if (js_is(role, "user")) {
 			p->turn = p->len; add(p, "<|im_start|>user\n");
 			const int from = p->len; add_content(p, c, sees); said = c;
-			const int to = behind(p, from), n = to - from; const struct note *note = n > 0 && n < (int)sizeof p->question ? note_of(p->text + from, n) : NULL;
-			p->ask = p->known = 0;
-			if (note) { put_in(p, to, note->say); if (!js_next(m)) p->known = note->kind; }
-			else if (n > 0 && n < (int)sizeof p->question && !js_next(m)) { memcpy(p->question, p->text + from, n); p->question[n] = 0; if (worldly(p->question)) p->ask = to; }
+			const int n = behind(p, from) - from;
+			p->ask = p->doubted = 0;
+			if (n > 0 && n < (int)sizeof p->question) {
+				memcpy(p->question, p->text + from, n); p->question[n] = 0; p->ask = worldly(p->question) != 0;
+				for (int i = 0; i < 16; i++) p->doubted |= doubts[i] == name_of(p->question, n);
+			}
 		}
 		else if (js_is(role, "system")) add(p, "<|im_start|>system\n"), add_content(p, c, sees);
 		else if (js_is(role, "tool")) add(p, "<|im_start|>tool\n<tool_response>\n"), add_content(p, c, sees), add(p, "\n</tool_response>");
