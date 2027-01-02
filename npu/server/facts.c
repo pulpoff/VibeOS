@@ -1,0 +1,123 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* facts.c: the file is a head, a table of 2^bits places and the texts.  A place holds 32 bits of the name's hash and where its text is: nothing is read into
+ * memory, a question touches two or three pages of it */
+#include "facts.h"
+#include "facts-file.h"
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+static const struct facts_head *table; static uint64_t size_;
+enum { WORDS = 32, NAME = 400 };
+
+int facts_open(const char *file)
+{
+	struct stat st; const int f = open(file, O_RDONLY | O_CLOEXEC); if (f < 0) return 0;
+	const void *m = fstat(f, &st) || st.st_size < (off_t)sizeof *table ? MAP_FAILED : mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, f, 0); close(f);
+	if (m == MAP_FAILED) return 0;
+	const struct facts_head *h = m; size_ = st.st_size;
+	if (memcmp(h->magic, FACTS_MAGIC, 8) || h->bits > 24 || facts_texts(h) + h->bytes != size_ || ((const char *)m)[size_ - 1]) { munmap((void *)m, size_); return 0; }
+	table = h; madvise((void *)m, size_, MADV_RANDOM); return 1;
+}
+static const char *look(int relation, const char *name)
+{
+	const uint64_t h = facts_hash(relation, name); const uint32_t mask = (1u << table->bits) - 1; const struct facts_place *p = (const void *)(table + 1);
+	for (uint32_t i = h & mask, k = 0; p[i].text && k <= mask; i = (i + 1) & mask, k++) if (p[i].check == (uint32_t)(h >> 32)) return (const char *)table + facts_texts(table) + p[i].text;
+	return NULL;
+}
+struct words { char text[NAME]; const char *w[WORDS]; int n; };
+static void cut(struct words *q, const char *s, int n)
+{
+	q->n = 0; facts_plain(s, n, q->text, sizeof q->text, 0);
+	for (char *c = q->text; *c && q->n < WORDS;) { q->w[q->n++] = c; c += strcspn(c, " "); if (*c) *c++ = 0; }
+}
+static int among(const char *w, const char *list)	/* "who/which": one of them?  By their stems, as the question's words */
+{
+	for (const char *c = list; *c && *c != ' ';) {
+		char t[64]; const int n = strcspn(c, "/ "); memcpy(t, c, n); t[facts_stems(t, n)] = 0;
+		if (!strcmp(t, w)) return 1;
+		c += n; if (*c == '/') c++;
+	}
+	return 0;
+}
+/* what is asked for: the words before the name and behind it.  OPEN: what kind of thing it is decides ("who wrote the opera ...") */
+enum { OPEN = 64 };
+static const struct { uint8_t is; const char *before, *behind; } ASK[] = {
+	{ AUTHOR | OPEN, "who wrote/authored", "" }, { AUTHOR | OPEN, "who is/was the author/writer of", "" }, { DIRECTOR, "who directed/filmed", "" }, { DIRECTOR, "who is/was the director of", "" },
+	{ COMPOSER, "who composed", "" }, { COMPOSER, "who is/was the composer of", "" }, { CREATOR, "who painted/sculpted/drew", "" }, { CREATOR | OPEN, "who created/made/designed", "" },
+	{ CREATOR, "which author/writer created/invented", "" }, { INVENTOR, "who invented/discovered/developed", "" }, { INVENTOR, "who was the inventor/discoverer of", "" },
+	{ CAPITAL, "what is/s the capital of", "" }, { CAPITAL, "what is the capital city of", "" }, { CAPITAL, "capital of", "" }, { CURRENCY, "what is the currency/money of/in", "" }, { CURRENCY, "what/which currency is used in", "" }, { CURRENCY, "what is the currency used in", "" }, { CURRENCY, "what/which currency does", "use/have" },
+	{ BORNCOUNTRY, "in which/what country was", "born" }, { BORNCOUNTRY, "which/what country was", "born in" }, { BORNCITY, "where was", "born" }, { BORNCITY, "in which/what city/town was", "born" },
+	{ BORN, "when was", "born" }, { BORN, "in which/what year was", "born" }, { BORN, "which/what year was", "born" }, { BORN, "which/what year was", "born in" }, { DIED, "when did", "die" }, { DIED, "in which/what year did", "die" },
+	{ NUMBER, "what is the atomic number of", "" }, { SYMBOL, "what is the symbol of/for", "" }, { SYMBOL, "what is the chemical symbol of/for", "" }, { WATER, "which/what river flows through", "" }, { WATER, "which/what river runs through", "" },
+	{ COUNTRY, "in which/what country is/are", "" }, { COUNTRY, "in which/what country is/are", "located/situated" }, { COUNTRY, "which/what country is/are", "in" }, { COUNTRY, "which/what country is/are", "located/situated in" }, { CITY, "in which/what city is/are", "" }, { CITY, "in which/what city is/are", "located/situated" }, { CITY, "which/what city is/are", "in" }, { CITY, "which/what city is/are", "located/situated in" },
+	{ ARCHITECT, "who designed/built", "" }, { ARCHITECT, "who was the architect of", "" }, { FOUNDER, "who founded/established", "" }, { FOUNDER, "who is/was the founder of", "" }, { LANGUAGE, "what is the official language/languages of/in", "" }, { LANGUAGE, "what are the official languages of/in", "" }, { LANGUAGE, "what/which language do they speak in", "" }, { LANGUAGE, "what/which language is spoken in", "" },
+	{ FOUNDED, "when was", "founded/established/created" }, { FOUNDED, "in which/what year was", "founded/established/created" },
+	{ EVENT, "when was/were", "" }, { EVENT, "in which/what year was/were", "" }, { EVENT, "when did", "happen/occur" }, { EVENT, "in which/what year did", "happen/occur" }, { BEGAN, "when did", "begin/start" }, { BEGAN, "in which/what year did", "begin/start" }, { ENDED, "when did", "end/finish" }, { ENDED, "in which/what year did", "end/finish" }, { EVENT, "when did", "take place" }, { EVENT, "in which/what year did", "take place" },
+	{ AUTHOR | OPEN, "кто написал/написала/автор", "" }, { AUTHOR | OPEN, "кто является автором", "" }, { DIRECTOR, "кто снял/режиссер/поставил", "" }, { DIRECTOR, "кто снимал", "" }, { COMPOSER, "кто сочинил/композитор", "" },
+	{ CREATOR, "кто нарисовал", "" }, { CREATOR | OPEN, "кто создал/придумал/изваял", "" }, { CREATOR, "какои писатель придумал/создал", "" }, { INVENTOR, "кто изобрел/открыл/придумал/создал/разработал", "" },
+	{ CAPITAL, "какая/назови столица/столицу у", "" }, { CAPITAL, "какая столица", "" }, { CAPITAL, "столица", "" }, { CURRENCY, "какая валюта/денежная у/в", "" },
+	{ BORNCOUNTRY, "в какои стране родился/родилась", "" }, { BORNCITY, "где родился/родилась", "" }, { BORNCITY, "в каком городе родился/родилась", "" },
+	{ BORN, "когда родился/родилась", "" }, { BORN, "в каком году родился/родилась", "" }, { DIED, "когда умер/умерла/погиб/погибла", "" }, { DIED, "в каком году умер/умерла/погиб/погибла", "" },
+	{ NUMBER, "какои атомныи номер у", "" }, { SYMBOL, "какои символ у", "" }, { SYMBOL, "какои химическии символ у", "" }, { WATER, "какая река протекает/течет через/в", "" }, { WATER, "на какои реке стоит/находится", "" },
+	{ FOUNDED, "в каком году основан/основали/основана/основано/построен/построена/построили", "" }, { FOUNDED, "когда основан/основали/основана/основано/построен/построена/построили", "" },
+	{ EVENT, "в каком году был/произошла/произошел/состоялась/состоялся/случилась/случился/прошла/прошел", "" }, { EVENT, "когда был/произошла/произошел/состоялась/состоялся/случилась/случился/прошла/прошел", "" },
+	{ BEGAN, "когда началась/начался", "" }, { BEGAN, "в каком году началась/начался", "" }, { ENDED, "когда закончилась/закончился/кончилась/кончился", "" }, { ENDED, "в каком году закончилась/закончился/кончилась/кончился", "" },
+	{ COUNTRY, "в какои стране находится/стоит/расположен/лежит", "" }, { CITY, "в каком городе находится/стоит/расположен", "" }, { ARCHITECT, "кто построил/архитектор/спроектировал", "" }, { FOUNDER, "кто основал/основатель", "" }, { LANGUAGE, "какои официальныи/государственныи язык в", "" }, { LANGUAGE, "на каком языке говорят в", "" } };
+static const struct { uint8_t is; const char *words; } KIND[] = {	/* words that only say what kind of thing the name is */
+	{ AUTHOR, "novel/book/play/poem/story/tale/tragedy/comedy/epic/short/fairy/роман/романа/книгу/книги/пьесу/пьесы/поэму/поэмы/рассказ/рассказа/повесть/повести/сказку/сказки/трагедию/комедию/стихотворение/стихотворения" },
+	{ DIRECTOR, "film/movie/фильм/фильма/кино/кинофильм/мультфильм" }, { COMPOSER, "opera/ballet/symphony/song/music/piece/musical/waltz/оперу/оперы/балет/балета/симфонию/симфонии/песню/песни/музыку/музыки/мюзикл/вальс" },
+	{ CREATOR, "painting/picture/sculpture/statue/fresco/character/картину/скульптуру/статую/фреску/персонажа/героя/образ" },
+	{ 0, "the/a/an/element/chemical/country/state/city/of/for/to/famous/элемент/элемента/страны/страна/стране/государства/города/город/у/к/знаменитыи/знаменитую/химическии/химического" } };
+
+static int pre(const char *a, const char *b) { int n = 0; while (a[n] && a[n] == b[n]) n++; return n; }
+static int said(const char *name, const struct words *q)	/* endings may differ: Кения, Кении */
+{
+	struct words w; cut(&w, name, strlen(name)); if (!w.n) return 0;
+	for (int i = 0; i < w.n; i++) {
+		const int l = strlen(w.w[i]), letters = (unsigned char)w.w[i][0] >= 0x80 ? 2 : 1; int is = l <= 2 * letters;
+		for (int k = 0; k < q->n && !is; k++) { const int n = pre(w.w[i], q->w[k]), d = (int)strlen(q->w[k]) - l; is = n >= 3 * letters - letters + 1 && n > l - 4 * letters && d < 4 * letters && d > -4 * letters; }
+		if (!is) return 0;
+	}
+	return 1;
+}
+static int words_match(const struct words *q, int at, const char *list)	/* how many of them, -1: they are others */
+{
+	int n = 0;
+	for (const char *c = list; *c; c += strcspn(c, " "), c += *c == ' ', n++) if (at + n < 0 || at + n >= q->n || !among(q->w[at + n], c)) return -1;
+	return n;
+}
+static int count(const char *list) { int n = *list != 0; for (; *list; list++) n += *list == ' '; return n; }
+static const char *find(const struct words *q, const struct words *own, int *relation)	/* own: the user's words, where q is not them */
+{
+	for (size_t a = 0; a < sizeof ASK / sizeof *ASK; a++) {
+		const int from = words_match(q, 0, ASK[a].before), tail = count(ASK[a].behind), to = q->n - tail;
+		if (from < 0 || to <= from || (tail && words_match(q, to, ASK[a].behind) < 0)) continue;
+		int is = ASK[a].is & (OPEN - 1);
+		for (int i = from; i < to; i++) {
+			char name[NAME] = ""; for (int k = i, n = 0; k < to; k++) n += snprintf(name + n, sizeof name - n, k > i ? " %s" : "%s", q->w[k]);
+			const char *t = look(is, name);
+			if (t) { const char *ru = t + strlen(t) + 1, *subject = ru + strlen(ru) + 1; if (!own || said(name, own) || said(subject, own)) { *relation = is; return t; } }
+			int kind = -1; for (size_t k = 0; k < sizeof KIND / sizeof *KIND; k++) if (among(q->w[i], KIND[k].words)) { kind = KIND[k].is; break; }
+			if (kind < 0) break;
+			if (kind && ASK[a].is & OPEN) is = kind;
+		}
+	}
+	return NULL;
+}
+const char *fact_of(const char *question, const char *english, int russian)
+{
+	static char out[512]; struct words q, e; int is = 0; if (!table) return NULL;
+	cut(&q, question, strcspn(question, "?\n")); const char *t = find(&q, NULL, &is);
+	if (!t && english) { while (*english == ' ' || *english == '\n') english++; cut(&e, english, strcspn(english, "?\n")); t = find(&e, &q, &is); }
+	if (!t) return NULL;
+	const char *ru = t + strlen(t) + 1, *s = russian && *ru ? ru : t;
+	if (is >= BORN && is <= FOUNDED) {
+		const int n = strcspn(s, " "), bc = s[n] != 0;
+		snprintf(out, sizeof out, russian ? "В %.*s году%s." : "In %.*s%s.", n, s, !bc ? "" : russian ? " до нашей эры" : " BC");
+	}
+	else snprintf(out, sizeof out, s[strlen(s) - 1] == '.' ? "%.480s" : "%.480s.", s);
+	return out;
+}

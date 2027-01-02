@@ -1,0 +1,8 @@
+/* test-facts.c TABLE: lines "russian? question TAB english" in, the answers out */
+#include "../server/facts.c"
+int main(int c, char **v)
+{
+	static char l[8192]; if (c < 2 || !facts_open(v[1])) return 1;
+	while (fgets(l, sizeof l, stdin)) { char *e = strchr(l + 2, '\t'); l[strcspn(l, "\n")] = 0; if (e) *e++ = 0; const char *a = fact_of(l + 2, e && *e ? e : NULL, *l == '1'); printf("%s\n", a ?: "-"); }
+	return 0;
+}

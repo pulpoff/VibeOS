@@ -16,7 +16,7 @@ libexec = prefix / get_option('libexecdir')
 add_project_arguments('-DPROGRAMS="@0@"'.format(programs), '-DTABLES="@0@"'.format(tables),
                       '-DCONVERTER="@0@"'.format(libexec / 'vibeos-npu-convert'), language: 'c')
 
-executable('vibeos-npu', 'server/main.c', 'server/prompt.c', 'server/names.c', 'server/picture.c', 'dsp/engine.c', 'engine/tok.c',
+executable('vibeos-npu', 'server/main.c', 'server/prompt.c', 'server/names.c', 'server/facts.c', 'server/picture.c', 'dsp/engine.c', 'engine/tok.c',
            dependencies: [dependency('gdk-pixbuf-2.0'), libm], install: true, install_dir: libexec)
 # the same bits on every phone: no fused multiply-adds
 convert = executable('vibeos-npu-convert', 'convert/convert.c', 'convert/hear.c', 'convert/say.c', dependencies: libm, c_args: '-ffp-contract=off', install: true, install_dir: libexec)
@@ -44,6 +44,8 @@ configure_file(input: 'data/vibeos-npu.service.in', output: 'vibeos-npu.service'
 install_data('data/72-vibeos-npu.rules', install_dir: prefix / 'lib' / 'udev' / 'rules.d')
 
 # a chat request as LFM3's own text and back, without a model
+# facts out of a table instead of out of the model: a small one from invented things, so the test needs no download
+test('facts', find_program('test/facts.sh'), args: [executable('pack-facts', 'tools/facts.c'), executable('test-facts', 'test/test-facts.c', c_args: '-D_GNU_SOURCE'), files('test/facts')])
 test('names', executable('test-names', 'test/test-names.c'))
 test('prompt', executable('test-prompt', 'test/test-prompt.c', 'engine/tok.c'))
 # every operation of the engine against its check sum: the DSP's vector code gives the same bits

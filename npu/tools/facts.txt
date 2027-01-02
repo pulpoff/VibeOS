@@ -1,0 +1,24 @@
+capital|?s wdt:P36 ?o .|25|
+currency|?s wdt:P38 ?o . ?s wdt:P31 wd:Q3624078 .|20|
+author|?s wdt:P50 ?o .|7|
+director|?s wdt:P57 ?o .|10|
+composer|?s wdt:P86 ?o .|8|
+creator|?s wdt:P170 ?o .|6|
+inventor|?s wdt:P61 ?o .|8|
+borncountry|?s wdt:P31 wd:Q5 . ?s wdt:P19 ?c . ?c wdt:P17 ?o .|25|
+borncity|?s wdt:P31 wd:Q5 . ?s wdt:P19 ?o .|25|
+born|?s wdt:P31 wd:Q5 . ?s wdt:P569 ?o .|25|value
+died|?s wdt:P31 wd:Q5 . ?s wdt:P570 ?o .|25|value
+number|?s wdt:P1086 ?o .|25|value
+symbol|?s wdt:P246 ?o .|25|value
+language|?s wdt:P37 ?o . ?s wdt:P31 wd:Q3624078 .|20|
+continent|?s wdt:P30 ?o . ?s wdt:P31 wd:Q3624078 .|20|
+country|?s wdt:P17 ?o .|45|
+water|?s wdt:P206 ?o . ?s wdt:P17 ?x .|35|
+event|?s wdt:P585 ?o .|20|value
+founded|?s wdt:P571 ?o .|45|value
+began|?s wdt:P580 ?o .|20|value
+ended|?s wdt:P582 ?o .|20|value
+city|?s wdt:P131 ?o . ?s wdt:P31 ?k . ?o wdt:P31/wdt:P279* wd:Q515 .|25|
+architect|?s wdt:P84 ?o .|12|
+founder|?s wdt:P112 ?o .|20|

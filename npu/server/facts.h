@@ -1,0 +1,10 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* facts.h: "Who directed Stalker?" -> "Andrei Tarkovsky", from a table (Wikidata, CC0) in one file.  A small model has room for the language or for the facts, not for
+ * both: what stands in the table it neither has to know nor can make up.  A question is a relation and a name; what is found is found in one look */
+#ifndef FACTS_H
+#define FACTS_H
+int facts_open(const char *file);	/* 1: it is there */
+/* the answer as a sentence of its own in Russian or English, NULL: not in the table.  english: the same question in English (the model's), or NULL.  A name that
+ * stands only in there and not in the user's own words does not count: the model has put a better known one in its place */
+const char *fact_of(const char *question, const char *english, int russian);
+#endif

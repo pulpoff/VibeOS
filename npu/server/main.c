@@ -8,6 +8,7 @@
 #include "engine.h"
 #include "json.h"
 #include "names.h"
+#include "facts.h"
 #include "picture.h"
 #include "prompt.h"
 #include "../engine/tok.h"
@@ -406,6 +407,8 @@ static void chat_turn(void)	/* everything before the questions is read: how is t
 	for (int skip = 8; encode(prompt.fixed, prompt.len, room()) >= room() && skip < 400; skip += 8) prompt_build(&prompt, chat.body, has("lfm3-vl"), skip);
 	if (!prompt.asked && prompt.doubted && !strcmp(prompt.failed, "web_search")) { chat.told = 1; chat_say(prompt_russian(&prompt) ? "Этого я точно не знаю, а найти в интернете сейчас не получилось." : "I don't know that for certain, and I could not look it up just now."); return; }
 	const int plain = prompt.asked && !prompt.looked && chat.model == MODEL_WORDS;
+	const char *fact = plain && !js_member(chat.body, "aside") ? fact_of(prompt.question, NULL, prompt_russian(&prompt)) : NULL;
+	if (fact) { fprintf(stderr, "from the table after %.3f s\n", now() - chat.began); chat.told = 1; chat_say(fact); return; }		/* the model is not even asked */
 	if ((inside && js_member(chat.body, "aside")) || (plain && prompt.ask && !prompt.tools)) { chat_aside(); return; }
 	chat.judge = !plain || !prompt.tools || !order_there ? 0 : J_LINE | (prompt.ask ? J_ONLY_ACT : 0) | (prompt.turn > prompt.fixed && !prompt.leans ? J_NEVER_ACT : 0);
 	chat_write(WRITING);
@@ -493,6 +496,8 @@ static void aside_done(void)	/* the short answer in English is there: is it true
 		event(chats->busy, d, "null"); put(chats->busy, "data: [DONE]\n\n"); end(chats->busy); return;
 	}
 	chat.told = 1;
+	const char *fact = fact_of(prompt.question, chat.said, prompt_russian(&prompt));		/* "столицы Кении" it has put into "the capital of Kenya" */
+	if (fact) { fprintf(stderr, "from the table after %.2f s\n", now() - chat.began); chat_say(fact); return; }
 	if (100 * p >= SURE) {
 		const char *known = strchr(chat.said, '?'), *name = known && prompt_russian(&prompt) && prompt_named(&prompt) ? name_translated(known + 1, "ru") : NULL; char full[200];
 		if (name) { snprintf(full, sizeof full, "%.190s.", name); fprintf(stderr, "by its name after %.2f s\n", now() - chat.began); chat_say(full); return; }		/* "Cairo": the phone knows what that is in Russian */
@@ -675,6 +680,7 @@ int main(void)
 	mkdir(cache, 0700);
 	if (getenv("XDG_RUNTIME_DIR")) snprintf(place, sizeof place, "%s/vibeos-npu/place", getenv("XDG_RUNTIME_DIR")), unlink(place);
 	if (getenv("VIBEOS_NPU_REST")) rest = atoi(getenv("VIBEOS_NPU_REST"));
+	char facts[512]; snprintf(facts, sizeof facts, "%s/facts.tab", getenv("VIBEOS_NPU_TABLES") ?: TABLES); if (!facts_open(facts)) fprintf(stderr, "no table of facts\n");
 	signal(SIGPIPE, SIG_IGN); inside = getenv("VIBEOS_NPU_INSIDE"); truth_there = line_read("truth.f32", truth, sizeof truth); order_there = line_read("order.f32", order, sizeof order);
 	for (size_t i = 0; i < sizeof engines / sizeof *engines && !engine_here; i++) if (engines[i]->here()) engine_here = engines[i];
 	if (!engine_here) {		/* someone asks nevertheless: an answer, so that nobody waits */
