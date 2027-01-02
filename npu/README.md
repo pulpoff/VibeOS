@@ -83,13 +83,16 @@ Picking the truest of eight answers, written side by side in the rows of one pas
 
 ## Questions about the world
 
-LFM3 knows in English much of what it gets wrong in Russian ("the Hermitage is in Moscow", "spiders have no legs"). A short question in Russian or English with a question word and nothing about the user,
-this phone, today or what was said before is first put into English together with its answer, in one go and a few words ("What is the capital of Kenya? Nairobi."), unseen.
-- If it knows that, it stands behind the question as a note, and the answer is given in the user's language. The note keeps its place there: Vibe does not know it, so the
-  server puts it back in later requests. In a Russian answer, pieces of words with Latin letters are left out of the choice: "Каир" instead of "Cairo", which the
-  Russian voice cannot read. Signs like Au may stay.
-- If it has made that up, the question goes to `web_search`, where the request offers it; without it, or when the search fails, the answer is that it does not know.
-What remains wrong is what it believes, and the way back into Russian: where it does not know the word, it takes a wrong one (a cheetah became a bull).
+LFM3 knows in English much of what it gets wrong in Russian ("the Hermitage is in Moscow", "spiders have no legs"). A short question in Russian or English with a question word and
+nothing about the user, this phone, today or what was said before is taken out of the conversation: the model writes it in English together with its answer, in a few words,
+unseen ("What is the capital of Kenya? Nairobi.").
+- If it knows that, it goes on writing in the same breath: the next line is the answer in the user's language. In Russian, pieces of words with Latin letters are
+  left out of the choice: "Каир" instead of "Cairo", which the Russian voice cannot read. Signs like Au may stay.
+- If it has made that up, the question goes to `web_search`, where the request offers it; without it, or when the search fails, the answer is that it does not know. These
+  two sentences are ours.
+
+Question and answer are read into the conversation afterwards, while nobody waits. What remains wrong is what it believes, and the way back into Russian: where it does not know the
+word, it takes a wrong one.
 
 ## The drafter
 

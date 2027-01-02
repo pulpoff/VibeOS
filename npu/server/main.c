@@ -218,8 +218,9 @@ static int asks(const struct conn *c, const char *path) { const char *p = strstr
 /* ---- a chat: the picture is looked at, the beginning that every request shares is read (or comes from its file), then words are written */
 static struct prompt prompt; static struct { const void *tok; const int32_t *order; } vocabulary[2];
 static struct chat {
-	enum { LOOKING, READING, WRITING, AGAIN, LOADING, ALONE, LEARNING, ASIDE, RESTING } doing;
+	enum { LOOKING, READING, WRITING, AGAIN, LOADING, ALONE, LEARNING, ASIDE, TELLING, RESTING } doing;
 	int judge;		/* engine.h: of the newest question */
+	int told, over;		/* the answer was given outside the conversation; the words kept end with OVER */
 	int hush;		/* 1: it thinks aloud without being asked to; 2: stopped once */ const char *body; uint64_t picture; int have, upto, model, max, n, shown, len, sent, calls; char said[SAID]; double began, first; } chat;
 static const char *state_of(const char *text, int n)		/* the file that keeps what the engine knows after this text */
 {
@@ -301,10 +302,9 @@ static void chat_write(int doing)
 	tok_encode(tok, "<tool_call>", 11, 1, act, 4);
 	chat.doing = doing; chat.shown = chat.len = chat.sent = chat.calls = 0; chat.first = 0; *chat.said = 0;
 	sh->model = chat.model; sh->n = n; sh->max = chat.max + (prompt.thinks ? THOUGHT : 0); sh->end = tok_special(tok, "<|im_end|>");
-	sh->act = prompt.tools ? act[0] : 0; sh->bar = doing == AGAIN || prompt.known ? 99 : 1; sh->judge = doing == WRITING && sh->act && !prompt.known ? chat.judge : 0;
+	sh->act = prompt.tools ? act[0] : 0; sh->bar = doing == AGAIN ? 99 : 1; sh->judge = doing == WRITING && sh->act ? chat.judge : 0;
 	sh->nrules = sh->lrules = sh->without = sh->minds = sh->stops = 0;
-	if (prompt.known == 1) sh->without = no_latin(t + n, act[0]), sh->act = 0;
-	else if (!prompt.known) sh->nrules = prompt_rules(&prompt, tok, t + n, E_RULES, &sh->lrules);
+	sh->nrules = prompt_rules(&prompt, tok, t + n, E_RULES, &sh->lrules);
 	if (sh->judge) memcpy(t + n + sh->lrules, order, sizeof order);
 	engine_do(chats, JOB_WRITE);
 }
@@ -337,20 +337,33 @@ static void chat_alone(void)
 	sh->nrules = prompt_rules(&prompt, tok, sh->tokens + sh->n, E_RULES, &sh->lrules);
 	engine_do(chats, JOB_WRITE);
 }
+/* what was told from outside the conversation is read into it */
+static void chat_retell(void)
+{
+	chat.told = 0;
+	if (!prompt.tools || !*place || prompt.len + chat.len + 32 > P_MAX) return;
+	for (int i = 0; i < CONNS; i++) if (conns[i].at == WAITING && !asks(conns + i, "/v1/audio/")) return;
+	memcpy(prompt.text + prompt.len, chat.said, chat.len); prompt.len += chat.len; prompt.len += sprintf(prompt.text + prompt.len, "<|im_end|>\n");
+	const int start = placed_in(prompt.len); chat.doing = RESTING; sh->model = chat.model; sh->on = 0;
+	snprintf(sh->from, sizeof sh->from, "%s", start ? place : state_name(prompt.fixed)); snprintf(sh->keep, sizeof sh->keep, "%s.new", place);
+	sh->n = encode(start ? start : prompt.fixed, prompt.len, room()); engine_do(chats, JOB_READ); now_live(prompt.len); chat.over = 0;
+}
 /* what was said is kept right after an answer, while nobody waits: the next question may lead away from it */
 static const char OVER[] = "<|im_end|>\n";
 static void chat_rest(void)
 {
+	if (chat.told) { chat_retell(); return; }
 	if (!live.len || !prompt.tools || !*place || live.picture || live.model != MODEL_WORDS || sh->written < 1 || sh->words[sh->written - 1] != sh->end || live.len + sizeof OVER > P_MAX) return;
 	for (int i = 0; i < CONNS; i++) if (conns[i].at == WAITING && !asks(conns + i, "/v1/audio/")) return;
 	chat.doing = RESTING; sh->model = live.model; sh->on = 1; snprintf(sh->keep, sizeof sh->keep, "%s.new", place);
 	sh->n = encode_text(OVER, sizeof OVER - 1, 16);
-	const int len = live.len; engine_do(chats, JOB_READ); live.len = len;		/* it reads on behind it */
+	const int len = live.len; engine_do(chats, JOB_READ); live.len = len; chat.over = 1;		/* it reads on behind it */
 }
 static void chat_rested(void)	/* the engine is done and nobody waits for it */
 {
 	if (chat.doing != RESTING || !live.len) { live.len = 0; return; }
-	chat.doing = LOOKING; memcpy(live.text + live.len, OVER, sizeof OVER - 1); live.len += sizeof OVER - 1; placed.len = 0;
+	chat.doing = LOOKING; if (chat.over) memcpy(live.text + live.len, OVER, sizeof OVER - 1), live.len += sizeof OVER - 1;
+	placed.len = 0;
 	if (!rename(sh->keep, place)) placed.len = live.len, placed.model = live.model, placed.text = hash(live.text, live.len);
 }
 static void chat_aside(void)	/* the question in English and its answer, a few words */
@@ -363,11 +376,18 @@ static void chat_aside(void)	/* the question in English and its answer, a few wo
 	short_job(ASIDE, from, encode_text(t, prompt_aside_ask(&prompt, t, sizeof t), 512), 60);
 	engine_do(chats, JOB_WRITE);
 }
+static void chat_say(const char *words)		/* ours, not the model's */
+{
+	char d[512]; snprintf(d, sizeof d, "\"content\":\"%s\"", words); event(chats->busy, d, "null"); event(chats->busy, "", "\"stop\""); put(chats->busy, "data: [DONE]\n\n"); end(chats->busy);
+	chat.len = snprintf(chat.said, sizeof chat.said, "%s", words);
+	if (!doing(chats)) chat_rest();
+}
 static void chat_turn(void)	/* everything before the questions is read: how is the newest one gone about? */
 {
 	/* a long conversation loses its oldest questions, eight messages at a time: so it stays the same for the next few */
 	for (int skip = 8; encode(prompt.fixed, prompt.len, room()) >= room() && skip < 400; skip += 8) prompt_build(&prompt, chat.body, has("lfm3-vl"), skip);
-	const int plain = prompt.asked && !prompt.looked && chat.model == MODEL_WORDS && !prompt.known;
+	if (!prompt.asked && prompt.doubted && !strcmp(prompt.failed, "web_search")) { chat.told = 1; chat_say(prompt_russian(&prompt) ? "Этого я точно не знаю, а найти в интернете сейчас не получилось." : "I don't know that for certain, and I could not look it up just now."); return; }
+	const int plain = prompt.asked && !prompt.looked && chat.model == MODEL_WORDS;
 	if ((inside && js_member(chat.body, "aside")) || (plain && prompt.ask && !prompt.tools)) { chat_aside(); return; }
 	chat.judge = !plain || !prompt.tools || !order_there ? 0 : J_LINE | (prompt.ask ? J_ONLY_ACT : 0) | (prompt.turn > prompt.fixed && !prompt.leans ? J_NEVER_ACT : 0);
 	chat_write(WRITING);
@@ -388,7 +408,7 @@ static void chat_begin(struct conn *c)
 {
 	const char *m = js_member(c->body, "max_tokens"); char sum[96], d[160]; const int words = has("lfm3"), sees = engine_here->can >> JOB_LOOK & 1 && has("lfm3-vl");
 	if (!words && !sees) { whole(c, "503 Service Unavailable", "{\"error\":{\"message\":\"The model is not on this phone yet.\",\"code\":\"absent\"}}\n"); return; }
-	chat.began = now(); chat.hush = chat.judge = 0; chat.doing = LOOKING; chat.body = c->body; chat.have = -1; chat.max = m ? atoi(m) : 400; if (chat.max < 0) chat.max = 0; if (chat.max > 1000) chat.max = 1000;	/* 0: only get ready for the question that comes next */
+	chat.began = now(); chat.hush = chat.judge = chat.told = 0; chat.doing = LOOKING; chat.body = c->body; chat.have = -1; chat.max = m ? atoi(m) : 400; if (chat.max < 0) chat.max = 0; if (chat.max > 1000) chat.max = 1000;	/* 0: only get ready for the question that comes next */
 	prompt_build(&prompt, c->body, sees, 0);
 	chat.model = prompt.picture || !words ? MODEL_SEES : MODEL_WORDS;
 	if (!vocabulary[chat.model].tok && !engine_here->vocabulary(dir, chat.model, &vocabulary[chat.model].tok, &vocabulary[chat.model].order)) { whole(c, "500 Internal Server Error", "{\"error\":{\"message\":\"The model's file cannot be read.\"}}\n"); return; }
@@ -414,6 +434,7 @@ static void chat_words(int done)	/* new words since the last look: text goes out
 		if (!chat.first) chat.first = now();
 		if (t == sh->end) { ended = 1; break; }
 		w = tok_text(vocabulary[chat.model].tok, vocabulary[chat.model].order, t, &n);
+		if (chat.doing == TELLING && (memchr(w, '\n', n) || (n == 8 && !memcmp(w, "</think>", 8)))) { ended = 1; break; }		/* line_ends() */
 		if (chat.len + n < SAID - 1) memcpy(s + chat.len, w, n), chat.len += n;
 	}
 	s[chat.len] = 0;
@@ -436,6 +457,16 @@ static void chat_words(int done)	/* new words since the last look: text goes out
 	fprintf(stderr, "%d of %d tokens read, first word after %.2f s, %d written in %d passes, %.2f s in all%s, lead %.2f\n", sh->n, chat.n, chat.first - chat.began, chat.shown, sh->passes, now() - chat.began, chat.calls ? ", an action" : "", sh->lead);
 	end(chats->busy);
 }
+static void chat_tell(int latin)	/* on from the answer in English: the sentence for the user, on the next line */
+{
+	int32_t *t = sh->tokens; const int n = encode_text("\n", 1, 8);
+	chat.doing = TELLING; chat.shown = chat.len = chat.sent = chat.calls = 0; chat.first = 0; *chat.said = 0; chat.n = n;
+	sh->on = 1; sh->n = n; sh->max = chat.max; sh->act = sh->rows = sh->nrules = sh->lrules = sh->judge = sh->without = sh->minds = 0; sh->stops = 1;
+	int32_t act[4] = { 0 }; tok_encode(vocabulary[chat.model].tok, "<tool_call>", 11, 1, act, 4);
+	if (!latin) sh->without = no_latin(t + n, act[0]);
+	line_ends(t + n + (latin ? 0 : E_VOCABULARY / 32));
+	engine_do(chats, JOB_WRITE);
+}
 static void aside_done(void)	/* the short answer in English is there: is it true? */
 {
 	char *z = strstr(chat.said, "</think>"); if (z) *z = 0, chat.len = z - chat.said;
@@ -445,15 +476,15 @@ static void aside_done(void)	/* the short answer in English is there: is it true
 		char esc[4096], d[4200]; js_quoted(chat.said, chat.len, esc, sizeof esc); snprintf(d, sizeof d, "\"content\":\"%.0f %s\"", 100 * p, esc);
 		event(chats->busy, d, "null"); put(chats->busy, "data: [DONE]\n\n"); end(chats->busy); return;
 	}
-	if (100 * p >= SURE) prompt_note(&prompt, chat.said);
-	else if (prompt_looks(&prompt)) {		/* what it does not know it looks up */
+	chat.told = 1;
+	if (100 * p >= SURE) { chat_tell(!prompt_russian(&prompt) || prompt_sign(chat.said)); return; }
+	if (prompt_looks(&prompt)) {		/* what it does not know it looks up */
 		char q[2 * sizeof prompt.question], args[sizeof q + 32], esc[2 * sizeof args];
 		js_quoted(prompt.question, strlen(prompt.question), q, sizeof q); snprintf(args, sizeof args, "{\"query\": \"%s\"}", q); js_quoted(args, strlen(args), esc, sizeof esc);
-		prompt_doubt(&prompt, 1); chat_call(chats->busy, 0, "web_search", esc); event(chats->busy, "", "\"tool_calls\""); put(chats->busy, "data: [DONE]\n\n"); end(chats->busy);
+		prompt_doubt(&prompt); chat.told = 0; chat_call(chats->busy, 0, "web_search", esc); event(chats->busy, "", "\"tool_calls\""); put(chats->busy, "data: [DONE]\n\n"); end(chats->busy);
 		return;
 	}
-	else prompt_doubt(&prompt, 0);
-	chat_write(AGAIN);
+	chat_say(prompt_russian(&prompt) ? "Этого я точно не знаю." : "I don't know that for certain.");
 }
 static void inside_out(void)
 {
@@ -487,6 +518,7 @@ static void chat_done(void)		/* the engine has done its part */
 	case WRITING: if (chats->busy && !chat.sent && !prompt.thinks && prompt_doubtful(&prompt, chat.said, sh->judge ? 99 : sh->lead)) { chat_write(AGAIN); break; }	/* fall through */
 	case AGAIN: if (chats->busy) chat_words(1); if (!chats->busy) chat_rest(); break;
 	case ALONE: if (chats->busy) chat_words(1); break;
+	case TELLING: if (chats->busy) chat_words(1); if (!chats->busy) chat_rest(); break;
 	case LEARNING: states_clean(); if (chat.max) chat_aside(); else chat_go(); break;
 	case ASIDE:
 		chat_words(0); fprintf(stderr, "by way of English after %.2f s, %d tokens read, %d written in %d passes\n", now() - chat.began, sh->n, sh->written, sh->passes);

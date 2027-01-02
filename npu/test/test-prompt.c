@@ -78,14 +78,15 @@ int main(void)
 	assert(worldly("Столица Сирии?") && worldly("В каком городе стоит Колизей?") && worldly("Из чего делают тофу?") && worldly("Кто такой Юрий Гагарин?") && worldly("Как называется столица Перу"));
 	assert(!worldly("Кто мне звонил?") && !worldly("Когда он умер?") && !worldly("Какой сегодня день?") && !worldly("Кто тебя создал?") && !worldly("Расскажи анекдот") && worldly("Who wrote Hamlet?") && worldly("How many strings does a violin have?") && !worldly("Who wrote to me?") && !worldly("What time is it?") && !worldly("Call Anna at home.") && !worldly("What's on my calendar today?") && !worldly("Как приготовить борщ?")
 	       && !worldly("Яка столиця Індії, де вона?") && !worldly("Кто?") && !worldly("Поставь таймер на десять минут"));
-	snprintf(body, sizeof body, "{\"messages\": [{\"role\": \"system\", \"content\": \"Always answer in Russian.\"}, {\"role\": \"user\", \"content\": \"Столица Чада?\\n\\n[Answer in Russian.]\"}]}");
+	snprintf(body, sizeof body, "{%s, \"messages\": [{\"role\": \"system\", \"content\": \"Always answer in Russian.\"}, {\"role\": \"user\", \"content\": \"Столица Чада?\\n\\n[Answer in Russian.]\"}]}", "\"tools\": [{\"function\": {\"name\": \"web_search\"}}]");
 	prompt_build(&p, body, 0, 0);
-	SAME(p.question, "Столица Чада?"); SAME(p.text + p.ask, "\n\n[Answer in Russian.]<|im_end|>\n<|im_start|>assistant\n<think></think>"); assert(p.russian);
-	char known[] = "What is the capital of Chad? N'Djamena.\nmore", useless[] = "What is it? I am not sure.", none[] = "Chad";
-	prompt_note(&p, useless); prompt_note(&p, none); assert(!p.known); prompt_note(&p, known); assert(p.known == 1 && p.len == (int)strlen(p.text));
-	static char once[4096]; snprintf(once, sizeof once, "%.*s", (int)(strstr(p.text, "<|im_end|>\n<|im_start|>assistant") - p.text), p.text); assert(strstr(once, "Чада?\n(Looked up: What is the capital of Chad? N'Djamena. Now") && strstr(once, "letters.)\n\n[Answer in"));
+	SAME(p.question, "Столица Чада?"); SAME(p.text + p.turn, "<|im_start|>user\nСтолица Чада?\n\n[Answer in Russian.]<|im_end|>\n<|im_start|>assistant\n<think></think>"); assert(p.russian && p.ask && prompt_russian(&p) && !p.doubted && prompt_looks(&p));
+	assert(prompt_sign("What is the symbol of gold? Au.") && prompt_sign("Which vitamin? D.") && !prompt_sign("What is the currency of Japan? Yen.") && !prompt_sign("Who? Alexander Fleming.") && !prompt_sign("Chad"));
+	/* what it does not know is looked up; when that fails it knows that it does not know */
+	prompt_doubt(&p); strcpy(strrchr(body, ']'), ", {\"role\": \"assistant\", \"tool_calls\": [{\"id\": \"1\", \"function\": {\"name\": \"web_search\", \"arguments\": \"{}\"}}]}, {\"role\": \"tool\", \"content\": \"{\\\"error\\\":\\\"no\\\"}\"}]}");
+	prompt_build(&p, body, 0, 0); assert(p.doubted && !p.asked && !strcmp(p.failed, "web_search") && !prompt_looks(&p));
 	strcpy(strrchr(body, ']'), ", {\"role\": \"assistant\", \"content\": \"Нджамена.\"}, {\"role\": \"user\", \"content\": \"А какая там валюта?\"}]}"); prompt_build(&p, body, 0, 0);
-	assert(!strncmp(p.text, once, strlen(once)) && !p.ask && !p.known && !strncmp(p.text + p.turn, "<|im_start|>user\nА какая", 24) && p.turn > p.fixed);
+	assert(!p.ask && !p.doubted && p.leans && !strncmp(p.text + p.turn, "<|im_start|>user\nА какая", 24) && p.turn > p.fixed);
 
 	/* an order that leans on what was said before is not carried out without that */
 	static const char *const back[] = { "Перезвони ему", "Call him back.", "А теперь ещё на пять минут", "Да", "Mach das nochmal", "Turn it off again" }, *const own[] = { "Поставь таймер на десять минут", "Open the camera.", "Schalte das WLAN aus.", "Позвони маме" };

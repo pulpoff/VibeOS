@@ -1,7 +1,7 @@
 #!/bin/bash
 # check.sh KIND words "question" ...: the DSP's own program on an ARM computer, both units as threads, buffers of exactly the sizes the server
 # gives it, under one of the compiler's checkers: align, address, undef or thread.  The files lfm3.bin, draft.bin, lfm3.sgn lie in $LFM_DIR.
-# WITHOUT=1: no word with a Latin letter may be written.  Only what a computer cannot assemble is replaced (make.py): the kernels by plain C, the prefetch by a check of its addresses.
+# WITHOUT=1: no word with a Latin letter may be written; JUDGE=1: the first word is judged inside.  Only what a computer cannot assemble is replaced (make.py): the kernels by plain C, the prefetch by a check of its addresses.
 cd "$(dirname "$0")"; D=${LFM_DIR:-.}; W="-D__hexagon_host__ -std=gnu11 -O2 -g -mcpu=native -ffp-contract=off -fno-strict-aliasing -w"; X=""
 case $1 in
 align) S="-fsanitize=alignment"; X=alignment; sym=ubsan;;

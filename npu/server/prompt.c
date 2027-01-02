@@ -102,23 +102,18 @@ static void add_calls(struct prompt *p, const char *calls)	/* what the assistant
 
 /* ---- questions about the world */
 #define SHOT(q, a) "<|im_start|>user\n" q "<|im_end|>\n<|im_start|>assistant\n<think></think>" a "<|im_end|>\n"
-const char prompt_aside[] = "<|startoftext|><|im_start|>system\nWrite every question in English, then its answer in English, in a few words.<|im_end|>\n"
-	SHOT("Столица Сирии?", "What is the capital of Syria? Damascus.")
-	SHOT("Кто написал «Остров сокровищ»?", "Who wrote \"Treasure Island\"? Robert Louis Stevenson.")
-	SHOT("Сколько букв в английском алфавите?", "How many letters are in the English alphabet? 26.")
-	SHOT("Почему небо голубое?", "Why is the sky blue? Air scatters blue light more than red light.");
+const char prompt_aside[] = "<|startoftext|><|im_start|>system\nWrite every question in English, then its answer in English, in a few words. Below it answer in the language of the question, in one short sentence.<|im_end|>\n"
+	SHOT("Столица Сирии?", "What is the capital of Syria? Damascus.\nСтолица Сирии — Дамаск.")
+	SHOT("Who composed the Goldberg Variations?", "Who composed the Goldberg Variations? Johann Sebastian Bach.\nJohann Sebastian Bach composed the Goldberg Variations.")
+	SHOT("Кто написал «Остров сокровищ»?", "Who wrote \"Treasure Island\"? Robert Louis Stevenson.\n«Остров сокровищ» написал Роберт Льюис Стивенсон.")
+	SHOT("Why is the sky blue?", "Why is the sky blue? Air scatters blue light more than red light.\nThe sky is blue because air scatters blue light more than red light.")
+	SHOT("Сколько букв в английском алфавите?", "How many letters are in the English alphabet? 26.\nВ английском алфавите 26 букв.");
 int prompt_aside_ask(const struct prompt *p, char *out, int max) { return snprintf(out, max, "<|im_start|>user\n%s<|im_end|>\n<|im_start|>assistant\n<think></think>", p->question); }
 
-enum { NOTES = 16, DOUBTED = 3 };		/* Vibe does not know the notes: they go back behind their questions in every later request, so that what was read stays read */
-static struct note { uint64_t of; int kind; char say[400]; } notes[NOTES]; static unsigned nnotes;
+static uint64_t doubts[16]; static unsigned ndoubts;		/* questions that were looked up because it does not know: when that fails it has to say so */
 static uint64_t name_of(const char *q, int n) { uint64_t h = 14695981039346656037u; while (n--) h = (h ^ (uint8_t)*q++) * 1099511628211u; return h ? h : 1; }
-static const struct note *note_of(const char *q, int n) { const uint64_t h = name_of(q, n); for (int i = 0; i < NOTES; i++) if (notes[i].of == h) return notes + i; return NULL; }
-static void put_in(struct prompt *p, int at, const char *t)
-{
-	const int n = strlen(t);
-	if (p->len + n >= P_MAX) return;
-	memmove(p->text + at + n, p->text + at, p->len - at + 1); memcpy(p->text + at, t, n); p->len += n;
-}
+void prompt_doubt(const struct prompt *p) { doubts[ndoubts++ % 16] = name_of(p->question, strlen(p->question)); }
+int prompt_russian(const struct prompt *p) { return strpbrk(p->question, "\xd0\xd1") != NULL; }
 static int behind(const struct prompt *p, int from)	/* a question's last word: Vibe writes "[Answer in Russian.]" behind it */
 {
 	const char *hint = NULL;
@@ -152,44 +147,23 @@ static int worldly(const char *q)
 	}
 	return asks;
 }
-static struct note *new_note(const struct prompt *p)
-{
-	const uint64_t h = name_of(p->question, strlen(p->question)); struct note *o = NULL;
-	for (int i = 0; i < NOTES; i++) if (notes[i].of == h) o = notes + i;
-	if (!o) o = notes + nnotes++ % NOTES;
-	o->of = h; *o->say = 0;
-	return o;
-}
 int prompt_looks(const struct prompt *p)
 {
 	for (const char *i = js_item(p->tools); i; i = js_next(i)) if (js_is(js_member(function(i), "name"), "web_search")) return strcmp(p->failed, "web_search") != 0;
 	return 0;
 }
-void prompt_doubt(struct prompt *p, int looked_up)
+int prompt_sign(const char *known)		/* a sign stays as it is, in any language: Au, CO2, D */
 {
-	struct note *o = new_note(p); const int english = !strpbrk(p->question, "\xd0\xd1");
-	o->kind = DOUBTED;
-	if (looked_up) return;
-	snprintf(o->say, sizeof o->say, "\n(You do not know this for certain. Say only that, in one short sentence%s.)", english ? "" : " in Russian");
-	put_in(p, p->ask, o->say); p->known = english ? 2 : 1;
-}
-void prompt_note(struct prompt *p, char *back)
-{
-	char *e = strchr(back, '\n'), *q; if (e) *e = 0;
-	if (!(q = strchr(back, '?')) || strlen(q) < 4 || strlen(back) > 280 || strcasestr(q, "not sure") || strcasestr(q, "unknown") || strcasestr(q, "don't know") || strcasestr(q, "cannot")) return;
-	struct note *o = new_note(p); const int english = !strpbrk(p->question, "\xd0\xd1");
-	snprintf(o->say, sizeof o->say, english ? "\n(Looked up: %s Now answer in one short sentence.)" : "\n(Looked up: %s Now answer in Russian, in one short sentence, every name in Russian letters.)", back);
-	put_in(p, p->ask, o->say);
+	const char *q = strchr(known, '?'); if (!q) return 0;
 	for (q++; *q == ' '; q++) ;
-	const int n = strcspn(q, ".");
-	p->known = o->kind = english ? 2 : n && n < 4 && (n < 3 || !(q[1] >= 'a' && q[2] >= 'a')) ? 2 : 1;
+	const int n = strcspn(q, ".\n"); return n && n < 4 && (n < 3 || !(q[1] >= 'a' && q[2] >= 'a'));
 }
 
 void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 {
-	const char *ms = js_member(body, "messages"), *m = js_item(ms), *said = NULL; static char last[4096]; char called[sizeof p->failed] = ""; int system = 0, doubted = 0;
+	const char *ms = js_member(body, "messages"), *m = js_item(ms), *said = NULL; static char last[4096]; char called[sizeof p->failed] = ""; int system = 0;
 	p->tools = js_item(js_member(body, "tools")) ? js_member(body, "tools") : NULL;
-	p->picture = NULL; p->len = p->tools_end = p->asked = p->ask = p->known = p->turn = 0; *p->failed = 0; p->looked = from_vibe(ms);
+	p->picture = NULL; p->len = p->tools_end = p->asked = p->ask = p->doubted = p->turn = 0; *p->failed = 0; p->looked = from_vibe(ms);
 	if (sees && p->tools && !p->looked) for (const char *u = m; u; u = js_next(u))		/* a question about a picture is answered, not acted on */
 		for (const char *i = js_item(js_member(u, "content")); i; i = js_next(i)) if (js_member(i, "image_url")) p->tools = NULL;
 	all_actions = 0;
@@ -220,11 +194,12 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 		if (js_is(role, "user")) {
 			p->turn = p->len; add(p, "<|im_start|>user\n");
 			const int from = p->len; add_content(p, c, sees); said = c;
-			const int to = behind(p, from), n = to - from; const struct note *note = n > 0 && n < (int)sizeof p->question ? note_of(p->text + from, n) : NULL;
-			p->ask = p->known = 0;
-			doubted = note && note->kind == DOUBTED;
-			if (note && !(doubted && !js_next(m))) { put_in(p, to, note->say); if (!js_next(m)) p->known = note->kind; }		/* what it did not know is tried again when it is asked again */
-			else if (n > 0 && n < (int)sizeof p->question && !js_next(m)) { memcpy(p->question, p->text + from, n); p->question[n] = 0; if (worldly(p->question)) p->ask = to; }
+			const int n = behind(p, from) - from;
+			p->ask = p->doubted = 0;
+			if (n > 0 && n < (int)sizeof p->question) {
+				memcpy(p->question, p->text + from, n); p->question[n] = 0; p->ask = worldly(p->question) != 0;
+				for (int i = 0; i < 16; i++) p->doubted |= doubts[i] == name_of(p->question, n);
+			}
 		}
 		else if (js_is(role, "system")) add(p, "<|im_start|>system\n"), add_content(p, c, sees);
 		else if (js_is(role, "tool")) add(p, "<|im_start|>tool\n<tool_response>\n"), add_content(p, c, sees), add(p, "\n</tool_response>");
@@ -234,8 +209,7 @@ void prompt_build(struct prompt *p, const char *body, int sees, int skip)
 		if (js_is(role, "tool") && !strcmp(p->failed, "web_search")) {	/* left to itself it thinks aloud about the error, in English, for half a minute */
 			const char *l = said ? strstr(said, "[Answer in ") : NULL; int n = l ? strcspn(l += 11, "].,;:\\\"") : 0;
 			if (!n || n > 60) l = "its own language", n = strlen(l);
-			if (doubted) add(p, "<|im_start|>user\n(The search gave nothing, and you do not know it for certain. Say that in %.*s, in one short sentence.)<|im_end|>\n", n, l);
-			else add(p, "<|im_start|>user\n(The search gave nothing. Answer my question in %.*s now, in one or two short sentences: what you know yourself, or that you could not look it up.)<|im_end|>\n", n, l);
+			add(p, "<|im_start|>user\n(The search gave nothing. Answer my question in %.*s now, in one or two short sentences: what you know yourself, or that you could not look it up.)<|im_end|>\n", n, l);
 		}
 	}
 	p->thinks = p->picture && p->tools;	/* with actions on offer the model that sees only acts well when it may think first */
