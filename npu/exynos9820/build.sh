@@ -10,4 +10,4 @@ c serve.c serve; c llm.c llm; c ops.c ops; c nl.c nl; c npu.c npu; c sys.c sys; 
 R="-Dmaxabs_s16=hear_maxabs_s16 -Dswish_s16=hear_swish_s16 -Dquant_s16_s8=hear_quant_s16_s8"
 c hear/engine.c hear "$R"; c hear/ops.c hear_ops "$R"; c speak/tts.c speak "$R"
 for i in "${p[@]}"; do wait $i; done
-gcc -o $O/serve "${o[@]}" -lm; cp runtime.ncp $O/; rm -f $O/*.o; ls -l $O/serve
+gcc -o $O/serve "${o[@]}" -lm; cp runtime.ncp order.f32 $O/; rm -f $O/*.o; ls -l $O/serve

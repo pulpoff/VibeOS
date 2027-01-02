@@ -38,6 +38,8 @@ void llm_logits(llm *m, int row, float *out);	/* tests only: all output values o
 size_t llm_state_size(const llm *m);
 void llm_state_save(const llm *m, uint8_t *to);
 void llm_state_load(llm *m, const uint8_t *from);
+enum { MIND = 18, MIND_SIZE = 2048 };
+float llm_mind(const llm *m, const float *line);	/* above 0: the side the line was learnt for. line: MIND_SIZE numbers and the line's place */
 float llm_lead(const llm *m, int row, int word);	/* how far a word led before the best other one, in natural units */
 extern uint8_t *llm_ban; extern int llm_banning;	/* bits of every word; words with one of the bits in llm_banning are not chosen (one row at a time) */
 

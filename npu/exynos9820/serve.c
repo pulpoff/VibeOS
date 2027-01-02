@@ -295,6 +295,7 @@ static int stand(int at, const char *note)
 	if (o == 16) o = nnotes++ % 16;
 	notes[o].hash = h; snprintf(notes[o].say, sizeof notes[o].say, "%s", note); return at + sprintf(prompt + at, "%s%s", notes[o].say, tail);
 }
+static float order_line[MIND_SIZE + 1]; static int order_there;		/* learnt for LFM3-1.7B on 230 requests (the branch npu-known-in-english, npu/test/inside) */
 static int others(const struct conn *c) { for (int i = 0; i < CONNS; i++) if (conns + i != c && conns[i].fd >= 0 && conns[i].waits) return 1; return 0; }
 static void answer(struct conn *c)
 {
@@ -302,9 +303,10 @@ static void answer(struct conn *c)
 	c->waits = 0; busy = c; most = most > 1000 ? 1000 : most < 0 ? 0 : most;	/* 0: only read, for the question to come */ stream = s && *s == 't'; tools[0] = 0; *whole_calls = 0; calls = 0; *lastcall = 0;
 	const char *t = member(body, "tools"); if (t) { const size_t n = (size_t)(over(t) - t); if (n < sizeof tools - 1) memcpy(tools, t, n), tools[n] = 0; }
 	tooldefs = tools[0] ? tools : NULL; picture = NULL; from_vibe = 0;
-	int fixed = build(body); move_notes(fixed); fixed = dress(fixed); put_notes(fixed); int len = (int)strlen(prompt), y; float lead = 1e9f; static uint8_t *here;
+	int fixed = build(body); const int leans = leaning(); move_notes(fixed); fixed = dress(fixed); put_notes(fixed); int len = (int)strlen(prompt), y; float lead = 1e9f; static uint8_t *here;
 	int parts[3], nparts = 0; const char *day = strstr(prompt, "Today is "); if (tools_end) parts[nparts++] = tools_end; if (tools_end && day && day - prompt > tools_end && day - prompt < fixed) parts[nparts++] = (int)(day - prompt); parts[nparts++] = fixed;
-	const int aloud = strstr(prompt, "no lists, no headings, no markdown") != NULL, brief_ = aloud && strstr(prompt, "one to three short sentences"), mine = most > 1 && !getenv("NO_NOTE"); int ends = 0, before = 0, look_up = 0; if (mine) russian(&look_up); static char en[2048]; const int in_ru = strstr(prompt, "Always answer in Russian") != NULL;
+	const int aloud = strstr(prompt, "no lists, no headings, no markdown") != NULL, brief_ = aloud && strstr(prompt, "one to three short sentences"), mine = most > 1 && !getenv("NO_NOTE"); int ends = 0, before = 0, look_up = 0; if (mine) russian(&look_up); static char en[2048]; const int in_ru = strstr(prompt, "Always answer in Russian") != NULL; int order_ = 0;
+	int turn = 0; for (const char *p = prompt + fixed; (p = strstr(p, "<|im_start|>")); p++) if (strncmp(p + 12, "assistant", 9) || strstr(p + 12, "<|im_start|>")) turn = (int)(p - prompt); const int theirs = turn && !strncmp(prompt + turn + 12, "user", 4);	/* the last message is the user's, not an action's result */
 	if (getenv("DUMP")) { FILE *f = fopen(getenv("DUMP"), "a"); if (f) { fprintf(f, "%s\n=====\n", prompt); fclose(f); } }
 	const int aside_ = !tooldefs && strstr(prompt, "You keep short notes about a person") != NULL;	/* Vibe's own work, which nobody waits for: it gives way to a question, and starts again after it */
 	if (stream && !c->begun++) { put(c, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"); flush(c); }
@@ -326,7 +328,17 @@ static void answer(struct conn *c)
 		llm_banning = (again || !tooldefs ? CALL : 0) | (aloud ? MARKS : 0) | (in_ru && tooldefs && !getenv("NOLATIN") ? LATIN : 0);	/* an answer in Russian begins with a Russian word, or it goes on in English */
 		const int p0 = llm_pos(lfm); y = read_text(prompt + from, len - from, 1); llm_banning = 0; read_ += llm_pos(lfm) - p0; if (y < 0) { heldlen = 0; break; }
 		memcpy(held, prompt, (size_t)len); heldlen = len; lead = y == act ? llm_lead(lfm, row, act) : 1e9f;
-		if (y != act && look_up && before && !noted && busy) {	/* the note stands behind the question, and only it and the start of the answer are read again */
+		/* after a few questions the model forgets that it can act, and answers an order with "done". Inside it still knows: a line through what it holds behind layer 18 tells
+		 * an order from a question. Which action is meant it knows best without the conversation, so the order is carried out behind the instructions alone, unless it leans on what was said */
+		if (tooldefs && theirs && mine && !again && !noted && order_there && !order_) {
+			const float side = llm_mind(lfm, order_line); fprintf(stderr, "%s order (%.1f), led by %.1f%s\n", side > 0 ? "an" : "no", side, y == act ? lead : 0, leans ? ", leans" : "");
+			if (side > 0) {
+				order_ = 1; if (turn > fixed && !leans) { memmove(prompt + fixed, prompt + turn, (size_t)(len - turn) + 1); len -= turn - fixed; before = 0; if (beginning(prompt, parts, nparts) || (y = read_text(prompt + fixed, len - fixed, 1)) < 0) { heldlen = 0; break; } memcpy(held, prompt, (size_t)len); heldlen = len; }
+				lead = y == act ? llm_lead(lfm, row, act) : 0; if (lead < 1) lead = 1; y = act;
+			}
+			else if (y == act) { fprintf(stderr, "a question: answering without an action\n"); again = 1; if (before) { llm_state_load(lfm, here); heldlen = before; } else heldlen = 0; continue; }
+		}
+		if (y != act && !order_ && look_up && before && !noted && busy) {	/* the note stands behind the question, and only it and the start of the answer are read again */
 			noted = 1; const double t = now(); static char know[1024]; const int ok = aside(TRANSLATE, asked_ru, en, sizeof en, 1) && strchr(en, '?') && aside(ENGLISH, en, know, sizeof know, 0); if (!busy) { heldlen = 0; break; }
 			llm_state_load(lfm, here); heldlen = before; memcpy(held, prompt, (size_t)before);
 			if (ok) { fprintf(stderr, "asked itself in English, %.2f s\n", now() - t); snprintf(fact, sizeof fact, "\n(A correct note: %.560s Say it in Russian, names in Russian too.)", know); len = stand(before, fact); }
@@ -489,6 +501,7 @@ int main(int argc, char **argv)
 {
 	const char *dir = getenv("MODELS") ? getenv("MODELS") : "/usr/share/vibeos-npu-s10e"; char runtime[300]; static uint32_t at[400]; size_t n; const double t0 = now(); const pid_t me = getpid();
 	{ char self[256]; const ssize_t l = readlink("/proc/self/exe", self, sizeof self - 1); self[l > 0 ? l : 0] = 0; char *z = strrchr(self, '/'); if (z) *z = 0; snprintf(runtime, sizeof runtime, "%s/runtime.ncp", self); }
+	{ char p[320]; snprintf(p, sizeof p, "%.*sorder.f32", (int)(strlen(runtime) - strlen("runtime.ncp")), runtime); FILE *g = fopen(p, "rb"); order_there = g && fread(order_line, 4, MIND_SIZE + 1, g) == MIND_SIZE + 1; if (g) fclose(g); if (!order_there) fprintf(stderr, "%s is missing: orders in the middle of a conversation may be missed\n", p); }
 	if (chdir(dir)) { perror(dir); return 1; }
 	if (argc > 2 && !strcmp(argv[1], "--pack")) for (int i = 0; i < 3; i++) if (!strncmp(PACKS[i], argv[2], strlen(argv[2]))) return nl_start(runtime, 0) || make_pack(i) ? 1 : (nl_stop(), 0);
 	if (argc > 2 && !strcmp(argv[1], "--rest")) return without("hear.bin", argv[2], ears);

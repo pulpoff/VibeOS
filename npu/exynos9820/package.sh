@@ -10,7 +10,7 @@ set -euo pipefail
 umask 022
 what=${1:?engine or models} A=${2:+$(realpath "$2")} B=${3:+$(realpath "$3")}
 cd "$(dirname "$0")"
-VERSION=0.3.0 MODELS_VERSION=1.0 DATE=${DATE:-$(date +%F)} M=vibeos-npu-s10e
+VERSION=0.3.1 MODELS_VERSION=1.0 DATE=${DATE:-$(date +%F)} M=vibeos-npu-s10e
 MAINTAINER=$(sed -n 's/^Maintainer: //p' ../../debian/control 2>/dev/null | head -1); MAINTAINER=${MAINTAINER:-pulpoff <40654959+pulpoff@users.noreply.github.com>}
 mkdir -p out; O=$(realpath out)
 export SOURCE_DATE_EPOCH; SOURCE_DATE_EPOCH=$(date -d "$DATE" +%s)
@@ -45,7 +45,7 @@ seen() {
 case $what in
 engine)
 	HERE=$A; start $M "$VERSION${HERE:+~here}"
-	install -Dm 755 -t "$D/usr/lib/$M" $O/serve prepare; install -Dm 644 -t "$D/usr/lib/$M" $O/runtime.ncp
+	install -Dm 755 -t "$D/usr/lib/$M" $O/serve prepare; install -Dm 644 -t "$D/usr/lib/$M" $O/runtime.ncp $O/order.f32
 	install -Dm 644 -t "$D/usr/lib/systemd/system" $M.service $M-prepare.service $M.socket
 	[ -z "$HERE" ] || install -Dm 644 "$HERE" "$D/usr/lib/modules/$(uname -r)/updates/exynos9820-npu.ko"
 	install -m 755 package/$M/{postinst,prerm,postrm} "$D/DEBIAN/"; install -m 644 package/$M/triggers "$D/DEBIAN/"

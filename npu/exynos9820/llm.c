@@ -6,11 +6,13 @@
 #include <arm_neon.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 struct llm_count llm_count;
 
 struct mem {			/* everything lives in the work buffer, 128-byte aligned */
 	int32_t X[ROWS][H];		/* residual stream, Q20 */
+	float mind[H];			/* the last row behind layer MIND */
 	int32_t T[ROWS][3 * H];		/* output of a big product */
 	int32_t Z[H];
 	int16_t P[ROWS][I], Y[H], Bv[H], Cv[H], Xv[H];
@@ -564,6 +566,8 @@ int llm_forward(llm *m, const int32_t *tok, const int16_t *parent, int n, int he
 		for (int r = 0; r < n; r++)
 			add_normed(m, r, f->norm2, f->fnorm2, m->aunit[r] * f->fm2);
 		feed_forward(m, f);
+		for (int c = 0; l == MIND && c < H; c++)
+			m->m->mind[c] = (float)m->m->X[n - 1][c];
 	}
 	if (head)
 		output(m, head == 1 ? n - 1 : 0);
@@ -637,6 +641,12 @@ static size_t state(llm *m, uint8_t *p, int take)
 size_t llm_state_size(const llm *m) { return state((llm *)m, NULL, 0); }
 void llm_state_save(const llm *m, uint8_t *to) { state((llm *)m, to, 0); }
 void llm_state_load(llm *m, const uint8_t *from) { state(m, (uint8_t *)from, 1); }
+/* which side of a line the last row of the last pass lies on, by what the model holds behind layer MIND: line[H] and the line's place */
+float llm_mind(const llm *m, const float *line)
+{
+	double size = 0, sum = 0; for (int c = 0; c < H; c++) size += (double)m->m->mind[c] * m->m->mind[c], sum += (double)m->m->mind[c] * line[c];
+	return (float)(sum / sqrt(size > 0 ? size : 1) + line[H]);
+}
 /* how far the word `w` led before the best other word after the last pass, in natural units (the first step of an answer: a call, or plain words); -1e9: it was no candidate */
 float llm_lead(const llm *m, int row, int w)
 {

@@ -216,6 +216,8 @@ static void block_forward(llm *m)
 		}
 		block_out(m, f->norm2, f->fnorm2, f->fm2);
 		block_ffn(m, f);
+		for (int i = 0; l == MIND && i < H; i++)
+			b->mind[i] = XF[i][m->n - 1];
 	}
 	for (int r = 0; r < m->n; r++)
 		for (int c = 0; c < H; c++)

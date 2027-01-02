@@ -88,6 +88,15 @@ static void listen_to(const char *s)	/* lower case words, "7:30" as 7 and 30, "t
 	}
 }
 static int among(const char *w, const char *list) { size_t n = strlen(w); for (const char *p = list; n && (p = strstr(p, w)); p += n) if ((p == list || p[-1] == ' ') && (p[n] == ' ' || !p[n])) return 1; return 0; }
+/* the newest question leans on what was said before: words that point back, in the languages Vibe's orders were tried in; not those that are articles as well */
+static int leaning(void)
+{
+	static const char BACK[] = "he him his she her hers it its they them their that those these there then again too also same another instead one yes ok okay no "
+		"он его ему него нему им ним она ее ей ней нее они их них это этот эту эти этого этому этой то тот ту те того тому там туда тогда еще снова опять тоже также другой другую другое да нет лучше "
+		"ihn ihm ihnen dort dorthin davon damit dazu nochmal wieder auch stattdessen ja nein lieber eso ese esa esto allí también otra otro sí mejor";
+	for (int i = 0; i < nword; i++) if (among(word[i].w, BACK)) return 1;
+	return nword < 2;
+}
 static const char *W(int i) { return i >= 0 && i < nword ? word[i].w : ""; }
 static int spoken_time(char *out)
 {
