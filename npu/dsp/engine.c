@@ -336,12 +336,16 @@ static int dsp_here(void)	/* the DSP's version, its two vector units and the she
 	for (int i = 0; i < n; i += strlen(b + i) + 1) ok |= !strcmp(b + i, "qcom,sm7150");
 	return ok && !access(DEVICE, R_OK | W_OK) && !access(SHELL, R_OK);
 }
+/* Between two questions nobody waits for the DSP but our listener (rpc.h).  When the DSP crashes it ends, and so do we, at once: the driver can take back
+ * the memory only from who lets go of it, and the next question starts us again */
+static void child_gone(int sig) { (void)sig; _exit(1); }
 static int dsp_open(const char *d, struct shared *shared)
 {
 	static const char *dirs[] = { PROGRAMS, NULL };
 	dir = d; s = shared;
 	if (getenv("VIBEOS_NPU_PROGRAMS")) dirs[0] = getenv("VIBEOS_NPU_PROGRAMS");
 	side = mmap(NULL, sizeof *side, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+	signal(SIGCHLD, child_gone);
 	return side != MAP_FAILED && rpc_open(DEVICE, SHELL, dirs);
 }
 static int dsp_serve(struct shared *shared)

@@ -7,6 +7,7 @@
 #define _GNU_SOURCE
 #include "engine.h"
 #include "json.h"
+#include "names.h"
 #include "picture.h"
 #include "prompt.h"
 #include "../engine/tok.h"
@@ -395,7 +396,7 @@ static void chat_aside(void)	/* the question in English and its answer, a few wo
 }
 static void chat_say(const char *words)		/* ours, not the model's */
 {
-	char d[512]; snprintf(d, sizeof d, "\"content\":\"%s\"", words); event(chats->busy, d, "null"); event(chats->busy, "", "\"stop\""); put(chats->busy, "data: [DONE]\n\n"); end(chats->busy);
+	char esc[1024], d[1100]; js_quoted(words, strlen(words), esc, sizeof esc); snprintf(d, sizeof d, "\"content\":\"%s\"", esc); event(chats->busy, d, "null"); event(chats->busy, "", "\"stop\""); put(chats->busy, "data: [DONE]\n\n"); end(chats->busy);
 	chat.len = snprintf(chat.said, sizeof chat.said, "%s", words);
 	if (!doing(chats)) chat_rest();
 }
@@ -492,7 +493,11 @@ static void aside_done(void)	/* the short answer in English is there: is it true
 		event(chats->busy, d, "null"); put(chats->busy, "data: [DONE]\n\n"); end(chats->busy); return;
 	}
 	chat.told = 1;
-	if (100 * p >= SURE) { chat_tell(prompt_russian(&prompt) && prompt_sign(chat.said)); return; }
+	if (100 * p >= SURE) {
+		const char *known = strchr(chat.said, '?'), *name = known && prompt_russian(&prompt) ? name_translated(known + 1, "ru") : NULL; char full[200];
+		if (name) { snprintf(full, sizeof full, "%.190s.", name); fprintf(stderr, "by its name after %.2f s\n", now() - chat.began); chat_say(full); return; }		/* "Cairo": the phone knows what that is in Russian */
+		chat_tell(prompt_russian(&prompt) && prompt_sign(chat.said)); return;
+	}
 	if (prompt_looks(&prompt)) {		/* what it does not know it looks up */
 		char q[2 * sizeof prompt.question], args[sizeof q + 32], esc[2 * sizeof args];
 		js_quoted(prompt.question, strlen(prompt.question), q, sizeof q); snprintf(args, sizeof args, "{\"query\": \"%s\"}", q); js_quoted(args, strlen(args), esc, sizeof esc);
