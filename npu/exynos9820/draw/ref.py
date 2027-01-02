@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """ref.py PROMPT OUT.ppm [chip]: SDXS-512 (one step) in numpy, one process, about 2 GB. chip: with the arithmetic of the NPU (weights of 8 bits, one scale a result; inputs of 8 bits, one scale a channel, 16-bit results)"""
 import numpy as np, json, struct, sys, time, re, os, functools
-D = os.environ.get('SDXS', '/Users/taras/vibeos/build-pic/sdxs/')
+D = os.environ.get('SDXS', 'sdxs/')
 class Safe:
     def __init__(s, p): s.m = np.memmap(p, np.uint8, 'r'); n = struct.unpack('<Q', bytes(s.m[:8]))[0]; s.h = json.loads(bytes(s.m[8:8 + n])); s.o = 8 + n
     def __getitem__(s, k): h = s.h[k]; a, b = h['data_offsets']; return np.frombuffer(s.m[s.o + a:s.o + b], np.float32).reshape(h['shape'])

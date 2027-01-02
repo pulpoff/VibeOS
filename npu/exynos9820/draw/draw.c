@@ -19,7 +19,7 @@ struct prod { char name[96]; int32_t W, H, C, N, k, stride, sh, rk, S1, parts, C
 	 * odd lines and columns; 2: halved: the inputs in four quarters */
 struct tab { char name[96]; uint64_t at, n; };
 static const uint8_t *F; static const struct prod *P; static const struct tab *Tb; static int np_, nt_; static struct cv cvs[512]; static int first[300], ncv;
-static double t_npu, t_give, t_take, t_att, t_norm; static long macs;
+static int far_n; static double t_far, t_npu, t_give, t_take, t_att, t_norm; static long macs;
 static const struct prod *find(const char *n) { for (int i = 0; i < np_; i++) if (!strcmp(P[i].name, n)) return P + i; fprintf(stderr, "no product %s\n", n); exit(1); }
 static const float *tab(const char *n) { for (int i = 0; i < nt_; i++) if (!strcmp(Tb[i].name, n)) return (const float *)(F + Tb[i].at); fprintf(stderr, "no table %s\n", n); exit(1); }
 static const char *cat(const char *a, const char *b) { static char s[8][128]; static int i; char *o = s[i++ & 7]; snprintf(o, 128, "%s%s", a, b); return o; }
@@ -171,7 +171,7 @@ static void turn(const f16 *x, int C, int n, f16 *y, int ly)	/* x[C][n] -> y[n][
 		for (int j = 0; j < 8; j++) vst1q_f16(y + (size_t)(i + j) * (size_t)ly + c, b[j]); }
 }
 /* q[C][P], k[C][M], v[C][M] -> [C][P]. M of k and v is a whole number of 16; `words`: how many of them count */
-struct aarg { const f16 *q, *k, *v; f16 *out, *scratch; int C, P_, M, words, heads; };
+struct aarg { const f16 *q, *k, *v; f16 *out, *scratch; int C, P_, M, words, heads, past; };	/* past: every place sees only itself and those before it */
 static size_t ascratch(int P_, int M, int d) { const size_t dd = (size_t)((d + 15) & ~15), p = (size_t)P_, m = (size_t)M; return p * (size_t)d + m * (size_t)d + p * m + m * dd + p * dd + 64; }
 static void attend_part(const void *v_, int part, int parts)
 {
@@ -179,7 +179,7 @@ static void attend_part(const void *v_, int part, int parts)
 	for (int h = g->heads * part / parts; h < g->heads * (part + 1) / parts; h++) {
 		const f16 *qh = g->q + (size_t)(h * d) * (size_t)P_, *kh = g->k + (size_t)(h * d) * (size_t)M, *vh = g->v + (size_t)(h * d) * (size_t)M; turn(qh, d, P_, qt, d); for (size_t i = 0; i < (size_t)P_ * (size_t)d; i += 8) vst1q_f16(qt + i, vmulq_n_f16(vld1q_f16(qt + i), s));
 		for (int j = 0; j < M; j += 16) for (int i = 0; i < d; i++) memcpy(kb + (size_t)(j * d + i * 16), kh + (size_t)i * (size_t)M + j, 32);
-		times(qt, d, kb, d, P_, M, a, M); for (int i = 0; i < P_; i++) { f16 *r = a + (size_t)i * (size_t)M; for (int j = g->words; j < M; j++) r[j] = -60000; softmax(r, M); }
+		times(qt, d, kb, d, P_, M, a, M); for (int i = 0; i < P_; i++) { f16 *r = a + (size_t)i * (size_t)M; for (int j = g->past ? i + 1 : g->words; j < M; j++) r[j] = -60000; softmax(r, M); }
 		if (d % 16) memset(vb, 0, (size_t)M * (size_t)dd * 2); for (int j = 0; j < d; j += 8) for (int i = 0; i < M; i += 8) { f16 t[64]; for (int r = 0; r < 8; r++) vst1q_f16(t + 8 * r, vld1q_f16(vh + (size_t)(j + r) * (size_t)M + i)); f16 *o = vb + (size_t)(j / 16) * (size_t)M * 16 + i * 16 + j % 16; for (int r = 0; r < 8; r++) for (int w = 0; w < 8; w++) o[r * 16 + w] = t[w * 8 + r]; }
 		times(a, M, vb, M, P_, dd, y, dd); f16 *o = g->out + (size_t)(h * d) * (size_t)P_; if (d % 16 == 0) turn(y, P_, d, o, P_); else for (int j = 0; j < d; j++) for (int i = 0; i < P_; i++) o[j * P_ + i] = y[i * dd + j];
 	}
@@ -238,11 +238,12 @@ static f16 *attend_chip(const f16 *q, const f16 *k, const f16 *v)
 	f16 *out = room(AH * AD * AP); const size_t back = used; struct carg g = { q, k, v, out, (float *)(void *)room(2 * AH * AP), (float *)(void *)room(2 * AH * AD), (float *)(void *)room(2 * AH * AP) };
 	double t0 = cv_now(); both(chip_ask, g); t_att += cv_now() - t0; cv_flush(cv_in + ask_[0].in, (size_t)AH * ask_[0].tin * (size_t)ask_[0].nty); for (int h = 0; h < AH; h++) { cv_go(ask_ + h); t_npu += cv_wait(ask_ + h); } t0 = cv_now(); both(chip_tell, g); cv_flush(cv_in + tell_[0].in, (size_t)AH * tell_[0].tin * (size_t)tell_[0].nty); t_att += cv_now() - t0; for (int h = 0; h < AH; h++) { cv_go(tell_ + h); t_npu += cv_wait(tell_ + h); } t0 = cv_now(); both(chip_end, g); t_att += cv_now() - t0; used = back; return out;
 }
-static f16 *attend(const f16 *q, const f16 *k, const f16 *v, int C, int P_, int M, int words, int heads)
+static f16 *attend_(const f16 *q, const f16 *k, const f16 *v, int C, int P_, int M, int words, int heads, int past)
 {
 	if (on_chip && P_ == AP && M == AP && C == AH * AD) return attend_chip(q, k, v);
-	const double t0 = cv_now(); f16 *out = room((size_t)C * (size_t)P_); const size_t back = used; const struct aarg g = { q, k, v, out, room(2 * ascratch(P_, M, C / heads)), C, P_, M, words, heads }; both(attend_part, g); used = back; t_att += cv_now() - t0; return out;
+	const double t0 = cv_now(); f16 *out = room((size_t)C * (size_t)P_); const size_t back = used; const struct aarg g = { q, k, v, out, room(2 * ascratch(P_, M, C / heads)), C, P_, M, words, heads, past }; both(attend_part, g); used = back; t_att += cv_now() - t0; return out;
 }
+#define attend(q, k, v, C, P_, M, words, heads) attend_(q, k, v, C, P_, M, words, heads, 0)
 static void tap(const char *n, const f16 *x, size_t k) { const char *d = getenv("DUMP"); if (!d) return; char p[256]; snprintf(p, sizeof p, "%s/%s", d, n); FILE *g = fopen(p, "wb"); fwrite(x, 2, k, g); fclose(g); }
 struct marg { f16 *y; const f16 *x; size_t n; };
 static void more_part(const void *v, int part, int parts) { const struct marg *g = v; for (size_t i = g->n / 8 * (size_t)part / (size_t)parts * 8; i < g->n / 8 * (size_t)(part + 1) / (size_t)parts * 8; i += 8) vst1q_f16(g->y + i, vaddq_f16(vld1q_f16(g->y + i), vld1q_f16(g->x + i))); }
@@ -252,36 +253,58 @@ static void quick_part(const void *v, int part, int parts) { const struct marg *
 
 /* ---- the parts of the network */
 static struct norm norm_(const char *n, float eps, int g) { return (struct norm){ tab(cat(n, ".weight")), tab(cat(n, ".bias")), eps, g }; }
-static void lnorm(const f16 *x, int n, int C, const struct norm *m, f16 *y)	/* rows */
+/* ---- the text: maps of [channel][80 places]. In 8 bits it falls apart: a few inputs and weights are far larger than the rest. So the inputs go in as high and low half, two maps below
+ * each other (the weights are read once), and what was cut off the few large weights is added here. The first place sees only itself: always the same, from a table */
+enum { TP = 80, TC = 768, TL = 77, SPLIT = 64 }; static const uint16x8_t not_first = { 0, 65535, 65535, 65535, 65535, 65535, 65535, 65535 }, not_last = { 65535, 65535, 65535, 65535, 65535, 0, 0, 0 };
+struct xarg { const struct prod *p; const f16 *x; f16 *v; int C; const float *w, *b; f16 *fa; float *sums; };	/* x: what goes in; v: the same after the norm */
+static void text_sums(const void *v_, int part, int parts)
 {
-	for (int i = 0; i < n; i++, x += C, y += C) { v4 a = vdupq_n_f32(0), b = a; for (int c = 0; c < C; c += 8) { const v8 v = vld1q_f16(x + c); const v4 l = vcvt_f32_f16(vget_low_f16(v)), h = vcvt_high_f32_f16(v); a = vaddq_f32(a, vaddq_f32(l, h)); b = vfmaq_f32(vfmaq_f32(b, l, l), h, h); }
-		const float e = vaddvq_f32(a) / (float)C, g = 1 / sqrtf(vaddvq_f32(b) / (float)C - e * e + m->eps); for (int c = 0; c < C; c += 4) vst1_f16(y + c, vcvt_f16_f32(vfmaq_f32(vld1q_f32(m->b + c), vmulq_n_f32(vsubq_f32(vcvt_f32_f16(vld1_f16(x + c)), vdupq_n_f32(e)), g), vld1q_f32(m->w + c)))); }
+	const struct xarg *g = v_; float *s = g->sums + part * 2 * TP; memset(s, 0, 8 * TP); for (int c = g->C * part / parts; c < g->C * (part + 1) / parts; c++) for (int i = 0; i < TP; i += 4) { const v4 x = vcvt_f32_f16(vld1_f16(g->x + c * TP + i)); vst1q_f32(s + i, vaddq_f32(vld1q_f32(s + i), x)); vst1q_f32(s + TP + i, vfmaq_f32(vld1q_f32(s + TP + i), x, x)); }
 }
-struct darg { const f16 *x, *w; const float *b; int n, C, N; f16 *y; };
-static void dense_part(const void *v, int part, int parts)	/* half of the results each */
+static void text_give_part(const void *v_, int part, int parts)
 {
-	const struct darg *g = v; const int a = g->N / 16 * part / parts * 16, e = g->N / 16 * (part + 1) / parts * 16; times(g->x, g->C, g->w + (size_t)a * (size_t)g->C, g->C, g->n, e - a, g->y + a, g->N);
-	for (int i = 0; i < g->n; i++) for (int c = a; c < e; c += 8) { f16 *o = g->y + (size_t)i * (size_t)g->N + c; vst1q_f16(o, vaddq_f16(vld1q_f16(o), vcombine_f16(vcvt_f16_f32(vld1q_f32(g->b + c)), vcvt_f16_f32(vld1q_f32(g->b + c + 4))))); }
-}
-static void dense(const char *name, const f16 *x, int n, int C, int N, f16 *y)
-{
-	const struct darg g = { x, (const f16 *)(const void *)tab(name), tab(cat(name, ".bias")), n, C, N, y }; both(dense_part, g);
-}
-static f16 *words(const int *ids)		/* the text, here and not on the processor: everything later hangs on it. Rows of 768, turned at the end: [768][80] */
-{
-	const f16 *te = (const f16 *)(const void *)tab("text_model.embeddings.token_embedding.weight"); const float *pe = tab("text_model.embeddings.position_embedding.weight"); enum { D = 768, L = 77, HD = 12, d = 64 }; f16 *x = room(D * 80), *h = room(D * 80), *q = room(D * 80), *k = room(D * 80), *v = room(D * 80), *f = room(4 * D * 80), *kb = room(80 * d), *vb = room(80 * d), *a = room(80 * 80), *o = room(80 * d); char n[128];
-	memset(x, 0, D * 160); for (int i = 0; i < L; i++) for (int c = 0; c < D; c++) x[i * D + c] = (f16)((float)te[ids[i] * D + c] + pe[i * D + c]);
-	for (int l = 0; l < 12; l++) {
-		snprintf(n, sizeof n, "text_model.encoder.layers.%d.", l); struct norm m = norm_(cat(n, "layer_norm1"), 1e-5f, 0); lnorm(x, L, D, &m, h); dense(cat(n, "self_attn.q_proj"), h, L, D, D, q); dense(cat(n, "self_attn.k_proj"), h, L, D, D, k); dense(cat(n, "self_attn.v_proj"), h, L, D, D, v);
-		for (int e = 0; e < HD; e++) {
-			static f16 qs[80 * d]; for (int i = 0; i < L; i++) for (int c = 0; c < d; c += 8) vst1q_f16(qs + i * d + c, vmulq_n_f16(vld1q_f16(q + i * D + e * d + c), (f16).125f)); memset(kb, 0, 80 * d * 2); for (int i = 0; i < L; i++) for (int c = 0; c < d; c++) kb[i / 16 * d * 16 + c * 16 + i % 16] = k[i * D + e * d + c];
-			times(qs, d, kb, d, L, 80, a, 80); for (int i = 0; i < L; i++) { for (int j = i + 1; j < 80; j++) a[i * 80 + j] = -60000; softmax(a + i * 80, 80); }
-			memset(vb, 0, 80 * d * 2); for (int c = 0; c < d; c++) for (int i = 0; i < L; i++) vb[c / 16 * 80 * 16 + i * 16 + c % 16] = v[i * D + e * d + c];
-			times(a, 80, vb, 80, L, d, o, d); for (int i = 0; i < L; i++) memcpy(h + i * D + e * d, o + i * d, d * 2);
-		}
-		dense(cat(n, "self_attn.out_proj"), h, L, D, D, q); more(x, q, L * D); m = norm_(cat(n, "layer_norm2"), 1e-5f, 0); lnorm(x, L, D, &m, h); dense(cat(n, "mlp.fc1"), h, L, D, 4 * D, f); { const struct marg g = { f, f, 4 * D * L }; both(quick_part, g); } dense(cat(n, "mlp.fc2"), f, L, 4 * D, D, q); more(x, q, L * D);
+	const struct xarg *g = v_; const struct cv *k = g->p ? cvs + first[g->p - P] : NULL; const float *scale = g->p ? (const float *)(F + g->p->scale) : NULL; const size_t low = !k ? 0 : k->th == 8 ? TP : k->tin;
+	for (int c = g->C * part / parts; c < g->C * (part + 1) / parts; c++) {
+		const f16 *x = g->x + c * TP; f16 *v = g->v + c * TP; int16x8_t h[10], l[10];
+		for (int i = 0; i < 10; i++) { v8 a = vld1q_f16(x + 8 * i); if (g->w) { a = vfmaq_n_f16(vdupq_n_f16((f16)g->b[c]), vfmaq_f16(vld1q_f16(g->fa + TP + 8 * i), a, vld1q_f16(g->fa + 8 * i)), (f16)g->w[c]); if (i == 0) a = vreinterpretq_f16_u16(vandq_u16(vreinterpretq_u16_f16(a), not_first)); if (i == 9) a = vreinterpretq_f16_u16(vandq_u16(vreinterpretq_u16_f16(a), not_last)); vst1q_f16(v + 8 * i, a); } if (!k) continue;
+			const v8 z = vmulq_n_f16(a, (f16)scale[c]); h[i] = vmaxq_s16(vminq_s16(vcvtnq_s16_f16(vmulq_n_f16(z, (f16)(1. / SPLIT))), vdupq_n_s16(127)), vdupq_n_s16(-127)); l[i] = vcvtnq_s16_f16(vfmsq_n_f16(z, vcvtq_f16_s16(h[i]), SPLIT)); }
+		if (!k) continue;
+		int8_t *o = cv_in + k->in + (size_t)(c % 4) * (k->tin / 4) + (size_t)(c / 4) * (size_t)(k->cw * k->ch) * 16; for (int i = 0; i < 10; i += 2) { vst1q_s8(o + 8 * i, vcombine_s8(vqmovn_s16(h[i]), vqmovn_s16(h[i + 1]))); vst1q_s8(o + low + 8 * i, vcombine_s8(vqmovn_s16(l[i]), vqmovn_s16(l[i + 1]))); }
 	}
-	const struct norm m = norm_("text_model.final_layer_norm", 1e-5f, 0); lnorm(x, L, D, &m, h); memset(h + L * D, 0, 3 * D * 2); turn(h, 80, D, x, 80); return x;
+}
+static f16 *fa_shared; static float *text_sum;	/* both processes see them */
+static void text_give(const struct prod *p, const f16 *x, f16 *v, int C, const struct norm *m)	/* p NULL: only the norm */
+{
+	const double t0 = cv_now(); struct xarg g = { p, x, v, C, m ? m->w : NULL, m ? m->b : NULL, fa_shared, text_sum };
+	if (m) { both(text_sums, g); for (int i = 0; i < TP; i++) { const float a = text_sum[i] + (parts_ > 1 ? text_sum[2 * TP + i] : 0), b = text_sum[TP + i] + (parts_ > 1 ? text_sum[3 * TP + i] : 0), e = a / (float)C, s = 1 / sqrtf(b / (float)C - e * e + m->eps); fa_shared[i] = (f16)s; fa_shared[TP + i] = (f16)(-e * s); } }
+	both(text_give_part, g); if (p) { const struct cv *k = cvs + first[p - P]; cv_flush(cv_in + k->in, k->tin * (size_t)k->nty); } t_give += cv_now() - t0;
+}
+struct yarg { const struct prod *p; const f16 *v; f16 *y; int act; const uint32_t *at; };
+static void text_take_part(const void *v_, int part, int parts)
+{
+	const struct yarg *g = v_; const struct prod *p = g->p; const struct cv *k = cvs + first[p - P]; const float *unit = (const float *)(F + p->unit), *bias = (const float *)(F + p->bias); const size_t low = k->th == 8 ? 2 * TP : k->tout; const struct { uint16_t c; f16 v; } *e = (const void *)(g->at + p->N + 1);
+	for (int n = p->N * part / parts; n < p->N * (part + 1) / parts; n++) {
+		const uint8_t *s = cv_out + k->out + (size_t)(n % 4) * (k->tout / 4) + (size_t)(n / 4) * (size_t)(k->tw * k->th) * 2; v8 a[10]; const v8 b = vdupq_n_f16((f16)bias[n]); const f16 hu = (f16)(unit[n] * 64 * SPLIT), lu = (f16)(unit[n] * 64);
+		for (int i = 0; i < 5; i++) { const uint8x16_t hl = vld1q_u8(s + 32 * i), hh = vld1q_u8(s + 32 * i + 16), ll = vld1q_u8(s + low + 32 * i), lh = vld1q_u8(s + low + 32 * i + 16); a[2 * i] = vfmaq_n_f16(vfmaq_n_f16(b, vcvtq_n_f16_s16(vreinterpretq_s16_u8(vzip1q_u8(hl, hh)), 6), hu), vcvtq_n_f16_s16(vreinterpretq_s16_u8(vzip1q_u8(ll, lh)), 6), lu); a[2 * i + 1] = vfmaq_n_f16(vfmaq_n_f16(b, vcvtq_n_f16_s16(vreinterpretq_s16_u8(vzip2q_u8(hl, hh)), 6), hu), vcvtq_n_f16_s16(vreinterpretq_s16_u8(vzip2q_u8(ll, lh)), 6), lu); }
+		for (uint32_t j = g->at[n]; j < g->at[n + 1]; j++) { const f16 *x = g->v + (size_t)e[j].c * TP; const f16 w = e[j].v; for (int i = 0; i < 10; i++) a[i] = vfmaq_n_f16(a[i], vld1q_f16(x + 8 * i), w); }
+		f16 *y = g->y + (size_t)n * TP; for (int i = 0; i < 10; i++) vst1q_f16(y + 8 * i, g->act ? quick(a[i]) : a[i]);
+	}
+}
+static void text_take(const struct prod *p, const f16 *v, f16 *y, int act) { const double t0 = cv_now(); char n[128]; snprintf(n, sizeof n, "%s.fix", p->name); const struct yarg g = { p, v, y, act, (const uint32_t *)(const void *)tab(n) }; both(text_take_part, g); t_take += cv_now() - t0; }
+static void text_wait(const struct prod *p) { struct cv *c = cvs + first[p - P]; t_npu += cv_wait(c); macs += (long)c->W * c->H * c->C * c->N; }
+static void text_go(const struct prod *p) { cv_go(cvs + first[p - P]); }
+static f16 *words(const int *ids)		/* [768][80] */
+{
+	const f16 *te = (const f16 *)(const void *)tab("text_model.embeddings.token_embedding.weight"); const float *pe = tab("text_model.embeddings.position_embedding.weight"), *table = tab("text.first"); const size_t M = (size_t)TC * TP; f16 *x = room(M); const size_t back = used; f16 *h = room(M), *q = room(M), *k = room(M), *v = room(M), *f = room(4 * M); char n[128];
+	memset(x, 0, M * 2); for (int i = 0; i < TL; i++) for (int c = 0; c < TC; c++) x[c * TP + i] = (f16)((float)te[ids[i] * TC + c] + pe[i * TC + c]);
+	for (int l = 0; l < 12; l++) {
+		snprintf(n, sizeof n, "text_model.encoder.layers.%d.", l); const struct prod *pq = find(cat(n, "self_attn.q_proj")), *pk = find(cat(n, "self_attn.k_proj")), *pv = find(cat(n, "self_attn.v_proj")), *po = find(cat(n, "self_attn.out_proj")), *p1 = find(cat(n, "mlp.fc1")), *p2 = find(cat(n, "mlp.fc2"));
+		struct norm m = norm_(cat(n, "layer_norm1"), 1e-5f, 0); text_give(pq, x, h, TC, &m); text_go(pq); text_wait(pq); text_go(pk); text_take(pq, h, q, 0); text_wait(pk); text_go(pv); text_take(pk, h, k, 0); text_wait(pv); text_take(pv, h, v, 0);	/* the same input three times */
+		for (int c = 0; c < TC; c++) { k[c * TP] = (f16)table[(2 * l) * TC + c]; v[c * TP] = (f16)table[(2 * l + 1) * TC + c]; }
+		const size_t mark = used; f16 *o = attend_(q, k, v, TC, TP, TP, TL, 12, 1); for (int c = 0; c < TC; c++) { o[c * TP] = 0; for (int i = TL; i < TP; i++) o[c * TP + i] = 0; } text_give(po, o, o, TC, NULL); text_go(po); text_wait(po); text_take(po, o, q, 0); more(x, q, M); used = mark;
+		m = norm_(cat(n, "layer_norm2"), 1e-5f, 0); text_give(p1, x, h, TC, &m); text_go(p1); text_wait(p1); text_take(p1, h, f, 1); for (int c = 0; c < 4 * TC; c++) { f[c * TP] = 0; for (int i = TL; i < TP; i++) f[c * TP + i] = 0; } text_give(p2, f, f, 4 * TC, NULL); text_go(p2); text_wait(p2); text_take(p2, f, q, 0); more(x, q, M);
+	}
+	const struct norm m = norm_("text_model.final_layer_norm", 1e-5f, 0); text_give(NULL, x, x, TC, &m); for (int c = 0; c < TC; c++) x[c * TP] = (f16)table[24 * TC + c]; used = back; return x;
 }
 static void first_conv(const float *z, f16 *y)		/* 4 -> 320: too thin for the processor, and every error here goes straight into the picture */
 {
@@ -304,6 +327,30 @@ static f16 *resnet(const char *n, const f16 *x, const f16 *x2, int C1)	/* x2: a 
 	m = norm_(cat(n, ".norm2"), 1e-5f, 32); give(b, h, NULL, b->C0, &m, SILU); run(b); if (a->C0 != a->N) { const struct prod *s = find(cat(n, ".conv_shortcut")); take(b, h, b->N, 0); give(s, x, x2, C1, NULL, PLAIN); run(s); take(s, h, s->N, 1); } else { memcpy(h, x, size * 2); take(b, h, b->N, 1); }
 	tap(n, h, size); return h;
 }
+/* a product whose inputs have single values far out of the range of 8 bits: the processor gets them cut off; what is missing is added here, from the weights of their channels, while the
+ * processor is at work. A few thousand values of a million, but without them a bicycle loses a wheel */
+enum { FAR = 8192 }; struct far_ { uint16_t c, at; float d; }; struct farg { const struct prod *p; const f16 *x; const int8_t *col; const float *cs; f16 *sum, *y; struct far_ *e; int *n; uint16_t *slot, *place; int slots; };
+static void far_find(const void *v_, int part, int parts)
+{
+	const struct farg *g = v_; const struct prod *p = g->p; const float *scale = (const float *)(F + p->scale); const int n = p->W * p->H; struct far_ *e = g->e + part * FAR; int k = 0;
+	for (int c = p->C0 * part / parts; c < p->C0 * (part + 1) / parts; c++) { const f16 *x = g->x + (size_t)c * (size_t)n; const float top = 127 / scale[c]; if (peak(x, n) <= top * (127.5f / 127)) continue; for (int i = 0; i < n && k < FAR; i++) { const float v = x[i]; if (fabsf(v) > top * (127.5f / 127)) e[k++] = (struct far_){ (uint16_t)c, (uint16_t)i, v - copysignf(top, v) }; } }
+	g->n[part] = k;
+}
+static void far_sum(const void *v_, int part, int parts)	/* half of the results each */
+{
+	const struct farg *g = v_; const int N = g->p->N, a = N / 16 * part / parts * 16, b = N / 16 * (part + 1) / parts * 16; for (int s = 0; s < g->slots; s++) memset(g->sum + (size_t)s * (size_t)N + a, 0, (size_t)(b - a) * 2);
+	for (int q = 0; q < parts; q++) for (const struct far_ *e = g->e + q * FAR, *z = e + g->n[q]; e < z; e++) { const int8_t *w = g->col + (size_t)e->c * (size_t)N; f16 *s = g->sum + (size_t)g->slot[e->at] * (size_t)N; const f16 k = (f16)(e->d * g->cs[e->c] * 128); for (int i = a; i < b; i += 16) { const int8x16_t u = vld1q_s8(w + i); vst1q_f16(s + i, vfmaq_n_f16(vld1q_f16(s + i), vcvtq_n_f16_s16(vmovl_s8(vget_low_s8(u)), 7), k)); vst1q_f16(s + i + 8, vfmaq_n_f16(vld1q_f16(s + i + 8), vcvtq_n_f16_s16(vmovl_high_s8(u), 7), k)); } }
+}
+static void far_add(const void *v_, int part, int parts) { const struct farg *g = v_; const int N = g->p->N, n = g->p->W * g->p->H; for (int i = N * part / parts; i < N * (part + 1) / parts; i++) { f16 *y = g->y + (size_t)i * (size_t)n; for (int s = 0; s < g->slots; s++) y[g->place[s]] += g->sum[(size_t)s * (size_t)N + (size_t)i]; } }
+static f16 *beyond(const struct prod *p, const f16 *x)
+{
+	const int n = p->W * p->H; f16 *y = room((size_t)p->N * (size_t)n); const size_t back = used; give(p, x, NULL, p->C0, NULL, PLAIN);
+	struct farg g = { .p = p, .x = x, .col = (const int8_t *)tab(cat(p->name, ".col")), .cs = tab(cat(p->name, ".colscale")), .y = y, .e = (void *)room(2 * FAR * sizeof(struct far_) / 2), .n = (void *)room(16), .slot = (void *)room(n), .place = (void *)room(n) };
+	for (int q = 0; q < p->parts; q++) { struct cv *c = cvs + first[p - P] + q; cv_go(c); macs += (long)c->W * c->H * c->C * c->N;
+		if (!q) { const double t0 = cv_now(); g.n[0] = g.n[1] = 0; both(far_find, g); memset(g.slot, 255, (size_t)n * 2); for (int h = 0; h < 2; h++) for (int i = 0; i < g.n[h]; i++) { uint16_t *s = g.slot + g.e[h * FAR + i].at; if (*s == 65535) { *s = (uint16_t)g.slots; g.place[g.slots++] = g.e[h * FAR + i].at; } } if (g.slots) { g.sum = room((size_t)g.slots * (size_t)p->N); both(far_sum, g); } far_n += g.n[0] + g.n[1]; t_far += cv_now() - t0; }
+		t_npu += cv_wait(c); }
+	take(p, y, p->N, 0); if (g.slots) { const double t0 = cv_now(); both(far_add, g); t_far += cv_now() - t0; } used = back; return y;
+}
 static f16 *transform(const char *n, f16 *x, const f16 *ctx)
 {
 	const struct prod *in = find(cat(n, ".proj_in")), *back_ = find(cat(n, ".proj_out")); const int C = in->C0, n_ = in->W * in->H; const size_t size = (size_t)C * (size_t)n_; struct norm m = norm_(cat(n, ".norm"), 1e-6f, 32); f16 *h = go(cat(n, ".proj_in"), x, &m, PLAIN, C); char b[128]; const size_t mark = used;
@@ -311,7 +358,7 @@ static f16 *transform(const char *n, f16 *x, const f16 *ctx)
 	more(h, go(cat(b, "attn1.to_out.0"), attend(q, k, v, C, n_, n_, n_, 8), NULL, PLAIN, C), size); used = mark;
 	m = norm_(cat(b, "norm2"), 1e-5f, 0); q = go(cat(b, "attn2.to_q"), h, &m, PLAIN, C); k = go(cat(b, "attn2.to_k"), ctx, NULL, PLAIN, C); v = go(cat(b, "attn2.to_v"), ctx, NULL, PLAIN, C); more(h, go(cat(b, "attn2.to_out.0"), attend(q, k, v, C, n_, 80, 77, 8), NULL, PLAIN, C), size); used = mark;
 	m = norm_(cat(b, "norm3"), 1e-5f, 0); f16 *f = go(cat(b, "ff.net.0.proj"), h, &m, PLAIN, 8 * C); const double t0 = cv_now(); const struct marg ga = { f, f + 4 * size, 4 * size }; both(gate_part, ga); t_norm += cv_now() - t0;
-	more(h, go(cat(b, "ff.net.2"), f, NULL, PLAIN, C), size); give(back_, h, NULL, C, NULL, PLAIN); run(back_); take(back_, x, C, 1); tap(n, x, size); return x;
+	more(h, beyond(find(cat(b, "ff.net.2")), f), size); give(back_, h, NULL, C, NULL, PLAIN); run(back_); take(back_, x, C, 1); tap(n, x, size); return x;
 }
 static void unet(const float *z, const f16 *ctx, float *eps)
 {
@@ -346,18 +393,18 @@ static double even(void) { dice ^= dice << 13; dice ^= dice >> 7; dice ^= dice <
 static void throw_dice(uint64_t seed, float *z) { dice = seed * 6364136223846793005ull + 1442695040888963407ull; for (int i = 0; i < 8; i++) even(); for (int i = 0; i < 4 * 4096; i += 2) { const double r = sqrt(-2 * log(even())), a = 6.283185307179586 * even(); z[i] = (float)(r * cos(a)); z[i + 1] = (float)(r * sin(a)); } }
 static double draw(const int *ids, const float *noise, uint8_t *rgb)	/* seconds */
 {
-	static float x[4 * 4096], e[4 * 4096], z[4 * 4096]; t_npu = t_give = t_take = t_att = t_norm = 0; macs = 0; used = 0; const double t1 = cv_now(), sigma = 14.614641; f16 *ctx = words(ids); tap("ctx", ctx, 768 * 80); const double t2 = cv_now();
+	static float x[4 * 4096], e[4 * 4096], z[4 * 4096]; t_npu = t_give = t_take = t_att = t_norm = t_far = 0; far_n = 0; macs = 0; used = 0; const double t1 = cv_now(), sigma = 14.614641; f16 *ctx = words(ids); tap("ctx", ctx, 768 * 80); const double t2 = cv_now();
 	for (int i = 0; i < 4 * 4096; i++) x[i] = (float)(noise[i] * sigma / sqrt(sigma * sigma + 1)); unet(x, ctx, e); { const char *d = getenv("DUMP"); char p[256]; if (d) { snprintf(p, sizeof p, "%s/eps32", d); FILE *q = fopen(p, "wb"); fwrite(e, 4, 4 * 4096, q); fclose(q); } }
 	for (int i = 0; i < 4 * 4096; i++) z[i] = (float)(sigma * ((double)noise[i] - (double)e[i])); const double t3 = cv_now(), g3 = t_give, k3 = t_take, n3 = t_npu; used = 0; decode(z, rgb); const double t4 = cv_now();
-	fprintf(stderr, "text %.0f ms, network %.0f ms, decoder %.0f ms: %.0f ms. Processor %.0f, input %.0f, results %.0f, attention %.0f, gates %.0f; %.1f G products, room %zu MB; of it in the decoder: processor %.0f, input %.0f, results %.0f\n", (t2 - t1) * 1e3, (t3 - t2) * 1e3, (t4 - t3) * 1e3, (t4 - t1) * 1e3, t_npu * 1e3, t_give * 1e3, t_take * 1e3, t_att * 1e3, t_norm * 1e3, (double)macs / 1e9, high >> 20, (t_npu - n3) * 1e3, (t_give - g3) * 1e3, (t_take - k3) * 1e3); return t4 - t1;
+	fprintf(stderr, "text %.0f ms, network %.0f ms, decoder %.0f ms: %.0f ms. Processor %.0f, input %.0f, results %.0f, attention %.0f, gates %.0f, %d far values %.1f; %.1f G products, room %zu MB; of it in the decoder: processor %.0f, input %.0f, results %.0f\n", (t2 - t1) * 1e3, (t3 - t2) * 1e3, (t4 - t3) * 1e3, (t4 - t1) * 1e3, t_npu * 1e3, t_give * 1e3, t_take * 1e3, t_att * 1e3, t_norm * 1e3, far_n, t_far * 1e3, (double)macs / 1e9, high >> 20, (t_npu - n3) * 1e3, (t_give - g3) * 1e3, (t_take - k3) * 1e3); return t4 - t1;
 }
 int main(int argc, char **argv)		/* draw MODEL SENTENCE OUT.png [SEED [HOW OFTEN]]; the chip's weights are made once, beside MODEL */
 {
 	if (argc < 4) { fprintf(stderr, "draw MODEL SENTENCE OUT.png [SEED or a file of noise [HOW OFTEN]]\n"); return 2; }
 	const double t0 = cv_now(); const int f = open(argv[1], O_RDONLY); struct stat st; if (f < 0 || fstat(f, &st)) { perror(argv[1]); return 1; } F = mmap(NULL, (size_t)st.st_size, PROT_READ, MAP_PRIVATE, f, 0); if (F == MAP_FAILED || memcmp(F, "SDXSPK01", 8)) { fprintf(stderr, "no weights\n"); return 1; }
-	np_ = (int)((const uint32_t *)F)[2]; nt_ = (int)((const uint32_t *)F)[3]; P = (const void *)(F + ((const uint64_t *)F)[2]); Tb = (const void *)(P + np_); arena = mmap(NULL, ARENA, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0); shared_rgb = mmap(NULL, 3 * 512 * 512, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
-	char own[300]; snprintf(own, sizeof own, "%.*sruntime.ncp", (int)(strrchr(argv[0], '/') ? strrchr(argv[0], '/') + 1 - argv[0] : 0), argv[0]); if (cv_start(own, 320ul << 20, 44ul << 20, 36ul << 20)) return 1;
-	for (int i = 0; i < np_; i++) { first[i] = ncv; static int turn_; uint32_t in = !strncmp(P[i].name, "decoder", 7) && turn_++ % 2 ? 22u << 20 : 0, out = 0; for (int q = 0; q < P[i].parts; q++) { struct cv *c = cvs + ncv++; const int Cq = P[i].C / P[i].parts; *c = (struct cv){ .pin = P[i].pin ? (const uint16_t *)(F + P[i].pin) + q * Cq : NULL, .pout = { P[i].pout[0], P[i].pout[1], P[i].pout[2], P[i].pout[3] }, .nz = P[i].nz, .W = P[i].W, .H = P[i].H, .C = Cq, .N = P[i].N, .k = P[i].k, .sh = P[i].sh, .rk = P[i].rk, .S1 = P[i].S1, .in = in, .out = out };
+	np_ = (int)((const uint32_t *)F)[2]; nt_ = (int)((const uint32_t *)F)[3]; P = (const void *)(F + ((const uint64_t *)F)[2]); Tb = (const void *)(P + np_); arena = mmap(NULL, ARENA, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0); text_sum = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0); fa_shared = (f16 *)(void *)(text_sum + 4 * TP); shared_rgb = mmap(NULL, 3 * 512 * 512, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANON, -1, 0);
+	char own[300]; snprintf(own, sizeof own, "%.*sruntime.ncp", (int)(strrchr(argv[0], '/') ? strrchr(argv[0], '/') + 1 - argv[0] : 0), argv[0]); if (cv_start(own, 416ul << 20, 44ul << 20, 36ul << 20)) return 1;
+	for (int i = 0; i < np_; i++) { first[i] = ncv; static int turn_; uint32_t in = !strncmp(P[i].name, "decoder", 7) && turn_++ % 2 ? 22u << 20 : 0, out = !strncmp(P[i].name, "text", 4) ? (uint32_t)(i % 6) << 20 : 0; for (int q = 0; q < P[i].parts; q++) { struct cv *c = cvs + ncv++; const int Cq = P[i].C / P[i].parts; *c = (struct cv){ .pin = P[i].pin ? (const uint16_t *)(F + P[i].pin) + q * Cq : NULL, .pout = { P[i].pout[0], P[i].pout[1], P[i].pout[2], P[i].pout[3] }, .nz = P[i].nz, .W = P[i].W, .H = P[i].H, .C = Cq, .N = P[i].N, .k = P[i].k, .sh = P[i].sh, .rk = P[i].rk, .S1 = P[i].S1, .in = in, .out = out };
 		if (cv_plan(c)) { fprintf(stderr, "%s does not fit\n", P[i].name); return 1; } in += c->tin * (uint32_t)(c->ntx * c->nty); out += c->tout * (uint32_t)(c->ntx * c->nty); if (in > 44u << 20 || out > 36u << 20) { fprintf(stderr, "%s: buffers\n", P[i].name); return 1; } } }
 	char kept[400]; snprintf(kept, sizeof kept, "%s.chip", argv[1]); int made = 0;
 	if (cv_load(kept, cvs, ncv)) { made = 1; char w8[400]; snprintf(w8, sizeof w8, "%s.w8", argv[1]); const int g8 = open(w8, O_RDONLY); struct stat s8; const int8_t *raw = g8 < 0 || fstat(g8, &s8) ? MAP_FAILED : mmap(NULL, (size_t)s8.st_size, PROT_READ, MAP_PRIVATE, g8, 0); if (raw == MAP_FAILED) { perror(w8); return 1; }

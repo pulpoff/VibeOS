@@ -16,7 +16,67 @@ an oil painting of sunflowers in a blue vase
 a steam train crossing a stone bridge, autumn forest
 a white background with a simple black circle, minimal logo
 a crowd of people at a beach, bright summer day
-a dragon made of clouds over a castle at sunset""".split('\n')
+a dragon made of clouds over a castle at sunset
+a red sports car on a mountain road
+two children playing football in a park
+a bride and groom dancing, film photo
+an old library with tall shelves
+a parrot on a branch, macro photo
+a pencil sketch of a horse
+a plate of sushi on a dark table
+a knight in shining armor, fantasy art
+a blue butterfly on a white flower
+the skyline of a big city at sunrise
+a wolf howling at the full moon
+a cup of coffee and a croissant
+a robot playing the violin, 3d render
+a snowy village at christmas
+a tropical beach with palm trees
+a tiger walking through tall grass
+a pirate ship in a storm
+a field of lavender, impressionist painting
+a motorcycle in front of a garage
+a chess board, close-up
+a hot air balloon over green hills
+a woman reading a book by the window
+a pizza with basil and tomatoes
+a spaceship landing on mars
+a cartoon elephant with a balloon
+an ancient temple in the jungle
+a glass of red wine, studio photo
+a dog running on the beach
+a wizard casting a spell, dark fantasy
+a yellow taxi in the rain at night
+a stained glass window with a rose
+a pair of worn leather boots
+a mushroom house in a forest, children's book
+a soccer stadium full of people
+a grandfather clock in an empty room
+a hummingbird drinking nectar
+a bowl of fresh fruit, still life, oil painting
+a viking warrior with a beard
+a desert with camels at dusk
+a goldfish in a round bowl
+a white cat sleeping on a sofa
+a violin on a wooden floor
+a waterfall in iceland, long exposure
+a farmer on a tractor
+an isometric tiny room, low poly
+a skull with flowers, tattoo design
+a lion portrait, black background
+a train station full of travelers, vintage photo
+a bicycle with a basket of flowers
+a horse jumping over a fence
+a stop sign at a crossroads
+a man playing guitar on stage
+a birthday cake with candles
+a dinosaur in a swamp
+a kitchen with sunlight, interior design
+an owl at night
+a poster for a jazz festival
+a green apple on a white table
+a castle on a hill, pixel art
+a girl with an umbrella, anime style""".split('\n')
 TALL = {}; MAP = {}
 def spy(f):
     def g(S, n, x, *a):
@@ -36,17 +96,37 @@ def text_lin():		# the text's layers go the same way
     return enc
 enc = text_lin(); N = int(sys.argv[2]) if len(sys.argv) > 2 else len(PROMPTS)
 import os, pickle
-KEEP = '/Users/taras/vibeos/build-pic/seen.pkl'
-if os.path.exists(KEEP): ref.REC, TALL, M_ = pickle.load(open(KEEP, 'rb')); MAP = {n: ((U, V, T)[m[0]],) + m[1:] for n, m in M_.items()}
+KEEP = os.environ.get('SEEN', 'seen.pkl')
+if os.path.exists(KEEP): ALL, TALL, M_ = pickle.load(open(KEEP, 'rb')); MAP = {n: ((U, V, T)[m[0]],) + m[1:] for n, m in M_.items()}
 else:
-    for i, p in enumerate(PROMPTS[:N]): ref.decode(ref.latent(enc(ref.tokens(p)), 42 + i).astype(np.float32)); print('looked at %d, %.0f s' % (i + 1, time.time() - t0), flush=True)
-    pickle.dump((ref.REC, TALL, {n: ([U, V, T].index(m[0]),) + m[1:] for n, m in MAP.items()}), open(KEEP, 'wb'))
+    ALL = []
+    for i, p in enumerate(PROMPTS[:N]): ref.REC = {}; ref.decode(ref.latent(enc(ref.tokens(p)), 42 + i).astype(np.float32)); ALL.append(ref.REC); print('looked at %d, %.0f s' % (i + 1, time.time() - t0), flush=True) if i % 12 == 11 else None
+    pickle.dump((ALL, TALL, {n: ([U, V, T].index(m[0]),) + m[1:] for n, m in MAP.items()}), open(KEEP, 'wb'))
+# the range of every input: the highest of all pictures. Not so for the last product of each feed-forward part: its inputs are products of two signals, single ones are far larger than
+# all others and no range is wide enough (a bicycle lost a wheel). The CPU adds what is beyond it (name.col: the weights, channel by channel)
+ref.REC = {n: (lambda a: a.max(0))(np.stack([r[n] for r in ALL])) for n in ALL[0]}
 E = np.exp(-np.log(10000) * np.arange(160) / 160) * 999.; E = np.concatenate([np.cos(E), np.sin(E)]).astype(np.float32); L = lambda n, a: U[n + '.weight'] @ a + U[n + '.bias']; temb = ref.silu(L('time_embedding.linear_2', ref.silu(L('time_embedding.linear_1', E))))
 def codelen(w, k): z = np.abs(w.astype(np.int16) * 2) - (w < 0); return (z >> k) + 1 + k
 out = open(sys.argv[1], 'wb'); out.write(b'SDXSPK01' + bytes(4088)); index = []; total = 0
 raw = open(sys.argv[1] + '.w8', 'wb')	# the weights in whole numbers: only for making the chip's file (draw.c), not for the phone
 def put8(a): at = raw.tell(); raw.write(a.tobytes()); return at
 def put(a): out.seek((out.tell() + 63) // 64 * 64); at = out.tell(); out.write(a.tobytes()); return at
+# ---- the text. In 8 bits it fell apart (error 0.6): a few inputs and a few weights are far larger than the rest and set the scale for all. Predict, then repair what is known to be wrong:
+# the first place sees only itself, so its keys and values are always the same: a table. Inputs go in as high and low half (two maps below each other; the weights are read once); the
+# one or two weights of a hundred that are too large for a row's scale are cut off, and the CPU adds the rest of them (name.fix: where each result's begin, then channel and value)
+SPLIT, KNOWN = 64, dict(q_proj=.02, k_proj=.03, v_proj=.03, out_proj=.02, fc1=.03, fc2=.08); tens = []; SAW = {}; FIRST = {}; lin1 = ref.lin
+import json, random; vocab = sorted(k[:-4] for k in json.load(open(ref.D + 'tokenizer/vocab.json')) if k.endswith('</w>') and k[:-4].isalpha() and k.isascii() and len(k) > 6); dice = random.Random(7)
+def seelin(S, n, x): SAW.setdefault(n, []).append(x[1:len_].copy()); y = lin0(S, n, x); FIRST[n] = y[0].copy(); return y
+ref.lin = seelin; ref.REC, keep_ = None, ref.REC
+for p in PROMPTS + [' '.join(dice.sample(vocab, dice.randint(3, 40))) for _ in range(80)]: ids = ref.tokens(p); len_ = min(77, ids.index(49407) + 4); last = enc(ids)	# many different words; of the filling behind the sentence only a little
+ref.lin, ref.REC = lin1, keep_; tens.append(('text.first', put(np.concatenate([FIRST['text_model.encoder.layers.%d.self_attn.%s_proj' % (l, x)] for l in range(12) for x in 'kv'] + [last[0]]).astype(np.float32)), 25 * 768))
+for n, a in SAW.items():
+    x = np.concatenate(a); w = np.array(T[n + '.weight']); N0, C0 = w.shape; b = np.abs(x); s = (np.maximum(np.quantile(b, .997, axis=0), 1e-3 * b.max()) / 127).astype(np.float32); assert (1 / s).max() < 6e4; f = w * s[None]; m = np.abs(f); u = np.quantile(m, 1 - KNOWN[n.split('.')[-1]], axis=1) / 127
+    q = np.clip(np.rint(f / u[:, None]), -127, 127).astype(np.int8); more = m > 127.5 * u[:, None]; d = ((f - q * u[:, None]) / s[None]).astype(np.float16); z = np.rint(x / s); h = np.clip(np.rint(z / SPLIT), -127, 127); l = np.clip(z - SPLIT * h, -127, 127); qf = q.T.astype(np.float32)
+    top = max(np.abs(h @ qf).max(), np.abs(l @ qf).max()) * 1.6; sh = max(1, int(np.ceil(np.log2(top / 32767)))); z = (np.abs(q.astype(np.int16)) * 2 - (q < 0)).reshape(N0, C0 // 4, 4); best = min((int(((z >> rk) + 1 + rk).sum(1, dtype=np.int32).max()), rk) for rk in range(2, 7)); S1 = (best[0] + 7) // 8 + 15 & ~15
+    index.append((n, 20, 8, C0, N0, 1, 1, sh, best[1], S1, 1, C0, 0, put8(q), put((u * 2. ** sh).astype(np.float32)), put((1 / s).astype(np.float32)), put(np.array(T[n + '.bias'], np.float32)), put(np.arange(C0, dtype=np.int32)), 0, 0, 0, 0, 0, 0.)); total += S1 * 4 * N0
+    r, c = np.nonzero(more); e = np.zeros(len(r), np.dtype([('c', '<u2'), ('v', '<f2')])); e['c'] = c; e['v'] = d[r, c]; tens.append((n + '.fix', put(np.concatenate([np.concatenate([[0], np.cumsum(more.sum(1))]).astype('<u4').view(np.uint8), e.view(np.uint8)])), len(r)))
+print('text: %.2f M weights with a part for the CPU' % (sum(t[2] for t in tens[1:]) / 1e6))
 for n, (S, W, H, k, stride) in MAP.items():
     if S is T or n in ('conv_in', 'conv_out'): continue
     w = S[n + '.weight']; N0, C0 = w.shape[:2]; w = w.reshape(N0, C0, k * k); how = 0; tall = TALL[n]; pin = None; pout = [0] * 4
@@ -88,13 +168,12 @@ for n, (S, W, H, k, stride) in MAP.items():
     S1 = (best[0] + 7) // 8 + 15 & ~15; big = (tall * 1.6 / u).max(); sh = max(1, int(np.ceil(np.log2(big / 32767))))
     unit = np.ones(N1, np.float32); unit[:N0] = u * 2. ** sh; bb = np.zeros(N1, np.float32); bb[:N0] = b
     index.append((n, W, H, C1, N1, k, stride, sh, best[1], S1, parts, C0, how, put8(q), put(unit), put((1 / s).astype(np.float32)), put(bb), put(np.array(src, np.int32)), put(pin) if pin is not None else 0, *pout, float(hold.mean() * 9) if how else 0.)); total += S1 * 4 * N1 * parts
-tens = []
 for S in (U, V, T):
     for n in S.h:
         if n == '__metadata__' or n.startswith('encoder') or 'time_emb' in n or 'position_ids' in n: continue
         if any(x in n for x in ('norm', 'embeddings')): tens.append((n, put(np.array(S[n], np.float16 if 'token_embedding' in n else np.float32)), int(np.prod(S.h[n]['shape']))))
-for n, (S, *_) in MAP.items():		# what the processor computes itself: 16-bit floats, results in sixteens side by side [N/16][C][16]
-    if S is T: w = np.array(S[n + '.weight']); N0, C0 = w.shape; tens.append((n, put(w.reshape(N0 // 16, 16, C0).transpose(0, 2, 1).astype(np.float16)), N0 * C0)); tens.append((n + '.bias', put(np.array(S[n + '.bias'], np.float32)), N0))
+for n in MAP:
+    if n.endswith('ff.net.2'): w = np.array(U[n + '.weight']).T; c = np.maximum(np.abs(w).max(1), 1e-9) / 127; tens.append((n + '.col', put(np.rint(w / c[:, None]).astype(np.int8)), w.size)); tens.append((n + '.colscale', put(c.astype(np.float32)), len(c)))
 for n in ('conv_in', 'conv_out'): tens.append((n + '.weight', put(np.array(U[n + '.weight'], np.float32)), 0)); tens.append((n + '.bias', put(np.array(U[n + '.bias'], np.float32)), 0))
 m_ = np.fromfile(ref.D + 'tokenizer/merges.txt', np.uint8); tens.append(('merges', put(m_), len(m_)))
 at = (out.tell() + 63) // 64 * 64; out.seek(at)
