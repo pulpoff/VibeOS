@@ -19,7 +19,7 @@
 #ifndef PROGRAMS
 #define PROGRAMS "/usr/lib/vibeos-npu/dsp"
 #endif
-enum { UNITS = 2, KEEP = 64 << 20, WORK = (128 << 20) - 4096, STOP = 16000, GUESSES = 7 };
+enum { UNITS = 2, KEEP = 64 << 20, WORK = (128 << 20) - 4096, STOP = 16000, PROPER = 16100 /* in a cache line of its own: the DSP writes it */, GUESSES = 7 };
 _Static_assert((int)E_WORDS + 8 < (int)STOP && (int)E_ROWS * 4 == (int)EYE_MAX && (int)E_WIDTH == (int)H, "engine.h");
 
 static const char *dir;
@@ -95,7 +95,7 @@ static const struct file_head *model_map(int m)		/* its head, tables and words *
 }
 static void read_words(int u)	/* a unit's call: unit 1 works with the addresses unit 0 brings */
 {
-	uint32_t *p = side->par[u]; struct fastrpc_invoke_args a[12 + PIECES] = { ARG(p, 64), ARG(s->tokens, 4 * (p[0] + p[11]) + p[15] / 8 + (p[14] >> 16 ? 3 * E_VOCABULARY / 8 : p[14] & 4 ? E_VOCABULARY / 8 : 0)), DMA(work, work.n) };
+	uint32_t *p = side->par[u]; struct fastrpc_invoke_args a[12 + PIECES] = { ARG(p, 64), ARG(s->tokens, 4 * (p[0] + p[11]) + p[15] / 8 + (p[14] >> 16 ? 3 * E_VOCABULARY / 8 : p[14] & 4 ? TABLES_ * E_VOCABULARY / 8 : p[14] & 8 ? 4 * (E_MIND / 5 + 1) : 0)), DMA(work, work.n) };
 	int e = 3;
 	if (u) { side->result[u] = rpc_call(module, SC(5, 2, 0), a); return; }
 	for (int i = 0; i < np; i++) a[e++] = (struct fastrpc_invoke_args)DMA(piece[i], piece[i].n);
@@ -186,17 +186,18 @@ static int words(int writes)
 {
 	volatile int32_t *o; const int on = s->on, load = !on && *s->from;
 	if (!bring(s->model) || (load && !state_read(s->from))) return 0;
-	o = answer.p; memset(answer.p, 0xff, 4 * (s->max + 4)); o[STOP] = 0;
+	o = answer.p; memset(answer.p, 0xff, 4 * (s->max + 4)); o[STOP] = o[PROPER] = 0;
 	for (int u = 0; u < UNITS; u++) {
 		uint32_t *p = side->par[u];
 		p[0] = s->n; p[1] = writes ? s->max : 1; p[2] = s->end; p[3] = E_CTX; p[4] = on << 2 | !writes << 1 | load; p[5] = KEEP; p[6] = u; p[7] = UNITS;
 		p[8] = (int)(100 * s->bar); p[9] = writes ? s->act : 0; p[10] = writes ? s->nrules : 0; p[11] = writes ? s->lrules : 0;
-		p[14] = writes ? (s->peek != 0) | (s->minds != 0) << 1 | (s->stops != 0) << 2 : 0; if (s->guesses) p[14] = s->guesses << 16; p[15] = writes && s->without ? E_VOCABULARY : 0;
+		p[14] = writes ? s->judge << 3 | (s->minds != 0) << 1 | (s->stops != 0) << 2 : 0; if (s->guesses) p[14] = s->guesses << 16; p[15] = writes && s->without ? E_VOCABULARY : 0;
 		p[12] = 4 + (writes && s->rows ? 17 : 0); p[13] = npad | GUESSES << 24;
 	}
 	team_go(&readers);
 	if (!team_wait(&readers, writes && !s->guesses ? pass_words : NULL)) return 0;
 	s->read_ms = (side->q[2] - side->q[0]) / 1e3f;
+	if (!writes && getenv("STAGES")) { fprintf(stderr, "STAGES %d tokens %.0f ms:", s->n, s->read_ms); for (int i = 0; i < 8; i++) fprintf(stderr, " %.1f", side->q[12 + i] / 1e6); fprintf(stderr, " M cycles\n"); }		/* EXPERIMENT */
 	if (!writes) { if (o[0] <= 0) return 0; state_write(s->keep, o[0]); return 1; }
 	if (s->guesses) {
 		for (int k = 0; k < s->guesses; k++) { const volatile int32_t *g = o + 1 + k * 20; s->guess[k].lead = g[0] / 1000.f; s->guess[k].n = g[1]; s->guess[k].end = g[2]; for (int i = 0; i < E_GUESS; i++) s->guess[k].token[i] = g[3 + i]; }
@@ -204,7 +205,7 @@ static int words(int writes)
 		s->write_ms = (side->q[3] - side->q[2]) / 1e3f; s->passes = side->q[19];
 		return 1;
 	}
-	if (s->minds) memcpy(s->mind, (char *)answer.p + 65536, sizeof s->mind);
+	if (s->minds) memcpy(s->mind, (char *)answer.p + 65536, sizeof s->mind), s->proper = o[PROPER] == 1;
 	s->write_ms = (side->q[3] - side->q[2]) / 1e3f; s->passes = side->q[19]; s->lead = side->q[17] / 100.f - 100;
 	return 1;
 }

@@ -135,13 +135,13 @@ static int worldly(const char *q)
 			"сегодня сейчас завтра вчера теперь телефон телефоне телефона";
 	static const char ASKS_EN[] = "who whom whose what which where when",
 		OURS_EN[] = "i me my mine we us our you your yours he him his she her it its they them their this that these those here there today tonight tomorrow yesterday now currently latest phone near nearest next last weather time "
-			"am did do does think should could would can will";
+			"am think should could would can will";
 	int asks = 0, latin = 0;
 	for (const unsigned char *c = (const unsigned char *)q; *c; c++) latin |= (*c | 32) >= 'a' && (*c | 32) <= 'z';
 	for (const unsigned char *c = (const unsigned char *)q; *c; c++) if (*c == 0xd1 && c[1] >= 0x94 && c[1] <= 0x97) return 0;		/* є і ї: Ukrainian */
 	listen_to(q);
 	if (nword < 2 || nword > 16) return 0;
-	if (latin && !strpbrk(q, "\xd0\xd1")) {		/* "Who did", "what do" ask about people and plans more often than about the world */
+	if (latin && !strpbrk(q, "\xd0\xd1")) {
 		for (int i = 0; i < nword; i++) if (among(W(i), OURS_EN)) return 0;
 		for (int i = 0; i < 3; i++) asks |= among(W(i), ASKS_EN) || (!strcmp(W(i), "how") && among(W(i + 1), "many old high long tall far deep"));
 		return asks && strchr(q, '?') ? 2 : 0;

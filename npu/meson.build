@@ -22,6 +22,8 @@ executable('vibeos-npu', 'server/main.c', 'server/prompt.c', 'server/picture.c',
 convert = executable('vibeos-npu-convert', 'convert/convert.c', 'convert/hear.c', 'convert/say.c', dependencies: libm, c_args: '-ffp-contract=off', install: true, install_dir: libexec)
 install_data('convert/tables/classes.u32', 'convert/tables/order.i32', 'convert/tables/ranges.f64', 'convert/tables/mel.bin', 'convert/tables/hear.f32',
              'convert/tables/say-ru.f64', 'convert/tables/say-en.f64', install_dir: tables)
+# what the language model's inside tells, learnt from it on a phone (test/inside/)
+install_data('server/lines/order.f32', 'server/lines/truth.f32', install_dir: tables)
 
 clang = find_program('clang')
 lld = find_program('ld.lld')
