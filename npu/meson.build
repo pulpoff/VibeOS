@@ -22,12 +22,18 @@ executable('vibeos-npu', 'server/main.c', 'server/prompt.c', 'server/picture.c',
 convert = executable('vibeos-npu-convert', 'convert/convert.c', 'convert/hear.c', 'convert/say.c', dependencies: libm, c_args: '-ffp-contract=off', install: true, install_dir: libexec)
 install_data('convert/tables/classes.u32', 'convert/tables/order.i32', 'convert/tables/ranges.f64', 'convert/tables/mel.bin', 'convert/tables/hear.f32',
              'convert/tables/say-ru.f64', 'convert/tables/say-en.f64', install_dir: tables)
+# what the language model's inside tells, learnt from it on a phone (test/inside/)
+install_data('server/lines/order.f32', 'server/lines/truth.f32', install_dir: tables)
 
 clang = find_program('clang')
 lld = find_program('ld.lld')
 python = find_program('python3')
+# all that the DSP's programs are made from: a file missing here means that an old program stays in the phone after a change
+made_from = files('dsp/program.sh', 'dsp/hexver.py', 'dsp/mkq4.py', 'dsp/mkq4n.py', 'dsp/two.ld', 'dsp/llm_hvx.h', 'dsp/ops_hvx.h',
+                  'engine/draft.c', 'engine/draft.h', 'engine/eye.c', 'engine/eye.h', 'engine/llm.c', 'engine/llm.h', 'engine/ops.c', 'engine/ops.h', 'engine/optest.c',
+                  'speech/hear.c', 'speech/hear.h', 'speech/hearfile.h', 'speech/letters.h', 'speech/ops.c', 'speech/ops.h', 'speech/say.c', 'speech/say.h', 'speech/sayfile.h')
 foreach name : ['llm', 'hear', 'say']
-  custom_target(name, output: 'lib@0@_skel.so'.format(name), depend_files: files('dsp/@0@_skel.c'.format(name)),
+  custom_target(name, output: 'lib@0@_skel.so'.format(name), depend_files: files('dsp/@0@_skel.c'.format(name)) + made_from,
                 command: [files('dsp/program.sh'), clang, lld, python, meson.current_source_dir(), '@PRIVATE_DIR@', name, '@OUTPUT@'],
                 install: true, install_dir: programs)
 endforeach

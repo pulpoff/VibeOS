@@ -27,6 +27,9 @@ int main(void)
 	SAME(sum("5 divided by 0"), "-");
 	SAME(sum("Who is it?"), "-");
 
+	/* half a letter waits for its other half */
+	assert(js_whole("a\xc2\xab", 3) == 3 && js_whole("a\xc2", 2) == 1 && js_whole("\xe2\x80", 2) == 0 && js_whole("\xe2\x80\x9d", 3) == 3 && js_whole("\xf0\x9f\x98", 3) == 0 && js_whole("ab", 2) == 2 && js_whole("", 0) == 0);
+
 	static const char tools[] = "\"tools\": [{\"type\": \"function\", \"function\": {\"name\": \"set_alarm\", \"description\": \"Sets an alarm. More words.\", \"parameters\": {\"type\": \"object\","
 		"\"properties\": {\"time\": {\"type\": \"string\"}, \"label\": {\"type\": \"string\"}, \"days\": {\"type\": \"array\", \"items\": {\"type\": \"string\", \"enum\": [\"monday\", \"friday\"]}}, \"on\": {\"type\": \"boolean\"}},"
 		"\"required\": [\"time\"]}}}, {\"type\": \"function\", \"function\": {\"name\": \"rarely_used\"}}]";
@@ -73,6 +76,25 @@ int main(void)
 	assert(strstr(p.text, "Answer my question in its own language now,"));
 	SAME(p.failed, "web_search"); assert(prompt_doubtful(&p, "<tool_call>\n<function=web_search>\n", 20) && !prompt_doubtful(&p, "<tool_call>\n<function=get_time>\n", 20));
 	strcpy(strrchr(body, ']'), ", {\"role\": \"user\", \"content\": \"And Gauss?\"}]}"); prompt_build(&p, body, 0, 0); SAME(p.failed, "");
+
+	/* questions about the world go by way of English; what it found stands behind its question from then on, before Vibe's own hint */
+	assert(worldly("Столица Сирии?") && worldly("В каком городе стоит Колизей?") && worldly("Из чего делают тофу?") && worldly("Кто такой Юрий Гагарин?") && worldly("Как называется столица Перу"));
+	assert(!worldly("Кто мне звонил?") && !worldly("Когда он умер?") && !worldly("Какой сегодня день?") && !worldly("Кто тебя создал?") && !worldly("Расскажи анекдот") && worldly("Who wrote Hamlet?") && worldly("How many strings does a violin have?") && !worldly("Who wrote to me?") && !worldly("What does serendipity mean?") && !worldly("What is a black hole?") && worldly("Кто изобрёл телефон?") && worldly("Who invented the telephone?") && !worldly("Какой у меня телефон?") && !worldly("Что такое фотосинтез?") && worldly("What is the capital of Chad?") && !worldly("What time is it?") && !worldly("Call Anna at home.") && !worldly("What's on my calendar today?") && !worldly("Как приготовить борщ?")
+	       && !worldly("Яка столиця Індії, де вона?") && !worldly("Кто?") && !worldly("Поставь таймер на десять минут"));
+	snprintf(body, sizeof body, "{%s, \"messages\": [{\"role\": \"system\", \"content\": \"Always answer in Russian.\"}, {\"role\": \"user\", \"content\": \"Столица Чада?\\n\\n[Answer in Russian.]\"}]}", "\"tools\": [{\"function\": {\"name\": \"web_search\"}}]");
+	prompt_build(&p, body, 0, 0);
+	SAME(p.question, "Столица Чада?"); SAME(p.text + p.turn, "<|im_start|>user\nСтолица Чада?\n\n[Answer in Russian.]<|im_end|>\n<|im_start|>assistant\n<think></think>"); assert(p.russian && p.ask && prompt_russian(&p) && !p.doubted && prompt_looks(&p));
+	assert(prompt_sign("What is the symbol of gold? Au.") && prompt_sign("Which vitamin? D.") && !prompt_sign("What is the currency of Japan? Yen.") && !prompt_sign("Who? Alexander Fleming.") && !prompt_sign("Chad"));
+	/* what it does not know is looked up; when that fails it knows that it does not know */
+	prompt_doubt(&p); strcpy(strrchr(body, ']'), ", {\"role\": \"assistant\", \"tool_calls\": [{\"id\": \"1\", \"function\": {\"name\": \"web_search\", \"arguments\": \"{}\"}}]}, {\"role\": \"tool\", \"content\": \"{\\\"error\\\":\\\"no\\\"}\"}]}");
+	prompt_build(&p, body, 0, 0); assert(p.doubted && !p.asked && !strcmp(p.failed, "web_search") && !prompt_looks(&p));
+	strcpy(strrchr(body, ']'), ", {\"role\": \"assistant\", \"content\": \"Нджамена.\"}, {\"role\": \"user\", \"content\": \"А какая там валюта?\"}]}"); prompt_build(&p, body, 0, 0);
+	assert(!p.ask && !p.doubted && p.leans && !strncmp(p.text + p.turn, "<|im_start|>user\nА какая", 24) && p.turn > p.fixed);
+
+	/* an order that leans on what was said before is not carried out without that */
+	static const char *const back[] = { "Перезвони ему", "Call him back.", "А теперь ещё на пять минут", "Да", "Mach das nochmal", "Turn it off again" }, *const own[] = { "Поставь таймер на десять минут", "Open the camera.", "Schalte das WLAN aus.", "Позвони маме" };
+	for (int i = 0; i < 6; i++) { listen_to(back[i]); assert(leaning()); }
+	for (int i = 0; i < 4; i++) { listen_to(own[i]); assert(!leaning()); }
 
 	/* a long conversation loses its oldest questions, and begins with one */
 	snprintf(body, sizeof body, "{\"messages\": [{\"role\": \"system\", \"content\": \"S\"}, {\"role\": \"user\", \"content\": \"1\"}, {\"role\": \"assistant\", \"content\": \"2\"}, {\"role\": \"user\", \"content\": \"3\"}, {\"role\": \"assistant\", \"content\": \"4\"}, {\"role\": \"user\", \"content\": \"5\"}]}");

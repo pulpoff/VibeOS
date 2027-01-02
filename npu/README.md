@@ -23,7 +23,7 @@ Another phone is one more file: `server/engine.h` is all the server asks of a ch
 - `convert/`: LiquidAI's 4-bit GGUF files -> the engine's files, in C, on the phone: about 135 MB of memory. `tables/` holds the order of the words (frequent ones
   first), and the ranges of the eye's inner values on 40 pictures. `hear.c`, `say.c`: ONNX files -> the speech engines' files, each inner value's range
   measured on real speech (`test/measure.c`).
-- `test/`: `test-prompt.c` (no model needed), `ask.py` (asks the running service, scores Vibe's test requests), `host/check.sh` (the DSP's program on an ARM
+- `test/`: `test-prompt.c` (no model needed), `ask.py` (asks the running service, scores Vibe's test requests), `later.py` (the same behind other questions), `facts.py` (questions about the world), `inside/` (what the two lines were learnt from, and how), `host/check.sh` (the DSP's program on an ARM
   computer under the compiler's memory, alignment and thread checkers).
 
 The weights are not here. LFM3: LFM Open License v1.0, commercial use only below 10 million US dollars of yearly revenue. The FastConformer: CC BY 4.0
@@ -37,7 +37,9 @@ The weights are not here. LFM3: LFM Open License v1.0, commercial use only below
 | energy | without the drafter +700 mW, 63 mJ a token (one Cortex-A76 with a hand-written NEON kernel: 9.1 a second, 147 mJ); with it not measured yet |
 | reading | about 40 to 60 tokens a second, slower behind a long text |
 | actions | 87 of 91 of Vibe's own test requests get the right one of 32 (English, German, Spanish) |
-| plain questions | 23 of 35 left without an action; the others mostly open a card to confirm or look something up needlessly |
+| plain questions | 28 of 35 left without an action; most of the others are orders with something missing ("Set an alarm for me.") |
+| the same behind two or three other questions | 85 of 91 orders right, 28 of 35 plain questions left alone (without the line for orders: 44 and 35) |
+| 80 general questions in Russian, 60 in English | 60 right and 8 false, 49 right and 3 false; the others are looked up, or it says that it does not know. Without the two lines and the way through English: 34 right and 36 false, 49 right and 7 false |
 | spoken request to spoken answer | an alarm in 2.8 s, 17 x 23 in 1.7 s, with speech recognition and voice on the same DSP |
 | a question about a picture | answered in 5 to 6 s: the eye looks for 1.5 s (784 patches), then its 196 rows are read like words; 2.4 s more for the first one, when the model that sees comes in |
 | hearing | 10 to 12 times faster than speech: 5 seconds in 0.4 s (0.3 s for a first look while somebody still speaks), a minute in 7 s; the first request 0.3 s more |
@@ -55,11 +57,44 @@ LFM3 chooses the right action well and reads numbers badly ("half past seven" be
 - drops a label the user never said, and maps "mon" to "monday";
 - offers 32 everyday actions of 56, each described in one sentence;
 - lays down the fixed text of a call, which the model checks in one pass (an alarm: 3 passes);
-- closes a hidden thought the model begins without being asked to (it once used up a whole answer, 23 silent seconds);
+- does not let it begin a hidden thought nobody asked for (one used up a whole answer, 23 silent seconds), nor end one that never was: that mark was hidden from
+  Vibe, and with the next question the whole conversation was read again;
 - after a web search that failed, asks for one or two sentences from what the model knows, in the language of the question: it thought aloud about the
   error for half a minute; a look-up that failed is not tried again in the same turn;
 - answers again without actions when a mere look-up led by little ("Thank you!" -> the time);
+- reads inside the model whether a request is an order and whether a short answer was made up, see below;
 - keeps the state behind the list of actions in a file: read once (about 30 s; Vibe has it done when the model is chosen), then 20 ms.
+
+## What the model knows and does not say
+
+LiquidAI's drafter reads what LFM3 holds behind its layers 2, 6, 10, 18 and 22 after every word. We read along: a straight line through these numbers costs nothing
+beside a pass of the model. Two such lines lie in `server/lines/`, learnt on a phone from questions written for that (`test/inside/`).
+
+**Is it an order?** (`order.f32`, layer 18, behind the last word of the request.) Asked alone, an order leads plain words by 7 to 12 (natural units). Behind two ordinary
+questions and answers it loses about 12: LFM3 then says "the timer is set" and calls nothing, or writes the action's name as text. Single requests never
+show it. Inside, the order is still there. Learnt in two languages, the line judges 229 of 230 requests in the third one right. It decides the first word; which action it is
+the model tells best without the conversation, so an order is carried out from behind the instructions, unless it leans on what was said before
+("call him").
+
+**Has it made that up?** (`truth.f32`, layers 10 and 18, behind the last word of a short answer.) Before it answers, nothing inside tells whether the answer will be right
+(as good as a coin within a kind of question). Right behind the answer it does: in kinds of questions it had not seen while learning, the line lets 430 of 496 right
+answers pass and 32 of 153 false or invented ones.
+It tells invention, not error: "Who wrote The Tin Drum? Vilko Vangheij" is caught, "In which country was Orwell born? England" is not, the model believes that.
+
+Picking the truest of eight answers, written side by side in the rows of one pass, gained nothing (21 better, 22 worse of 292) and is not in here.
+
+## Questions about the world
+
+LFM3 knows in English much of what it gets wrong in Russian ("the Hermitage is in Moscow", "spiders have no legs"). A short question in Russian or English with a question word and
+nothing about the user, this phone, today or what was said before is taken out of the conversation: the model writes it in English together with its answer, in a few words,
+unseen ("What is the capital of Kenya? Nairobi.").
+- If it knows that, it goes on writing in the same breath: the next line is the answer in the user's language. In Russian, pieces of words with Latin letters are
+  left out of the choice: "Каир" instead of "Cairo", which the Russian voice cannot read. Signs like Au may stay.
+- If it has made that up, the question goes to `web_search`, where the request offers it; without it, or when the search fails, the answer is that it does not know. These
+  two sentences are ours.
+
+Question and answer are read into the conversation afterwards, while nobody waits. What remains wrong is what it believes, and the way back into Russian: where it does not know the
+word, it takes a wrong one.
 
 ## The drafter
 

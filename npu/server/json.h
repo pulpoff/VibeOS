@@ -86,6 +86,15 @@ J int js_spaced(const char *v, char *o, int max)	/* a value with ", " and ": ", 
 	o[n] = 0;
 	return n;
 }
+J int js_whole(const char *s, int len)	/* s[0..len) without a last letter (UTF-8) of which a part is missing */
+{
+	for (int i = 1; i <= 4 && i <= len; i++) {
+		const unsigned char c = s[len - i];
+		if ((c & 0xc0) == 0x80) continue;
+		return i < (c < 0xc0 ? 1 : c < 0xe0 ? 2 : c < 0xf0 ? 3 : 4) ? len - i : len;
+	}
+	return len;
+}
 J int js_quoted(const char *s, int len, char *o, int max)	/* the inside of a string */
 {
 	int n = 0;

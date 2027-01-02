@@ -196,7 +196,22 @@ void llm_signs(llm *m, const void *s) { m->signs = s; }
 void llm_seen(llm *m, const int32_t *rows) { m->seen = rows; }
 void llm_taps(llm *m, int32_t *t, const float c[5]) { m->tap = t; for (int i = 0; i < 5; i++) m->tapc[i] = c[i]; }
 int llm_pos(const llm *m) { return m->pos; }
-int llm_best(const llm *m, int row) { return m->best[row]; }
+const uint32_t *volatile llm_not;	/* a bit for each token that is not to be written now; NULL: all may */
+int llm_best(const llm *m, int row)	/* of the few that were looked at closely: when none of them may be written, the best is */
+{
+	const uint32_t *not = llm_not;
+	int best = m->best[row], first = 1;
+	int32_t top = 0;
+	if (!not || !(not[best >> 5] >> (best & 31) & 1))
+		return best;
+	for (int k = 0; k < TOPK; k++) {
+		const int t = m->id[row][k];
+		if (t < 0 || (not[t >> 5] >> (t & 31) & 1) || (!first && m->fine[row][k] <= top))
+			continue;
+		best = t; top = m->fine[row][k]; first = 0;
+	}
+	return best;
+}
 
 float llm_lead;			/* by how much `tok` led, or -99 */
 /* the best token, but `tok` only when it leads the next best by more than `bar` (natural units) */
@@ -205,6 +220,8 @@ int llm_best_unless(const llm *m, int row, int tok, float bar)
 	int second = -1;
 	int32_t lead = 0;
 	llm_lead = -99;
+	if (bar < -500)		/* whatever the others are */
+		return tok;
 	if (m->best[row] != tok) {	/* not the best: by how much behind?  A bar below 0 takes it all the same */
 		int32_t top = 0;
 		int there = 0;
@@ -214,7 +231,7 @@ int llm_best_unless(const llm *m, int row, int tok, float bar)
 		}
 		if (there)
 			llm_lead = (float)(lead - top) * m->aunit[row] * m->h->fhead;
-		return there && llm_lead > bar ? tok : m->best[row];
+		return there && llm_lead > bar ? tok : llm_best(m, row);
 	}
 	for (int k = 0; k < TOPK; k++)
 		if (m->id[row][k] == tok)

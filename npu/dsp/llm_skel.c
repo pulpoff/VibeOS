@@ -108,11 +108,18 @@ __attribute__((visibility("default"))) int llm_skel_invoke(u32 sc, remote_arg *a
 			if (more - seen == 4 && !(p[4] & 2)) {	/* the drafter: its weights, and room for it: taps, then its own */
 				static const float size[5] = { 0.03f, 0.047f, 0.064f, 0.167f, 0.3f }; u8 *g_ = a[6 + np].buf.pv; const struct draft_head *dh = a[4 + np].buf.pv;
 				llm_taps(M, (s32 *)g_, size); G = draft_init(g_ + ROWS * 5 * H * 4, dh, a[5 + np].buf.pv, 1024, 48000, p[13] & 0xffffff); draft_restart(G, M->pos); ends[nends++] = (const u8 *)dh + dh->at[40]; ends[nends++] = (const u8 *)a[5 + np].buf.pv + (dh->end - dh->at[40]);
-			} q[1] = HAP_perf_get_time_us();
+			} q[1] = HAP_perf_get_time_us(); llm_not = p[15] >= M->h->panels * 32 ? (const uint32_t *)t + p[0] + p[11] : 0;
 		}
 		if (k > 1) { meet(u); if (lonely) { r = -4; came[0].n = came[1].n = 0; break; } o = O; }
 		for (i = 0; i < n; i += c) { c = n - i < CHUNK ? n - i : CHUNK; if (!llm_forward(M, t + i, 0, c, i + c == n && !(p[4] & 2), u)) { r = -3; break; } if (G) draft_context(G, M, 0, c, u); if (!u) llm_commit(M, 0, c); breathe(u); }
-		if (!u) { q[2] = HAP_perf_get_time_us(); for (i = 0; i < 8; i++) q[12 + i] = stage_t[i], stage_t[i] = 0; o[1] = p[9] ? llm_best_unless(M, (n - 1) % CHUNK, p[9], (float)(s32)p[8] * 0.01f) : llm_best(M, (n - 1) % CHUNK); SHOW(o + 1); }
+		if (!u) { q[2] = HAP_perf_get_time_us(); for (i = 0; i < 8; i++) q[12 + i] = stage_t[i], stage_t[i] = 0; const int row_ = (n - 1) % CHUNK;
+			if ((p[14] & 8) && p[9] && M->tap) {		/* what the output has forgotten in a conversation still stands inside */
+				const s32 *in = M->tap + ((size_t)row_ * 5 + 3) * H; const float *line = (const float *)((const s32 *)t + p[0] + p[11] + p[15] / 32); float d = 0, z = 0;
+				for (i = 0; i < H; i++) { const float x = (float)in[i]; d += x * line[i]; z += x * x; }
+				d = d * rsqrt(z) + line[H]; o[1] = d > 0 ? (s32)p[9] : llm_best_unless(M, row_, p[9], 99); llm_lead = d;
+			}
+			else o[1] = p[9] ? llm_best_unless(M, row_, p[9], (float)(s32)p[8] * 0.01f) : llm_best(M, row_);
+			SHOW(o + 1); }
 		if (p[4] & 2) { if (!u) { llm_save(M, keep); o[0] = llm_state(M); qurt_mem_cache_clean((u32)keep, o[0], 0, 1); q[3] = q[2]; } }
 		else if (!r) {
 			if (k > 1) meet(u);
@@ -121,9 +128,13 @@ __attribute__((visibility("default"))) int llm_skel_invoke(u32 sc, remote_arg *a
 			 * place, sign, text}.  The model's own word counts at the first difference, except in the forced places. */
 			static s32 row[16]; static s8 from[16]; static u8 path[16]; static volatile int rows, over, kept, chain; static const s32 *rule; const s32 *rules = t + p[0]; int nr = p[10], inside = 0; u64 t0 = 0;
 			if (!u) over = 0, tg = tv = 0;
+#define MIND(which, row) if ((p[14] & 2) && !u && G) { s32 *to_ = o + 16384 + (which) * 5 * H; COPY((u8 *)to_, (const u8 *)(M->tap + (size_t)(row) * 5 * H), 4 * 5 * H); qurt_mem_cache_clean((u32)to_, 4 * 5 * H, 0, 1); }
+			const u32 *stops = p[14] & 4 ? (const u32 *)t + p[0] + p[11] + p[15] / 32 : 0;
+			MIND(0, (n - 1) % CHUNK)
+			#define ENDS(w) ((w) == (int)p[2] || (stops && (stops[(w) >> 5] >> ((w) & 31) & 1)))
 			for (i = 1;;) {
 				if (!u) {
-					over = halt || i >= (int)p[1] || o[i] == (int)p[2]; rows = 1; row[0] = o[i]; rule = 0; inside |= o[i] == (s32)p[9]; t0 = HAP_perf_get_time_us();
+					over = halt || i >= (int)p[1] || ENDS(o[i]) || (i == 1 && (p[14] & (o[1] == (s32)p[9] ? 32 : 16))); rows = 1; row[0] = o[i]; rule = 0; inside |= o[i] == (s32)p[9]; t0 = HAP_perf_get_time_us();
 					if (inside && !over) { const s32 *z = rules; for (int k_ = 0; k_ < nr && !rule; k_++, z += 4 + z[0] + z[1]) { int h = z[0]; if (h > i) continue; while (h && z[4 + h - 1] == o[i - z[0] + h]) h--; if (!h) rule = z; } }
 					if (rule) { int d = rule[1]; if (d > 15) d = 15; if (i + d + 1 >= (int)p[1]) d = 0; for (int k_ = 0; k_ < d; k_++) row[1 + k_] = rule[4 + rule[0] + k_]; rows = 1 + d; }
 					chain = rule != 0 || !G;
@@ -136,12 +147,13 @@ __attribute__((visibility("default"))) int llm_skel_invoke(u32 sc, remote_arg *a
 				if (!u) {
 					int a_ = 0, r_ = 0; path[0] = 0;
 					if (chain) { while (a_ < rows - 1 && row[1 + a_] != (int)p[2] && (llm_best(M, a_) == row[1 + a_] || (a_ >= rule[2] && a_ < rule[3]))) a_++, path[a_] = a_; r_ = a_; }	/* the end mark is never passed: it comes out as the last word */
-					else for (;;) { int want = llm_best(M, r_), hit = 0; for (int k_ = 1; k_ < rows; k_++) if (from[k_] == r_ && row[k_] == want) hit = k_; if (!hit || want == (int)p[2] || i + a_ + 2 >= (int)p[1]) break; path[++a_] = hit; r_ = hit; }
+					else for (;;) { int want = llm_best(M, r_), hit = 0; for (int k_ = 1; k_ < rows; k_++) if (from[k_] == r_ && row[k_] == want) hit = k_; if (!hit || ENDS(want) || i + a_ + 2 >= (int)p[1]) break; path[++a_] = hit; r_ = hit; }
 					for (int k_ = 1; k_ <= a_; k_++) { o[i + k_] = row[path[k_]]; SHOW(o + i + k_); } o[i + 1 + a_] = llm_best(M, r_); SHOW(o + i + 1 + a_); i += 1 + a_; passes++; kept = 1 + a_;
 					LOOK(o + 16000); halt = o[16000] == 1;
 				}
 				if (k > 1) meet(u);
 				if (G) draft_context(G, M, path, kept, u);
+				MIND(1, path[kept - 1])
 				if (!u) { llm_commit(M, path, kept); tv += HAP_perf_get_time_us() - t0; }
 				if (k > 1) meet(u);
 			}
